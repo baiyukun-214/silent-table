@@ -30,6 +30,7 @@ func _pregenerate_all() -> void:
 	_cache["ui_click"] = _gen_ui_click()
 	_cache["attack"] = _gen_attack()
 	_cache["enemy_kill"] = _gen_enemy_kill()
+	_cache["card_deal"] = _gen_card_deal()
 	for lvl in range(1, 7):
 		_cache["chain_%d" % lvl] = _gen_chain(lvl)
 
@@ -52,6 +53,10 @@ func play_unit_place() -> void:
 
 func play_trap_place() -> void:
 	_play_key("trap_place", -4.0, _rng.randf_range(0.95, 1.06))
+
+func play_card_deal(seq_idx: int = 0) -> void:
+	var pitch := clampf(0.98 + float(seq_idx) * 0.035 + _rng.randf_range(-0.015, 0.015), 0.92, 1.24)
+	_play_key("card_deal", -6.5, pitch)
 
 func play_chain(chain_level: int) -> void:
 	var lv := clampi(chain_level, 1, 6)
@@ -158,6 +163,28 @@ func _gen_trap_place() -> AudioStreamWAV:
 		var tap := sin(phase) * exp(-t * 60.0) * 0.22
 		buf[i] = hp * (env1 + env2) * 0.42 + tap
 	return _build_wav(buf, 2.0, 16.0)
+
+# 发卡/抽卡：轻脆丝滑的纸牌滑切声
+func _gen_card_deal() -> AudioStreamWAV:
+	var dur := 0.078
+	var n := int(float(SAMPLE_RATE) * dur)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var prev1 := 0.0
+	var prev2 := 0.0
+	var phase := 0.0
+	for i in range(n):
+		var t := float(i) / float(SAMPLE_RATE)
+		var raw_n := _rng.randf_range(-1.0, 1.0)
+		var bp := (raw_n - prev1 * 0.72) * 0.65 + prev2 * 0.25
+		prev2 = prev1
+		prev1 = raw_n
+		var env := pow(clampf(t / 0.012, 0.0, 1.0), 0.7) * exp(-maxf(0.0, t - 0.010) * 46.0)
+		var freq := lerpf(580.0, 1240.0, clampf(t / dur, 0.0, 1.0))
+		phase += TAU * freq / float(SAMPLE_RATE)
+		var shimmer := sin(phase) * exp(-t * 62.0) * 0.14
+		buf[i] = bp * env * 0.50 + shimmer
+	return _build_wav(buf, 1.5, 14.0)
 
 # 翻牌连锁：随 chain_level 逐层升调的金属共鸣与电弧雷鸣
 func _gen_chain(level: int) -> AudioStreamWAV:
