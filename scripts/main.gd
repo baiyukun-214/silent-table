@@ -30,6 +30,9 @@ var max_mana_per_wave: int = 6
 var hand: Array[String] = []
 var selected_hand_idx: int = -1
 var hover_cell := Vector2i(-1, -1)
+var hover_pos := Vector2(-999.0, -999.0)
+var hover_hand_idx: int = -1
+var hover_relic_idx: int = -1
 
 var grid_units: Dictionary = {}   # Vector2i -> Dictionary
 var grid_traps: Dictionary = {}   # Vector2i -> Dictionary
@@ -75,6 +78,10 @@ func _start_new_game() -> void:
 	mana = 8
 	hand.clear()
 	selected_hand_idx = -1
+	hover_cell = Vector2i(-1, -1)
+	hover_pos = Vector2(-999.0, -999.0)
+	hover_hand_idx = -1
+	hover_relic_idx = -1
 	grid_units.clear()
 	grid_traps.clear()
 	enemies.clear()
@@ -133,7 +140,7 @@ func _update_battle(delta: float) -> void:
 	# 刷怪
 	while spawn_queue.size() > 0 and wave_timer >= float(spawn_queue[0]["delay"]):
 		var item: Dictionary = spawn_queue.pop_front()
-		var col := rng.randi_range(0, COLS - 1)
+		var col: int = int(item.get("col", rng.randi_range(0, COLS - 1)))
 		var pos := Vector2(GRID_RECT.position.x + (float(col) + 0.5) * CELL_W, GRID_RECT.position.y - 26.0)
 		enemies.append({
 			"kind": item["kind"],
@@ -176,6 +183,8 @@ func _update_battle(delta: float) -> void:
 			var knight: Dictionary = grid_units[cell]
 			if rng.randf() < delta * 1.4:
 				_damage_enemy(e, 14.0 * _unit_dmg_mult(knight), false)
+			if bool(e["dead"]):
+				continue
 
 		if float(e["root"]) <= 0.0 and not is_blocked:
 			var spd := float(e["speed"]) * (0.52 if float(e["freeze"]) > 0.0 else 1.0)
@@ -255,6 +264,7 @@ func _trigger_trap(cell: Vector2i, trigger_enemy: Dictionary) -> void:
 	grid_traps.erase(cell)
 
 	chain_count += 1
+	var trigger_chain := chain_count
 	chain_decay_timer = 2.8
 	var mult := 1.0 + float(chain_count - 1) * chain_bonus_mult
 	var data: Dictionary = CardData.CARDS[tid]
@@ -324,7 +334,7 @@ func _trigger_trap(cell: Vector2i, trigger_enemy: Dictionary) -> void:
 						_damage_enemy(e, base_dmg * mult, true)
 
 	# 法器：双匙印 连锁>=3 全屏落雷
-	if relics.has("keys") and chain_count >= 3:
+	if relics.has("keys") and trigger_chain >= 3:
 		_add_floater(GRID_RECT.get_center(), "双匙印 · 全屏落雷!", CardData.COL_GOLD_BRIGHT, 26)
 		for e: Dictionary in enemies:
 			if not bool(e["dead"]):
@@ -402,6 +412,8 @@ func _start_wave() -> void:
 	selected_hand_idx = -1
 	wave_timer = 0.0
 	spawn_queue = CardData.get_wave_enemies(wave)
+	for item: Dictionary in spawn_queue:
+		item["col"] = rng.randi_range(0, COLS - 1)
 	_show_toast("第 %d 波开始！盖卡将在触发时自动翻开" % wave)
 
 func _draw_cards(count: int) -> void:
@@ -441,7 +453,7 @@ func _try_play_card(idx: int, cell: Vector2i) -> void:
 				selected_hand_idx = -1
 				_spawn_burst(_cell_center(cell), CardData.COL_GOLD_BRIGHT, 18)
 				_add_shake(0.22, 8.0)
-				_add_floater(_cell_center(cell) + Vector2(0, -34), "融合 · %s!" % CardData.CARDS[fused]["name"], CardData.COL_GOLD_BRIGHT, 22)
+				_add_floater(_cell_center(cell) + Vector2(0, -54), "融合 · %s!" % CardData.CARDS[fused]["name"], CardData.COL_GOLD_BRIGHT, 22)
 				if relics.has("serpent"):
 					_draw_cards(2)
 			elif int(CardData.CARDS[existing["id"]]["tier"]) == 1:
@@ -451,7 +463,7 @@ func _try_play_card(idx: int, cell: Vector2i) -> void:
 				hand.remove_at(idx)
 				selected_hand_idx = -1
 				_spawn_burst(_cell_center(cell), CardData.COL_BRASS_LIGHT, 16)
-				_add_floater(_cell_center(cell) + Vector2(0, -34), "献祭召唤 · 圣殿巨像!", CardData.COL_GOLD_FX, 20)
+				_add_floater(_cell_center(cell) + Vector2(0, -54), "献祭召唤 · 圣殿巨像!", CardData.COL_GOLD_FX, 20)
 				if relics.has("serpent"):
 					_draw_cards(2)
 			else:
@@ -507,21 +519,42 @@ func _auto_fuse_on_board() -> bool:
 				bolts.append({"a": pb, "b": pa, "col": CardData.COL_GOLD_BRIGHT, "t": 0.35, "max_t": 0.35, "seed": rng.randi()})
 				_spawn_burst(pa, CardData.COL_GOLD_BRIGHT, 22)
 				_add_shake(0.24, 9.0)
-				_add_floater(pa + Vector2(0, -34), "融合 · %s!" % CardData.CARDS[fused]["name"], CardData.COL_GOLD_BRIGHT, 23)
+				_add_floater(pa + Vector2(0, -54), "融合 · %s!" % CardData.CARDS[fused]["name"], CardData.COL_GOLD_BRIGHT, 23)
 				return true
 	return false
 
 # ── Input ────────────────────────────────────────────────────────────────────
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
-		hover_cell = _pos_to_cell(event.position)
+		_update_hover(event.position)
 	elif event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode >= KEY_1 and event.keycode <= KEY_5:
-			var idx: int = event.keycode - KEY_1
-			if idx < hand.size():
-				selected_hand_idx = -1 if selected_hand_idx == idx else idx
+		if phase == Phase.PREP or phase == Phase.BATTLE:
+			if event.keycode >= KEY_1 and event.keycode <= KEY_5:
+				var idx: int = event.keycode - KEY_1
+				if idx < hand.size():
+					selected_hand_idx = -1 if selected_hand_idx == idx else idx
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		_handle_click(event.position)
+
+func _update_hover(pos: Vector2) -> void:
+	hover_pos = pos
+	if phase != Phase.PREP and phase != Phase.BATTLE:
+		hover_cell = Vector2i(-1, -1)
+		hover_hand_idx = -1
+		hover_relic_idx = -1
+		return
+	hover_cell = _pos_to_cell(pos)
+	hover_hand_idx = -1
+	for i in range(hand.size()):
+		if _hand_card_rect(i).has_point(pos):
+			hover_hand_idx = i
+			break
+	hover_relic_idx = -1
+	for i in range(5):
+		var rc := Vector2(124.0 + float(i) * 118.0, 82.0)
+		if pos.distance_to(rc) <= 36.0:
+			hover_relic_idx = i
+			break
 
 func _handle_click(pos: Vector2) -> void:
 	if phase == Phase.RELIC_PICK:
@@ -694,17 +727,99 @@ func _draw() -> void:
 	_draw_action_bar()
 	_draw_hand()
 	_draw_fx()
-
-	if toast_timer > 0.0 and toast_text != "":
-		var alpha := clampf(toast_timer / 0.5, 0.0, 1.0)
-		var bar := Rect2(84, 178, VIEW_W - 168, 30)
-		draw_rect(bar, Color(0.08, 0.07, 0.06, 0.85 * alpha), true)
-		_txt_center(bar.get_center(), toast_text, 15, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, alpha))
+	_draw_info_banner()
 
 	if phase == Phase.RELIC_PICK:
 		_draw_relic_pick_overlay()
 	elif phase == Phase.VICTORY or phase == Phase.DEFEAT:
 		_draw_end_overlay()
+
+func _draw_info_banner() -> void:
+	var bar := Rect2(56, 178, VIEW_W - 112, 30)
+	if chain_count >= 2:
+		draw_rect(bar, Color(0.14, 0.05, 0.04, 1.0), true)
+		draw_rect(bar, CardData.COL_GOLD_FX, false, 1.8)
+		TarotRenderer.draw_diamond(self, Vector2(bar.position.x + 18, bar.get_center().y), 5.0, CardData.COL_GOLD_FX)
+		TarotRenderer.draw_diamond(self, Vector2(bar.end.x - 18, bar.get_center().y), 5.0, CardData.COL_GOLD_FX)
+		var mult := 1.0 + float(chain_count - 1) * chain_bonus_mult
+		_txt_center(bar.get_center(), "CHAIN ×%d  ·  %.1f倍伤害" % [chain_count, mult], 16, CardData.COL_GOLD_BRIGHT)
+		return
+
+	if toast_timer > 0.0 and toast_text != "":
+		var alpha := clampf(toast_timer / 0.5, 0.0, 1.0)
+		draw_rect(bar, Color(0.08, 0.07, 0.06, 1.0), true)
+		draw_rect(bar, Color(CardData.COL_BRASS.r, CardData.COL_BRASS.g, CardData.COL_BRASS.b, 0.35 * alpha), false, 1.0)
+		_txt_center(bar.get_center(), toast_text, 14, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, alpha))
+		return
+
+	if phase != Phase.PREP and phase != Phase.BATTLE:
+		return
+
+	var hint := ""
+	var hint_col := CardData.COL_IVORY
+	if hover_relic_idx >= 0:
+		if hover_relic_idx < relics.size():
+			hint = _get_relic_hint(relics[hover_relic_idx])
+			hint_col = CardData.COL_GOLD_BRIGHT
+		else:
+			hint = "空法器槽 · 击败第 3 / 6 / 9 波妖王后三选一解锁"
+			hint_col = CardData.COL_BRASS_LIGHT
+	elif hover_hand_idx >= 0 and hover_hand_idx < hand.size():
+		hint = _get_card_hint(hand[hover_hand_idx])
+		hint_col = CardData.COL_IVORY_LIGHT
+	elif selected_hand_idx >= 0 and selected_hand_idx < hand.size():
+		hint = _get_card_hint(hand[selected_hand_idx])
+		hint_col = CardData.COL_GOLD_BRIGHT
+	elif hover_cell.x >= 0:
+		var has_u := grid_units.has(hover_cell)
+		var has_t := grid_traps.has(hover_cell)
+		if has_u and has_t:
+			var un: String = CardData.CARDS[grid_units[hover_cell]["id"]]["name"]
+			var tn: String = CardData.CARDS[grid_traps[hover_cell]["id"]]["name"]
+			hint = "守卫【%s】 + 暗牌【%s】" % [un, tn]
+			hint_col = CardData.COL_IVORY_LIGHT
+		elif has_u:
+			hint = _get_card_hint(grid_units[hover_cell]["id"])
+			hint_col = CardData.COL_IVORY_LIGHT
+		elif has_t:
+			hint = _get_card_hint(grid_traps[hover_cell]["id"])
+			hint_col = CardData.COL_BRASS_LIGHT
+
+	if hint != "":
+		draw_rect(bar, Color(0.08, 0.07, 0.06, 1.0), true)
+		draw_rect(bar, Color(CardData.COL_BRASS.r, CardData.COL_BRASS.g, CardData.COL_BRASS.b, 0.55), false, 1.0)
+		_txt_center(bar.get_center(), hint, 13, hint_col)
+
+func _get_relic_hint(rid: String) -> String:
+	match rid:
+		"eye": return "法器【全知之眼】· 每次翻牌回复 +1 灵气"
+		"hourglass": return "法器【秘银沙漏】· 每波首张盖卡触发双倍效果"
+		"serpent": return "法器【衔尾蛇】· 每次献祭或融合额外抽 2 张牌"
+		"crown": return "法器【骸骨王冠】· 上位神兽伤害提升 +40%"
+		"keys": return "法器【双匙印】· 单次连锁≥3 时降下全屏落雷"
+		"bell": return "法器【黑金金钟】· 致命伤免死 1 次并清屏"
+	var r: Dictionary = CardData.RELICS.get(rid, {})
+	return "法器【%s】· %s" % [r.get("name", rid), r.get("short", "")]
+
+func _get_card_hint(cid: String) -> String:
+	match cid:
+		"owl": return "夜枭 · 远程快射 | +【三眼鹿】叠放融合 → 星界先知"
+		"wolf": return "霜狼 · 寒霜减速 | +【雷鹰】叠放融合 → 风暴天鹰"
+		"eagle": return "雷鹰 · 连锁闪电 | +【霜狼】叠放融合 → 风暴天鹰"
+		"knight": return "重甲骑 · 阻挡反伤 | +【重甲骑】融合 → 圣殿巨像"
+		"stag": return "三眼鹿 · 每波+2灵气 | +【夜枭】融合 → 星界先知"
+		"storm_eagle": return "风暴天鹰（上位）· 冰雷群击（减速+3段连锁）"
+		"colossus": return "圣殿巨像（上位）· 阻挡4敌 + 广域震击"
+		"prophet": return "星界先知（上位）· 每波+2灵气 + 翻牌射双箭"
+		"spike_trap": return "尖刺阵（踩踏）· 定身2秒 + 易伤35%"
+		"eclipse_mirror": return "日蚀镜（半血）· 击退并造成重伤"
+		"chain_fuse": return "连环引信（踩踏）· 自动引爆上下左右相邻暗牌"
+		"chalice_doom": return "亡语圣杯（击杀）· 敌死于此格时引爆周边"
+		"fusion_pact": return "融合契约（术法）· 自动合体场上可融合灵兽"
+		"draw_tome": return "秘典抽牌（术法）· 立刻抽取 2 张卡牌"
+		"overload": return "黑金超载（术法）· 本波每层连锁伤害 +50%"
+	var d: Dictionary = CardData.CARDS.get(cid, {})
+	return "%s · %s" % [d.get("name", cid), d.get("short", "")]
 
 func _draw_relic_bar() -> void:
 	var bar_rect := Rect2(56, 36, VIEW_W - 112, 92)
@@ -718,6 +833,8 @@ func _draw_relic_bar() -> void:
 			TarotRenderer.draw_relic_icon(self, Vector2(cx, cy), 34.0, sym, true)
 		else:
 			TarotRenderer.draw_relic_icon(self, Vector2(cx, cy), 34.0, "", false)
+		if i == hover_relic_idx:
+			draw_arc(Vector2(cx, cy), 37.5, 0.0, TAU, 32, Color(CardData.COL_GOLD_FX.r, CardData.COL_GOLD_FX.g, CardData.COL_GOLD_FX.b, 0.85), 2.0)
 
 func _draw_status_strip() -> void:
 	# 道心 HP 条
@@ -739,8 +856,27 @@ func _draw_status_strip() -> void:
 	_txt_center(m_pos, str(mana), 20, CardData.COL_GOLD_BRIGHT)
 	_txt_center(m_pos + Vector2(-46, 0), "灵气", 14, CardData.COL_IVORY)
 
+func _draw_dashed_circle(center: Vector2, radius: float, col: Color, width: float = 1.6, dash_count: int = 44, clip_rect: Rect2 = Rect2()) -> void:
+	var step := TAU / float(dash_count)
+	var use_clip := clip_rect.size.x > 0.0 and clip_rect.size.y > 0.0
+	for i in range(dash_count):
+		var a0 := float(i) * step
+		var a1 := a0 + step * 0.56
+		if use_clip:
+			var mid := center + Vector2(cos((a0 + a1) * 0.5), sin((a0 + a1) * 0.5)) * radius
+			if not clip_rect.has_point(mid):
+				continue
+		draw_arc(center, radius, a0, a1, 3, col, width)
+
 func _draw_grid() -> void:
 	TarotRenderer.draw_brass_frame(self, GRID_RECT.grow(8), 4.0, CardData.COL_BRASS, true)
+	var sel_cid := ""
+	var sel_type := -1
+	if selected_hand_idx >= 0 and selected_hand_idx < hand.size():
+		sel_cid = hand[selected_hand_idx]
+		sel_type = int(CardData.CARDS[sel_cid]["type"])
+
+	var fuse_targets: Array[Vector2i] = []
 	for r in range(ROWS):
 		for c in range(COLS):
 			var cell := Vector2i(c, r)
@@ -750,31 +886,79 @@ func _draw_grid() -> void:
 			draw_rect(rect.grow(-4), Color(CardData.COL_BRASS.r, CardData.COL_BRASS.g, CardData.COL_BRASS.b, 0.25), false, 1.2)
 			TarotRenderer.draw_diamond(self, rect.get_center(), 10.0, Color(CardData.COL_BRASS.r, CardData.COL_BRASS.g, CardData.COL_BRASS.b, 0.14))
 
+			# 选中守卫时脉动标记可配方融合的目标格
+			if sel_type == CardData.CardType.UNIT and grid_units.has(cell):
+				var u_exist: Dictionary = grid_units[cell]
+				if int(CardData.CARDS[u_exist["id"]]["tier"]) == 1 and CardData.find_fusion(u_exist["id"], sel_cid) != "":
+					fuse_targets.append(cell)
+					var pulse := 0.55 + 0.25 * sin(global_time * 5.0)
+					draw_rect(rect.grow(-3), Color(CardData.COL_GOLD_FX.r, CardData.COL_GOLD_FX.g, CardData.COL_GOLD_FX.b, 0.12 * pulse), true)
+					draw_rect(rect.grow(-3), Color(CardData.COL_GOLD_FX.r, CardData.COL_GOLD_FX.g, CardData.COL_GOLD_FX.b, pulse), false, 2.4)
+
 			# 选中手牌时高亮目标格
-			if selected_hand_idx >= 0 and selected_hand_idx < hand.size():
-				var stype: int = int(CardData.CARDS[hand[selected_hand_idx]]["type"])
+			if sel_type >= 0:
 				var valid := false
-				if stype == CardData.CardType.UNIT:
-					valid = true
-				elif stype == CardData.CardType.TRAP:
+				if sel_type == CardData.CardType.UNIT:
+					valid = (not grid_units.has(cell)) or int(CardData.CARDS[grid_units[cell]["id"]]["tier"]) == 1
+				elif sel_type == CardData.CardType.TRAP:
 					valid = not grid_traps.has(cell)
-				elif stype == CardData.CardType.SPELL:
+				elif sel_type == CardData.CardType.SPELL:
 					valid = true
 				if valid and hover_cell == cell:
 					draw_rect(rect.grow(-3), Color(CardData.COL_GOLD_FX.r, CardData.COL_GOLD_FX.g, CardData.COL_GOLD_FX.b, 0.20), true)
 					draw_rect(rect.grow(-3), CardData.COL_GOLD_FX, false, 2.6)
 
-			# 底层暗纹盖卡
+	# 守卫射程虚线圆环（悬停合法落位格或已有守卫格）
+	if hover_cell.x >= 0:
+		if sel_type == CardData.CardType.UNIT:
+			var valid_unit_cell := (not grid_units.has(hover_cell)) or int(CardData.CARDS[grid_units[hover_cell]["id"]]["tier"]) == 1
+			if valid_unit_cell:
+				var preview_id := sel_cid
+				if grid_units.has(hover_cell):
+					var ex_id: String = grid_units[hover_cell]["id"]
+					var fused := CardData.find_fusion(ex_id, sel_cid)
+					preview_id = fused if fused != "" else "colossus"
+				var range_px := float(CardData.CARDS[preview_id]["range"]) * CELL_H
+				_draw_dashed_circle(_cell_center(hover_cell), range_px, Color(CardData.COL_GOLD_FX.r, CardData.COL_GOLD_FX.g, CardData.COL_GOLD_FX.b, 0.42), 1.8, 56, GRID_RECT.grow(3.0))
+		elif sel_type < 0 and grid_units.has(hover_cell):
+			var gid: String = grid_units[hover_cell]["id"]
+			var g_range := float(CardData.CARDS[gid]["range"]) * CELL_H
+			_draw_dashed_circle(_cell_center(hover_cell), g_range, Color(CardData.COL_BRASS_LIGHT.r, CardData.COL_BRASS_LIGHT.g, CardData.COL_BRASS_LIGHT.b, 0.28), 1.4, 56, GRID_RECT.grow(3.0))
+
+	# 绘制底层暗纹盖卡（含罗马数字与牌名暗标）与上层石雕守卫
+	for r in range(ROWS):
+		for c in range(COLS):
+			var cell := Vector2i(c, r)
+			var rect := _cell_rect(cell)
 			if grid_traps.has(cell):
+				var tid: String = grid_traps[cell]["id"]
+				var tdata: Dictionary = CardData.CARDS[tid]
 				var tr_rect := Rect2(rect.get_center().x - 38, rect.get_center().y - 52, 76, 104)
 				TarotRenderer.draw_card_back(self, tr_rect, 0.25 + sin(global_time * 3.0 + float(r + c)) * 0.18)
+				var roman: String = tdata.get("roman", "")
+				if grid_units.has(cell):
+					_txt_center(tr_rect.position + Vector2(22, 13), roman, 10, Color(CardData.COL_BRASS_LIGHT.r, CardData.COL_BRASS_LIGHT.g, CardData.COL_BRASS_LIGHT.b, 0.85))
+				else:
+					_txt_center(tr_rect.position + Vector2(16, 13), roman, 10, Color(CardData.COL_BRASS_LIGHT.r, CardData.COL_BRASS_LIGHT.g, CardData.COL_BRASS_LIGHT.b, 0.82))
+					_txt_center(Vector2(rect.get_center().x, tr_rect.end.y - 12), tdata["name"], 11, Color(CardData.COL_IVORY.r, CardData.COL_IVORY.g, CardData.COL_IVORY.b, 0.84))
 
-			# 上层我方石雕守卫
 			if grid_units.has(cell):
 				var u: Dictionary = grid_units[cell]
 				var tier: int = int(CardData.CARDS[u["id"]]["tier"])
 				TarotRenderer.draw_guardian(self, rect.get_center() + Vector2(0, 6), u["id"], tier, float(u["kick"]), float(u["flash"]))
 				_txt_center(rect.get_center() + Vector2(0, 50), CardData.CARDS[u["id"]]["name"], 13, CardData.COL_IVORY)
+
+	# 选中「连环引信」悬停空格时预览四邻联动引爆连线
+	if sel_cid == "chain_fuse" and hover_cell.x >= 0 and not grid_traps.has(hover_cell):
+		var hc := _cell_center(hover_cell)
+		var dirs := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
+		for d: Vector2i in dirs:
+			var nc := hover_cell + d
+			if grid_traps.has(nc):
+				var tc := _cell_center(nc)
+				draw_line(hc, tc, Color(CardData.COL_GOLD_FX.r, CardData.COL_GOLD_FX.g, CardData.COL_GOLD_FX.b, 0.85), 3.0)
+				TarotRenderer.draw_diamond(self, hc, 6.0, CardData.COL_GOLD_BRIGHT)
+				TarotRenderer.draw_diamond(self, tc, 6.0, CardData.COL_GOLD_BRIGHT)
 
 	# 敌方妖物（按 Y 排序形成纵深）
 	enemies.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["pos"].y) < float(b["pos"].y))
@@ -782,12 +966,60 @@ func _draw_grid() -> void:
 		if not bool(e["dead"]):
 			TarotRenderer.draw_enemy(self, e["pos"], e["kind"], float(e["hp"]) / float(e["max_hp"]), float(e["flash"]), float(e["wobble"]), float(e["freeze"]) > 0.0)
 
-	# 顶部连锁徽章
-	if chain_count >= 2:
-		var badge := Rect2(VIEW_W * 0.5 - 92, GRID_RECT.position.y + 10, 184, 34)
-		draw_rect(badge, Color(0.12, 0.06, 0.04, 0.88), true)
-		draw_rect(badge, CardData.COL_GOLD_FX, false, 2.0)
-		_txt_center(badge.get_center(), "CHAIN ×%d  (%.1fx)" % [chain_count, 1.0 + float(chain_count - 1) * chain_bonus_mult], 16, CardData.COL_GOLD_BRIGHT)
+	# 融合/献祭可操作小标签与悬停预览胶囊（置于单位与敌人之上避免遮挡）
+	for fc: Vector2i in fuse_targets:
+		if fc == hover_cell:
+			continue
+		var frect := _cell_rect(fc)
+		var pill := Rect2(frect.get_center().x - 32, frect.position.y + 6, 64, 20)
+		draw_rect(pill, Color(0.10, 0.08, 0.06, 0.92), true)
+		draw_rect(pill, CardData.COL_GOLD_FX, false, 1.3)
+		_txt_center(pill.get_center(), "可融合", 11, CardData.COL_GOLD_BRIGHT)
+
+	if sel_type == CardData.CardType.UNIT and hover_cell.x >= 0 and grid_units.has(hover_cell):
+		var ex_data: Dictionary = CardData.CARDS[grid_units[hover_cell]["id"]]
+		if int(ex_data["tier"]) == 1:
+			var fused_id := CardData.find_fusion(ex_data["id"], sel_cid)
+			var hrect := _cell_rect(hover_cell)
+			var p_text := "融合 → %s" % CardData.CARDS[fused_id]["name"] if fused_id != "" else "献祭 → 圣殿巨像"
+			var p_col := CardData.COL_GOLD_FX if fused_id != "" else CardData.COL_BRASS_LIGHT
+			var pill := Rect2(hrect.get_center().x - 62, hrect.position.y + 6, 124, 24)
+			draw_rect(pill, Color(0.09, 0.07, 0.05, 0.94), true)
+			draw_rect(pill, p_col, false, 1.6)
+			_txt_center(pill.get_center(), p_text, 12, CardData.COL_GOLD_BRIGHT if fused_id != "" else CardData.COL_IVORY_LIGHT)
+
+	# 战斗出怪列提前 0.85s 顶边预警指示器
+	if phase == Phase.BATTLE and spawn_queue.size() > 0:
+		var warn_rem: Dictionary = {}
+		var warn_boss: Dictionary = {}
+		for item: Dictionary in spawn_queue:
+			var rem := float(item["delay"]) - wave_timer
+			if rem > 0.0 and rem <= 0.85:
+				var scol: int = int(item.get("col", 0))
+				if not warn_rem.has(scol) or rem < float(warn_rem[scol]):
+					warn_rem[scol] = rem
+				if item["kind"] == "boss":
+					warn_boss[scol] = true
+		for scol: int in warn_rem.keys():
+			var urgency := 1.0 - clampf(float(warn_rem[scol]) / 0.85, 0.0, 1.0)
+			var pulse := 0.6 + 0.4 * sin(global_time * 16.0)
+			var alpha := clampf((0.45 + 0.55 * urgency) * pulse, 0.25, 1.0)
+			var cell_x := GRID_RECT.position.x + float(scol) * CELL_W
+			var cx := cell_x + CELL_W * 0.5
+			var is_boss := bool(warn_boss.get(scol, false))
+			var wcol := Color(CardData.COL_WAX_LIGHT.r, CardData.COL_WAX_LIGHT.g, CardData.COL_WAX_LIGHT.b, alpha)
+			draw_rect(Rect2(cell_x + 14.0, GRID_RECT.position.y - 2.0, CELL_W - 28.0, 5.0), wcol, true)
+			var bob := sin(global_time * 12.0) * 1.8
+			var ay := GRID_RECT.position.y + 9.0 + bob
+			var tri := PackedVector2Array([
+				Vector2(cx - 11.0, ay - 6.0),
+				Vector2(cx + 11.0, ay - 6.0),
+				Vector2(cx, ay + 6.5),
+			])
+			draw_colored_polygon(tri, wcol)
+			if is_boss:
+				draw_polyline(PackedVector2Array([tri[0], tri[1], tri[2], tri[0]]), Color(CardData.COL_GOLD_FX.r, CardData.COL_GOLD_FX.g, CardData.COL_GOLD_FX.b, alpha), 1.6)
+				_txt_center(Vector2(cx + 30.0, ay + 1.0), "妖王", 12, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, alpha))
 
 func _draw_action_bar() -> void:
 	_draw_button(BTN_DRAW, "抽牌 (%d)" % DRAW_COST, mana >= DRAW_COST and hand.size() < MAX_HAND, CardData.COL_BRASS)
@@ -809,7 +1041,9 @@ func _draw_hand() -> void:
 		var ctype: int = int(data["type"])
 
 		# 阴影 & 羊皮纸卡面
-		draw_rect(rect.grow(2) + Vector2(0, 5), Color(0, 0, 0, 0.52), true)
+		var shadow_rect := rect.grow(2)
+		shadow_rect.position += Vector2(0, 5)
+		draw_rect(shadow_rect, Color(0, 0, 0, 0.52), true)
 		var bg := CardData.COL_IVORY_LIGHT if ctype == CardData.CardType.UNIT else (Color("241C1A") if ctype == CardData.CardType.TRAP else Color("1E2024"))
 		draw_rect(rect, bg, true)
 		var rim := CardData.COL_GOLD_BRIGHT if is_sel else (CardData.COL_WAX_LIGHT if ctype == CardData.CardType.TRAP else CardData.COL_BRASS)
@@ -826,13 +1060,16 @@ func _draw_hand() -> void:
 		# 卡面中央简约纹章
 		var c := rect.get_center() - Vector2(0, 12)
 		if ctype == CardData.CardType.UNIT:
-			TarotRenderer.draw_guardian(self, c + Vector2(0, 6), cid, int(data["tier"]), 0.0, 0.0)
+			var inset := Rect2(rect.position.x + 12.0, rect.position.y + 38.0, rect.size.x - 24.0, 86.0)
+			draw_rect(inset, CardData.COL_SLATE_DARK, true)
+			draw_rect(inset, CardData.COL_BRASS, false, 1.4)
+			TarotRenderer.draw_guardian(self, inset.get_center() + Vector2(0, 4), cid, int(data["tier"]), 0.0, 0.0)
 		elif ctype == CardData.CardType.TRAP:
 			TarotRenderer.draw_diamond(self, c, 24.0, CardData.COL_WAX_LIGHT)
 			TarotRenderer.draw_diamond(self, c, 12.0, CardData.COL_GOLD_FX)
 		else:
-			draw_arc(c, 22.0, 0.0, TAU, 24, CardData.COL_GOLD_FX, 2.5)
-			draw_arc(c + Vector2(7, 0), 17.0, 0.0, TAU, 24, bg, 16.0)
+			draw_circle(c, 20.0, CardData.COL_GOLD_FX)
+			draw_circle(c + Vector2(8, -2), 16.5, bg)
 
 		# 名称与超短效果（≤10 字）
 		_txt_center(Vector2(rect.get_center().x, rect.end.y - 46), data["name"], 17, fg)
