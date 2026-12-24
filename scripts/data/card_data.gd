@@ -119,6 +119,23 @@ const DRAW_POOL: Array[String] = [
 	"overload",
 ]
 
+# 开局抽牌堆（配合起手 4 张手牌构成 16 张初始牌组）
+const STARTER_DRAW_PILE: Array[String] = [
+	"owl", "wolf", "eagle", "knight", "knight", "stag",
+	"spike_trap", "eclipse_mirror", "chain_fuse",
+	"fusion_pact", "draw_tome", "overload",
+]
+
+# 波次战后三选一构筑奖励池（覆盖全部 12 种可构筑卡牌）
+const REWARD_POOL: Array[String] = [
+	"owl", "wolf", "eagle", "knight", "stag",
+	"spike_trap", "eclipse_mirror", "chain_fuse", "chalice_doom",
+	"fusion_pact", "draw_tome", "overload",
+]
+
+# 出现守关妖王 Boss 的波次（第 3/5/8 波击败后先择法器再择牌）
+const BOSS_WAVES: Array[int] = [3, 5, 8, 10]
+
 # 融合配方（两张基础怪组合 → 上位神兽）
 const FUSIONS: Array[Dictionary] = [
 	{"a": "wolf", "b": "eagle", "result": "storm_eagle"},
@@ -145,9 +162,13 @@ static func find_fusion(id_a: String, id_b: String) -> String:
 	return ""
 
 static func get_wave_enemies(wave: int) -> Array[Dictionary]:
+	const HP_SCALES: Array[float] = [1.00, 1.24, 1.52, 1.85, 2.20, 2.55, 2.95, 3.35, 3.75, 4.15]
+	const COUNTS: Array[int] = [6, 8, 9, 11, 12, 14, 15, 17, 19, 20]
+	var w_idx := clampi(wave - 1, 0, HP_SCALES.size() - 1)
+	var hp_scale: float = HP_SCALES[w_idx]
+	var count: int = COUNTS[w_idx]
+	var interval: float = maxf(0.52, 1.12 - float(wave - 1) * 0.06)
 	var list: Array[Dictionary] = []
-	var hp_scale: float = 1.0 + float(wave - 1) * 0.34
-	var count: int = 4 + wave * 2
 	for i in range(count):
 		var kind := "fiend"
 		if wave >= 2 and i % 3 == 1:
@@ -156,31 +177,46 @@ static func get_wave_enemies(wave: int) -> Array[Dictionary]:
 			kind = "raven"
 		var base_hp := 75.0
 		var speed := 44.0
-		var dmg := 260
+		var dmg := 240
 		match kind:
 			"hound":
 				base_hp = 60.0
-				speed = 66.0
-				dmg = 220
+				speed = 62.0
+				dmg = 210
 			"raven":
 				base_hp = 92.0
-				speed = 54.0
-				dmg = 300
+				speed = 52.0
+				dmg = 280
 		list.append({
 			"kind": kind,
-			"hp": base_hp * hp_scale,
-			"speed": speed + float(wave) * 1.4,
+			"hp": roundf(base_hp * hp_scale),
+			"speed": speed + float(wave - 1) * 1.0,
 			"dmg": dmg,
-			"delay": 0.4 + float(i) * maxf(0.45, 1.08 - float(wave) * 0.05),
+			"delay": 0.4 + float(i) * interval,
 		})
-	# 第 3/6/9/10 波追加 Boss
-	if wave == 3 or wave == 6 or wave == 9 or wave == 10:
-		var boss_mult := 1.0 if wave < 10 else 1.75
+	# 第 3 / 5 / 8 / 10 波阶梯守关妖王 Boss
+	if BOSS_WAVES.has(wave):
+		var boss_base_hp := 360.0
+		var boss_speed := 30.0
+		var boss_dmg := 650
+		match wave:
+			5:
+				boss_base_hp = 440.0
+				boss_speed = 30.5
+				boss_dmg = 850
+			8:
+				boss_base_hp = 480.0
+				boss_speed = 31.0
+				boss_dmg = 1000
+			10:
+				boss_base_hp = 640.0
+				boss_speed = 29.0
+				boss_dmg = 1400
 		list.append({
 			"kind": "boss",
-			"hp": 420.0 * hp_scale * boss_mult,
-			"speed": 31.0,
-			"dmg": 900,
-			"delay": 0.8 + float(count) * 0.55,
+			"hp": roundf(boss_base_hp * hp_scale),
+			"speed": boss_speed,
+			"dmg": boss_dmg,
+			"delay": 0.8 + float(count) * maxf(0.46, interval * 0.82),
 		})
 	return list
