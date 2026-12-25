@@ -23,125 +23,179 @@ const COL_ICE := Color("7EAAC4")
 const COL_STORM := Color("C4A6FF")
 const COL_POISON := Color("88B27A")
 
+# ── UI hierarchy palette ────────────────────────────────────────────────────
+# Gold is reserved for decisions and active states. Ivory carries primary
+# content, while muted brass is used for supporting context.
+const COL_UI_SURFACE := Color("191410")
+const COL_UI_SURFACE_ALT := Color("241C16")
+const COL_UI_PRIMARY := Color("F4D58A")
+const COL_UI_TEXT := Color("F3ECDC")
+const COL_UI_MUTED := Color("B3A692")
+const COL_UI_CYAN := Color("88C4B8")
+const COL_UI_DANGER := Color("DF645C")
+
 # ── Card Types ───────────────────────────────────────────────────────────────
-enum CardType { UNIT, TRAP, SPELL }
+enum CardType { UNIT, TRAP, SPELL, WEAPON }
+
+const SUIT_SYMBOLS: Dictionary = {
+	"spade": "♠",
+	"heart": "♥",
+	"club": "♣",
+	"diamond": "♦",
+}
+
+const SUIT_NAMES: Dictionary = {
+	"spade": "黑桃",
+	"heart": "红桃",
+	"club": "梅花",
+	"diamond": "方块",
+}
+
+const MAX_EQUIP_WEAPONS := 2
 
 const CARDS: Dictionary = {
-	# 基础守卫（象牙石雕 + 石座）
+	# 基础守卫（象牙石雕 + 石座，赋予黑红梅方扑克属性）
 	"owl": {
 		"id": "owl", "name": "夜枭", "type": CardType.UNIT, "cost": 2,
 		"short": "远程快射", "dmg": 28.0, "rate": 0.95, "range": 4.2, "tier": 1,
-		"color": COL_IVORY, "roman": "I"
+		"color": COL_IVORY, "roman": "I", "suit": "club", "rank": 2
 	},
 	"wolf": {
 		"id": "wolf", "name": "霜狼", "type": CardType.UNIT, "cost": 2,
 		"short": "寒霜减速", "dmg": 22.0, "rate": 1.15, "range": 2.6, "tier": 1,
-		"slow": 0.45, "color": COL_ICE, "roman": "II"
+		"slow": 0.45, "color": COL_ICE, "roman": "II", "suit": "spade", "rank": 3
 	},
 	"eagle": {
 		"id": "eagle", "name": "雷鹰", "type": CardType.UNIT, "cost": 3,
 		"short": "连锁闪电", "dmg": 34.0, "rate": 1.35, "range": 3.4, "tier": 1,
-		"chain_hits": 2, "color": COL_GOLD_FX, "roman": "III"
+		"chain_hits": 2, "color": COL_GOLD_FX, "roman": "III", "suit": "diamond", "rank": 4
 	},
 	"knight": {
 		"id": "knight", "name": "重甲骑", "type": CardType.UNIT, "cost": 3,
 		"short": "阻挡反伤", "dmg": 24.0, "rate": 1.10, "range": 1.25, "tier": 1,
-		"block": 2, "color": COL_BRASS_LIGHT, "roman": "IV"
+		"block": 2, "color": COL_BRASS_LIGHT, "roman": "IV", "suit": "heart", "rank": 5
 	},
 	"stag": {
 		"id": "stag", "name": "三眼鹿", "type": CardType.UNIT, "cost": 2,
 		"short": "每波+2灵气", "dmg": 14.0, "rate": 1.5, "range": 2.2, "tier": 1,
-		"mana_gen": 2, "color": COL_IVORY_LIGHT, "roman": "V"
+		"mana_gen": 2, "color": COL_IVORY_LIGHT, "roman": "V", "suit": "diamond", "rank": 6
 	},
 	"scorpion": {
 		"id": "scorpion", "name": "毒蝎", "type": CardType.UNIT, "cost": 2,
 		"short": "剧毒蚀甲", "dmg": 18.0, "rate": 1.05, "range": 3.0, "tier": 1,
-		"poison_dps": 16.0, "poison_dur": 3.2, "color": COL_POISON, "roman": "XIII"
+		"poison_dps": 16.0, "poison_dur": 3.2, "color": COL_POISON, "roman": "XIII", "suit": "club", "rank": 7
 	},
 	"gargoyle": {
 		"id": "gargoyle", "name": "石像鬼", "type": CardType.UNIT, "cost": 3,
 		"short": "重击破甲", "dmg": 42.0, "rate": 1.45, "range": 2.4, "tier": 1,
-		"armor_break": 1.28, "color": COL_IVORY_SHADOW, "roman": "XIV"
+		"armor_break": 1.28, "color": COL_IVORY_SHADOW, "roman": "XIV", "suit": "spade", "rank": 8
 	},
 
-	# 上位融合/献祭神兽（烫金底座）
+	# 上位融合/献祭神兽（烫金底座 · A / K / Q / J 王牌阶）
 	"storm_eagle": {
 		"id": "storm_eagle", "name": "风暴天鹰", "type": CardType.UNIT, "cost": 0,
 		"short": "冰雷群击", "dmg": 58.0, "rate": 1.0, "range": 4.2, "tier": 2,
-		"slow": 0.40, "chain_hits": 3, "color": COL_STORM, "roman": "XV"
+		"slow": 0.40, "chain_hits": 3, "color": COL_STORM, "roman": "XV", "suit": "spade", "rank": 13
 	},
 	"colossus": {
 		"id": "colossus", "name": "圣殿巨像", "type": CardType.UNIT, "cost": 0,
 		"short": "广域震击", "dmg": 72.0, "rate": 1.25, "range": 1.9, "tier": 2,
-		"block": 4, "aoe": 1.2, "color": COL_BRASS_LIGHT, "roman": "XVI"
+		"block": 4, "aoe": 1.2, "color": COL_BRASS_LIGHT, "roman": "XVI", "suit": "heart", "rank": 13
 	},
 	"prophet": {
 		"id": "prophet", "name": "星界先知", "type": CardType.UNIT, "cost": 0,
 		"short": "翻牌射双箭", "dmg": 46.0, "rate": 0.9, "range": 5.0, "tier": 2,
-		"mana_gen": 2, "on_flip_bolts": 2, "color": COL_GOLD_BRIGHT, "roman": "XVII"
+		"mana_gen": 2, "on_flip_bolts": 2, "color": COL_GOLD_BRIGHT, "roman": "XVII", "suit": "diamond", "rank": 12
 	},
 	"plague_hydra": {
 		"id": "plague_hydra", "name": "蚀毒多头蛇", "type": CardType.UNIT, "cost": 0,
 		"short": "冰毒传染", "dmg": 44.0, "rate": 0.95, "range": 3.8, "tier": 2,
 		"slow": 0.42, "poison_dps": 26.0, "poison_dur": 3.6, "poison_spread": true,
-		"color": COL_POISON, "roman": "XVIII"
+		"color": COL_POISON, "roman": "XVIII", "suit": "club", "rank": 12
 	},
 	"obsidian_seraph": {
 		"id": "obsidian_seraph", "name": "黑曜炽天使", "type": CardType.UNIT, "cost": 0,
 		"short": "破甲天雷", "dmg": 66.0, "rate": 1.15, "range": 4.0, "tier": 2,
-		"chain_hits": 2, "armor_break": 1.35, "color": COL_GOLD_BRIGHT, "roman": "XIX"
+		"chain_hits": 2, "armor_break": 1.35, "color": COL_GOLD_BRIGHT, "roman": "XIX", "suit": "spade", "rank": 1
 	},
 
 	# 暗纹盖卡（陷阱）
 	"spike_trap": {
 		"id": "spike_trap", "name": "尖刺阵", "type": CardType.TRAP, "cost": 1,
-		"short": "定身+易伤", "dmg": 75.0, "trigger": "step", "tag": "定身", "radius_cells": 0.95, "roman": "VI"
+		"short": "定身+易伤", "dmg": 75.0, "trigger": "step", "tag": "定身", "radius_cells": 0.95, "roman": "VI", "suit": "spade", "rank": 4
 	},
 	"eclipse_mirror": {
 		"id": "eclipse_mirror", "name": "日蚀镜", "type": CardType.TRAP, "cost": 2,
-		"short": "击退并重伤", "dmg": 90.0, "trigger": "low_hp", "tag": "半血", "radius_cells": 1.40, "roman": "VII"
+		"short": "击退并重伤", "dmg": 90.0, "trigger": "low_hp", "tag": "半血", "radius_cells": 1.40, "roman": "VII", "suit": "heart", "rank": 9
 	},
 	"chain_fuse": {
 		"id": "chain_fuse", "name": "连环引信", "type": CardType.TRAP, "cost": 1,
-		"short": "引爆相邻暗牌", "dmg": 55.0, "trigger": "step", "tag": "连爆", "radius_cells": 1.10, "roman": "VIII"
+		"short": "引爆相邻暗牌", "dmg": 55.0, "trigger": "step", "tag": "连爆", "radius_cells": 1.10, "roman": "VIII", "suit": "diamond", "rank": 5
 	},
 	"chalice_doom": {
 		"id": "chalice_doom", "name": "亡语圣杯", "type": CardType.TRAP, "cost": 2,
-		"short": "击杀爆周边", "dmg": 115.0, "trigger": "death", "tag": "亡语", "radius_cells": 1.45, "roman": "IX"
+		"short": "击杀爆周边·回灵", "dmg": 118.0, "trigger": "death", "tag": "亡语", "radius_cells": 1.45, "roman": "IX", "suit": "heart", "rank": 10
 	},
 	"blood_altar": {
 		"id": "blood_altar", "name": "血祭祭坛", "type": CardType.TRAP, "cost": 1,
-		"short": "伤敌回道心", "dmg": 65.0, "trigger": "step", "tag": "回血", "radius_cells": 1.10, "roman": "XX"
+		"short": "伤敌回道心", "dmg": 65.0, "trigger": "step", "tag": "回血", "radius_cells": 1.10, "roman": "XX", "suit": "heart", "rank": 6
 	},
 	"time_snare": {
 		"id": "time_snare", "name": "时停沙网", "type": CardType.TRAP, "cost": 2,
-		"short": "广域时停", "dmg": 55.0, "trigger": "step", "tag": "时停", "radius_cells": 1.35, "roman": "XXI"
+		"short": "广域时停", "dmg": 55.0, "trigger": "step", "tag": "时停", "radius_cells": 1.35, "roman": "XXI", "suit": "club", "rank": 9
 	},
 	"mirror_curse": {
 		"id": "mirror_curse", "name": "镜咒反噬", "type": CardType.TRAP, "cost": 2,
-		"short": "按血反噬", "dmg": 60.0, "trigger": "step", "tag": "反噬", "radius_cells": 1.15, "roman": "XXII"
+		"short": "按血反噬", "dmg": 60.0, "trigger": "step", "tag": "反噬", "radius_cells": 1.15, "roman": "XXII", "suit": "spade", "rank": 10
 	},
 
 	# 即时术法
 	"fusion_pact": {
 		"id": "fusion_pact", "name": "融合契约", "type": CardType.SPELL, "cost": 1,
-		"short": "合体上位神兽", "roman": "X"
+		"short": "合体上位神兽", "roman": "X", "suit": "diamond", "rank": 1
 	},
 	"draw_tome": {
 		"id": "draw_tome", "name": "秘典抽牌", "type": CardType.SPELL, "cost": 1,
-		"short": "立刻抽 2 张", "roman": "XI"
+		"short": "立刻抽 2 张", "roman": "XI", "suit": "club", "rank": 1
 	},
 	"overload": {
 		"id": "overload", "name": "黑金超载", "type": CardType.SPELL, "cost": 1,
-		"short": "连锁倍率+0.5", "roman": "XII"
+		"short": "连锁倍率+0.5", "roman": "XII", "suit": "diamond", "rank": 9
 	},
 	"soul_harvest": {
 		"id": "soul_harvest", "name": "灵魂收割", "type": CardType.SPELL, "cost": 2,
-		"short": "全屏斩杀回灵", "roman": "XXIII"
+		"short": "全屏斩杀回灵", "roman": "XXIII", "suit": "heart", "rank": 1
 	},
 	"trap_echo": {
 		"id": "trap_echo", "name": "暗牌回响", "type": CardType.SPELL, "cost": 2,
-		"short": "双格自动埋雷", "roman": "XXIV"
+		"short": "双格自动埋雷", "roman": "XXIV", "suit": "club", "rank": 8
+	},
+
+	# 兼容既有 run_save 的圣器武器定义。当前 10 波奖励池不再新增这些卡。
+	"weapon_halberd": {
+		"id": "weapon_halberd", "name": "雷鸣长戟", "type": CardType.WEAPON, "cost": 1,
+		"short": "攻速+24%·链雷+1", "dmg_pct": 0.14, "rate_mult": 0.78, "chain_add": 1,
+		"badge": "戟", "color": COL_STORM, "roman": "W·I", "suit": "spade", "rank": 11
+	},
+	"weapon_fang": {
+		"id": "weapon_fang", "name": "噬魂血刃", "type": CardType.WEAPON, "cost": 1,
+		"short": "攻+30%·斩杀回心", "dmg_pct": 0.30, "life_on_kill": 35,
+		"badge": "刃", "color": COL_WAX_LIGHT, "roman": "W·II", "suit": "heart", "rank": 11
+	},
+	"weapon_prism": {
+		"id": "weapon_prism", "name": "寒霜棱镜", "type": CardType.WEAPON, "cost": 1,
+		"short": "附寒霜·广域溅射", "dmg_pct": 0.12, "slow_add": 0.42, "aoe_add": 0.85,
+		"badge": "镜", "color": COL_ICE, "roman": "W·III", "suit": "diamond", "rank": 10
+	},
+	"weapon_hammer": {
+		"id": "weapon_hammer", "name": "破甲重锤", "type": CardType.WEAPON, "cost": 1,
+		"short": "攻+25%·破甲·阻挡+1", "dmg_pct": 0.25, "armor_break_add": 1.30, "block_add": 1,
+		"badge": "锤", "color": COL_AMBER, "roman": "W·IV", "suit": "club", "rank": 13
+	},
+	"weapon_lens": {
+		"id": "weapon_lens", "name": "星界狙镜", "type": CardType.WEAPON, "cost": 1,
+		"short": "射程+1.2·每波+1灵", "dmg_pct": 0.20, "range_add": 1.2, "mana_add": 1,
+		"badge": "瞳", "color": COL_GOLD_BRIGHT, "roman": "W·V", "suit": "diamond", "rank": 11
 	},
 }
 
@@ -175,7 +229,7 @@ const STARTER_DRAW_PILE: Array[String] = [
 	"fusion_pact", "draw_tome", "soul_harvest",
 ]
 
-# 波次战后三选一构筑奖励池（覆盖全部 19 种可构筑卡牌）
+# 波次战后三选一构筑奖励池（覆盖现有 19 种可构筑卡牌）
 const REWARD_POOL: Array[String] = [
 	"owl", "wolf", "eagle", "knight", "stag", "scorpion", "gargoyle",
 	"spike_trap", "eclipse_mirror", "chain_fuse", "chalice_doom",
@@ -207,11 +261,133 @@ const RELICS: Dictionary = {
 	"compass": {"id": "compass", "name": "星盘罗盘", "short": "每波+2灵多抽1", "symbol": "compass"},
 }
 
+static func is_upgraded_id(cid: String) -> bool:
+	return cid.ends_with("+")
+
+static func base_card_id(cid: String) -> String:
+	return cid.trim_suffix("+")
+
+static func upgrade_card_id(cid: String) -> String:
+	var bid := base_card_id(cid)
+	return bid + "+" if CARDS.has(bid) else cid
+
+static func has_card(cid: String) -> bool:
+	return CARDS.has(base_card_id(cid))
+
+static func rank_label(rank: int) -> String:
+	match rank:
+		1: return "A"
+		11: return "J"
+		12: return "Q"
+		13: return "K"
+		_: return str(clampi(rank, 2, 10))
+
+static func suit_symbol(suit: String) -> String:
+	return str(SUIT_SYMBOLS.get(suit, "♠"))
+
+static func suit_name(suit: String) -> String:
+	return str(SUIT_NAMES.get(suit, "黑桃"))
+
+static func is_red_suit(suit: String) -> bool:
+	return suit == "heart" or suit == "diamond"
+
+static func suit_color(suit: String) -> Color:
+	return Color("E24A4A") if is_red_suit(suit) else COL_IVORY_LIGHT
+
+static func get_card_suit(cid: String) -> String:
+	var bid := base_card_id(cid)
+	return str(CARDS.get(bid, {}).get("suit", "spade"))
+
+static func get_card_rank(cid: String) -> int:
+	var bid := base_card_id(cid)
+	return int(CARDS.get(bid, {}).get("rank", 1))
+
+static func get_poker_label(cid: String) -> String:
+	return "%s%s" % [suit_symbol(get_card_suit(cid)), rank_label(get_card_rank(cid))]
+
+# 返回支持鎏金升级（"+" 后缀）的完整卡牌属性字典
+static func get_card_def(cid: String) -> Dictionary:
+	var bid := base_card_id(cid)
+	if not CARDS.has(bid):
+		return {}
+	var d: Dictionary = CARDS[bid].duplicate(true)
+	if not is_upgraded_id(cid):
+		d["upgraded"] = false
+		return d
+	d["upgraded"] = true
+	d["name"] = str(d.get("name", bid)) + "+"
+	var ctype := int(d.get("type", 0))
+	match ctype:
+		CardType.UNIT:
+			d["dmg"] = roundf(float(d.get("dmg", 20.0)) * 1.28)
+			d["rate"] = maxf(0.55, float(d.get("rate", 1.0)) * 0.90)
+			if int(d.get("cost", 0)) >= 3:
+				d["cost"] = int(d["cost"]) - 1
+			if float(d.get("poison_dps", 0.0)) > 0.0:
+				d["poison_dps"] = roundf(float(d["poison_dps"]) * 1.35)
+			if int(d.get("mana_gen", 0)) > 0:
+				d["mana_gen"] = int(d["mana_gen"]) + 1
+		CardType.TRAP:
+			d["dmg"] = roundf(float(d.get("dmg", 60.0)) * 1.35)
+			d["radius_cells"] = float(d.get("radius_cells", 1.0)) + 0.22
+		CardType.SPELL:
+			match bid:
+				"draw_tome": d["short"] = "立刻抽 3 张"
+				"overload": d["short"] = "连锁倍率+0.8"
+				"soul_harvest": d["short"] = "全屏120伤回灵"
+				"trap_echo": d["short"] = "三格自动埋雷"
+				"fusion_pact":
+					d["cost"] = 0
+					d["short"] = "0费合体神兽"
+		CardType.WEAPON:
+			d["dmg_pct"] = float(d.get("dmg_pct", 0.15)) + 0.14
+			if float(d.get("rate_mult", 1.0)) < 1.0:
+				d["rate_mult"] = maxf(0.65, float(d["rate_mult"]) - 0.06)
+			if float(d.get("range_add", 0.0)) > 0.0:
+				d["range_add"] = float(d["range_add"]) + 0.5
+			if int(d.get("life_on_kill", 0)) > 0:
+				d["life_on_kill"] = int(d["life_on_kill"]) + 25
+	return d
+
+# 将守卫已装备的圣器武器属性叠加到战斗数值字典上
+static func apply_weapons_to_stats(base_stats: Dictionary, weapons: Array) -> Dictionary:
+	if weapons.is_empty():
+		return base_stats
+	var out: Dictionary = base_stats.duplicate(true)
+	var dmg_pct_total := 0.0
+	var rate_mult_total := 1.0
+	var life_on_kill := int(out.get("life_on_kill", 0))
+	for wid_v in weapons:
+		var wid := str(wid_v)
+		var wd := get_card_def(wid)
+		if wd.is_empty():
+			continue
+		dmg_pct_total += float(wd.get("dmg_pct", 0.0))
+		rate_mult_total *= float(wd.get("rate_mult", 1.0))
+		out["range"] = float(out.get("range", 2.0)) + float(wd.get("range_add", 0.0))
+		out["chain_hits"] = int(out.get("chain_hits", 0)) + int(wd.get("chain_add", 0))
+		out["block"] = int(out.get("block", 0)) + int(wd.get("block_add", 0))
+		out["mana_gen"] = int(out.get("mana_gen", 0)) + int(wd.get("mana_add", 0))
+		if float(wd.get("slow_add", 0.0)) > 0.0:
+			out["slow"] = maxf(float(out.get("slow", 0.0)), float(wd["slow_add"]))
+		if float(wd.get("aoe_add", 0.0)) > 0.0:
+			out["aoe"] = maxf(float(out.get("aoe", 0.0)), float(wd["aoe_add"]))
+		if float(wd.get("armor_break_add", 1.0)) > 1.05:
+			out["armor_break"] = maxf(float(out.get("armor_break", 1.0)), float(wd["armor_break_add"]))
+		life_on_kill += int(wd.get("life_on_kill", 0))
+	out["dmg"] = roundf(float(out.get("dmg", 20.0)) * (1.0 + dmg_pct_total))
+	out["rate"] = maxf(0.42, float(out.get("rate", 1.0)) * rate_mult_total)
+	if life_on_kill > 0:
+		out["life_on_kill"] = life_on_kill
+	return out
+
 static func find_fusion(id_a: String, id_b: String) -> String:
+	var ba := base_card_id(id_a)
+	var bb := base_card_id(id_b)
 	for f: Dictionary in FUSIONS:
 		var fa: String = f["a"]
 		var fb: String = f["b"]
-		if (fa == id_a and fb == id_b) or (fa == id_b and fb == id_a):
+		if (fa == ba and fb == bb) or (fa == bb and fb == ba):
 			return f["result"]
 	return ""
 
@@ -315,8 +491,11 @@ static func _orb_colors_for_sources(sources: Array) -> Array:
 		cols.append(COL_GOLD_FX)
 	return cols
 
-# 万象融合：任意两张 1 阶守卫皆可融合（3 条神话原典 + 12 种双核自由组合）
+# 万象融合：任意两张 1 阶守卫皆可融合（支持 "+" 鎏金升级卡并传承加成）
 static func resolve_fusion(id_a: String, id_b: String) -> Dictionary:
+	var up_cnt := (1 if is_upgraded_id(id_a) else 0) + (1 if is_upgraded_id(id_b) else 0)
+	id_a = base_card_id(id_a)
+	id_b = base_card_id(id_b)
 	if not CARDS.has(id_a) or not CARDS.has(id_b):
 		return {}
 	var da: Dictionary = CARDS[id_a]
@@ -330,22 +509,23 @@ static func resolve_fusion(id_a: String, id_b: String) -> Dictionary:
 	var mythic := find_fusion(id_a, id_b)
 	if mythic != "":
 		var m: Dictionary = CARDS[mythic]
+		var up_mult := 1.0 + float(up_cnt) * 0.18
 		var out := {
-			"id": mythic, "visual_id": mythic, "name": m["name"],
-			"dmg": float(m["dmg"]), "rate": float(m["rate"]), "range": float(m["range"]),
+			"id": mythic, "visual_id": mythic, "name": str(m["name"]) + ("+" if up_cnt > 0 else ""),
+			"dmg": roundf(float(m["dmg"]) * up_mult), "rate": float(m["rate"]) * (0.92 if up_cnt > 0 else 1.0), "range": float(m["range"]),
 			"slow": float(m.get("slow", 0.0)),
 			"chain_hits": int(m.get("chain_hits", 0)),
 			"block": int(m.get("block", 0)),
 			"aoe": float(m.get("aoe", 0.0)),
 			"mana_gen": int(m.get("mana_gen", 0)),
 			"on_flip_bolts": int(m.get("on_flip_bolts", 0)),
-			"poison_dps": float(m.get("poison_dps", 0.0)),
+			"poison_dps": float(m.get("poison_dps", 0.0)) * up_mult,
 			"poison_dur": float(m.get("poison_dur", 0.0)),
 			"poison_spread": bool(m.get("poison_spread", false)),
 			"armor_break": float(m.get("armor_break", 1.0)),
 			"color": m.get("color", COL_GOLD_BRIGHT),
 			"accent": m.get("color", COL_GOLD_BRIGHT),
-			"is_mythic": true, "star": 2, "tier": 2,
+			"is_mythic": true, "upgraded": up_cnt > 0, "star": 2, "tier": 2,
 			"sources": sources,
 			"orb_cols": _orb_colors_for_sources(sources),
 		}
@@ -426,8 +606,10 @@ static func make_mythic_unit_fusion(mythic_id: String) -> Dictionary:
 	_build_traits_and_badges(m)
 	return m
 
-# 冠位升华：2 阶融合神兽再吃 1 张守卫（支持 1 阶或奇遇获得的 2 阶神兽）升华至 ★★★
+# 冠位升华：2 阶融合神兽再吃 1 张守卫（支持 1 阶或奇遇获得的 2 阶神兽，支持 "+" 鎏金升级卡）升华至 ★★★
 static func ascend_fusion(existing_fusion: Dictionary, sacrifice_id: String) -> Dictionary:
+	var up_sac := is_upgraded_id(sacrifice_id)
+	sacrifice_id = base_card_id(sacrifice_id)
 	if not CARDS.has(sacrifice_id):
 		return {}
 	var sac: Dictionary = CARDS[sacrifice_id]
@@ -437,7 +619,11 @@ static func ascend_fusion(existing_fusion: Dictionary, sacrifice_id: String) -> 
 	var out := existing_fusion.duplicate(true)
 	out["star"] = 3
 	out["tier"] = 2
-	out["dmg"] = roundf(float(out.get("dmg", 48.0)) * (1.45 if is_t2_sac else 1.35))
+	var sac_mult := (1.45 if is_t2_sac else 1.35) + (0.14 if up_sac else 0.0)
+	out["dmg"] = roundf(float(out.get("dmg", 48.0)) * sac_mult)
+	if up_sac and not str(out.get("name", "")).ends_with("+"):
+		out["name"] = str(out.get("name", "")) + "+"
+		out["upgraded"] = true
 	out["rate"] = maxf(0.48, float(out.get("rate", 1.0)) * (0.84 if is_t2_sac else 0.88))
 	out["range"] = float(out.get("range", 3.0)) + (0.45 if is_t2_sac else 0.35)
 	if float(sac.get("slow", 0.0)) > 0.0:
@@ -477,8 +663,8 @@ const ENEMY_META: Dictionary = {
 }
 
 static func get_wave_enemies(wave: int) -> Array[Dictionary]:
-	const HP_SCALES: Array[float] = [0.78, 0.96, 1.18, 1.42, 1.72, 2.04, 2.38, 2.75, 3.15, 3.55]
-	const COUNTS: Array[int] = [14, 18, 22, 26, 30, 34, 38, 42, 46, 54]
+	const HP_SCALES: Array[float] = [0.76, 0.94, 1.18, 1.44, 1.74, 2.06, 2.40, 2.78, 3.18, 3.60]
+	const COUNTS: Array[int] = [12, 16, 21, 25, 29, 34, 38, 42, 46, 52]
 	var w_idx := clampi(wave - 1, 0, HP_SCALES.size() - 1)
 	var hp_scale: float = HP_SCALES[w_idx]
 	var count: int = COUNTS[w_idx]
@@ -610,6 +796,11 @@ const CARD_LORE: Dictionary = {
 	"bell": "黑金古钟只鸣响一次，替你将道心从渊底拉回。",
 	"chalice": "圣杯里的余温，在每波妖潮退去后抚平裂开的道心。",
 	"compass": "天球仪拆下的最后一枚罗盘，为你多拨出两缕灵气。",
+	"weapon_halberd": "曾刺穿钟楼雷云的长戟，挥动时自带高压电弧。",
+	"weapon_fang": "饮过蚀影妖血的弯刃，每次斩杀都将生机反哺执牌人。",
+	"weapon_prism": "极北冰镜磨成的棱晶，令每一次击打都绽开霜爆。",
+	"weapon_hammer": "旧约巨像遗落的锻铁重锤，一击即可震碎黑铁重甲。",
+	"weapon_lens": "星象祭司的黄铜单片狙镜，百步之外亦能洞穿命门。",
 }
 
 # ── 三流派初始契约（序章入座 3 选 1）────────────────────────────────────────
@@ -644,7 +835,7 @@ const STARTER_PACTS: Array[Dictionary] = [
 		"motto": "纵使太阳陨落，石墙犹在",
 		"tag": "重甲阵地 · 每波回道心",
 		"relic": "chalice",
-		"frame": "res://assets/ui/frame_relic.png",
+		"frame": "res://assets/ui/frame_spell.png",
 		"hero": "colossus",
 		"hand": ["knight", "knight", "gargoyle", "chalice_doom"],
 		"extra_draw": ["knight", "gargoyle", "scorpion", "wolf", "eagle", "chalice_doom", "spike_trap", "fusion_pact", "draw_tome", "soul_harvest", "blood_altar", "stag"],

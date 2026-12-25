@@ -4,7 +4,10 @@ extends Node
 const SAMPLE_RATE := 44100
 const AMBIENT_RATE := 22050
 const POOL_SIZE := 8
-const CHAIN_RATIOS: Array[float] = [1.0, 1.1892, 1.3348, 1.4983, 1.7818, 2.0]
+# D minor pentatonic ladder used by Chain x1..x6. Keeping the notes explicit
+# makes the musical contract readable and avoids drift from equal-temperament
+# ratio rounding on different audio backends.
+const CHAIN_NOTES: Array[float] = [293.66, 349.23, 392.0, 440.0, 523.25, 587.33] # D4/F4/G4/A4/C5/D5
 
 var muted: bool = false
 ## Haptics are an independent accessibility preference. They default to on for
@@ -13,6 +16,7 @@ var haptics_enabled: bool = true
 var _players: Array[AudioStreamPlayer] = []
 var _pool_idx: int = 0
 var _bgm_player: AudioStreamPlayer = null
+var _bgm_alt_player: AudioStreamPlayer = null
 var _bgm_stream: AudioStreamWAV = null
 var _headless: bool = false
 var _cache: Dictionary = {}
@@ -21,6 +25,11 @@ var _last_attack_ms: int = 0
 var _last_kill_ms: int = 0
 var _last_tick_ms: int = 0
 var _last_deny_ms: int = 0
+var _ambient_state: String = "prep"
+var _ambient_requested: String = "prep"
+var _ambient_blend: float = 1.0
+var _ambient_clock: float = 0.0
+const AMBIENT_BLEND_SECONDS := 0.35
 
 func _ready() -> void:
 	_rng.seed = 20261224
@@ -35,11 +44,61 @@ func _ready() -> void:
 	_bgm_player = AudioStreamPlayer.new()
 	_bgm_player.volume_db = -21.0
 	add_child(_bgm_player)
+	_bgm_alt_player = AudioStreamPlayer.new()
+	_bgm_alt_player.volume_db = -60.0
+	add_child(_bgm_alt_player)
 	_pregenerate_all()
-	_bgm_stream = _gen_ambient_loop()
+	_bgm_stream = _gen_environment_loop(_ambient_state)
 	_bgm_player.stream = _bgm_stream
 	if not muted:
 		_bgm_player.play()
+
+func _process(delta: float) -> void:
+	if _headless:
+		return
+	_update_environment_from_parent()
+	if _ambient_blend >= 1.0 or _bgm_alt_player == null:
+		return
+	_ambient_blend = minf(1.0, _ambient_blend + delta / AMBIENT_BLEND_SECONDS)
+	var eased := _ambient_blend * _ambient_blend * (3.0 - 2.0 * _ambient_blend)
+	_bgm_player.volume_db = lerpf(-21.0, -60.0, eased)
+	_bgm_alt_player.volume_db = lerpf(-60.0, -21.0, eased)
+	if _ambient_blend >= 1.0:
+		_bgm_player.stop()
+		var old_player := _bgm_player
+		_bgm_player = _bgm_alt_player
+		_bgm_alt_player = old_player
+		_bgm_stream = _bgm_player.stream as AudioStreamWAV
+		_ambient_state = _ambient_requested
+		_bgm_alt_player.volume_db = -60.0
+
+func _update_environment_from_parent() -> void:
+	var parent := get_parent()
+	if parent == null:
+		return
+	var phase_value: Variant = parent.get("phase")
+	var wave_value: Variant = parent.get("wave")
+	var phase_num := int(phase_value) if phase_value != null else -1
+	var wave_num := int(wave_value) if wave_value != null else 1
+	var wanted := "battle" if phase_num == 8 else "prep"
+	if phase_num == 8 and [3, 5, 8, 10].has(wave_num):
+		wanted = "boss"
+	set_environment_state(wanted)
+
+func set_environment_state(state: String) -> void:
+	var wanted := "boss" if state == "boss" else ("battle" if state == "battle" else "prep")
+	_ambient_requested = wanted
+	if _headless or wanted == _ambient_state or _ambient_blend < 1.0:
+		return
+	var stream := _gen_environment_loop(wanted)
+	if stream == null or _bgm_alt_player == null:
+		return
+	_bgm_alt_player.stop()
+	_bgm_alt_player.stream = stream
+	_bgm_alt_player.volume_db = -60.0
+	if not muted:
+		_bgm_alt_player.play()
+	_ambient_blend = 0.0
 
 func _exit_tree() -> void:
 	if _bgm_player != null:
@@ -47,6 +106,11 @@ func _exit_tree() -> void:
 			_bgm_player.stop()
 		_bgm_player.stream = null
 		_bgm_player = null
+	if _bgm_alt_player != null:
+		if _bgm_alt_player.playing:
+			_bgm_alt_player.stop()
+		_bgm_alt_player.stream = null
+		_bgm_alt_player = null
 	for p: AudioStreamPlayer in _players:
 		if p != null:
 			if p.playing:
@@ -70,6 +134,8 @@ func _pregenerate_all() -> void:
 	_cache["ultimate_3"] = _gen_ultimate(3)
 	_cache["wave_clear"] = _gen_wave_clear()
 	_cache["deny"] = _gen_deny()
+	_cache["bell_clutch"] = _gen_bell_clutch()
+	_cache["page_turn"] = _gen_page_turn()
 	for lvl in range(1, 7):
 		_cache["chain_%d" % lvl] = _gen_chain(lvl)
 
@@ -128,10 +194,19 @@ func play_card_tick(seq_idx: int = 0) -> void:
 	_play_key("card_tick", -7.5, pitch)
 	haptic(8, 0.25)
 
+func play_page_turn(dir: int = 1) -> void:
+	var pitch := (1.03 if dir >= 0 else 0.94) + _rng.randf_range(-0.02, 0.02)
+	_play_key("page_turn", -4.5, pitch)
+	haptic(14, 0.35)
+
 func play_chain(chain_level: int) -> void:
 	var lv := clampi(chain_level, 1, 6)
 	_play_key("chain_%d" % lv, -2.0 + float(mini(lv - 1, 3)) * 0.4, 1.0)
 	haptic(18 + mini(lv, 4) * 7, clampf(0.45 + float(lv - 1) * 0.12, 0.45, 0.95))
+
+func play_bell_clutch() -> void:
+	_play_key("bell_clutch", -0.5, 1.0)
+	haptic(75, 1.0)
 
 func play_fusion() -> void:
 	_play_key("fusion", -1.5, 1.0)
@@ -254,6 +329,38 @@ func _gen_ambient_loop() -> AudioStreamWAV:
 	wav.loop_end = n
 	return wav
 
+func _gen_environment_loop(state: String) -> AudioStreamWAV:
+	if state == "prep":
+		return _gen_ambient_loop()
+	var dur := 8.0
+	var n := int(float(AMBIENT_RATE) * dur)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var inv_r := 1.0 / float(AMBIENT_RATE)
+	var is_boss := state == "boss"
+	var root := 55.0 if is_boss else 65.406
+	var fifth := 82.407 if is_boss else 97.999
+	for i in range(n):
+		var t := float(i) * inv_r
+		var pulse := 0.5 + 0.5 * sin(TAU * (0.5 if is_boss else 0.25) * t)
+		var sub := sin(TAU * root * t) * (0.26 + 0.16 * pulse)
+		sub += sin(TAU * fifth * t + 0.35) * (0.15 + 0.08 * pulse)
+		var throb := sin(TAU * (root * 2.0) * t) * 0.08 * pulse
+		var bell := 0.0
+		if is_boss:
+			# Four heavy tower strikes with enough tail to read above the battle mix.
+			for strike in [1.2, 3.3, 5.25, 7.15]:
+				var dt := t - float(strike)
+				if dt >= 0.0:
+					var env := exp(-dt * 2.8)
+					bell += (sin(TAU * 73.375 * dt) * 0.18 + sin(TAU * 146.75 * dt) * 0.07) * env
+		buf[i] = (sub + throb + bell) * (0.62 if is_boss else 0.44)
+	var wav := _build_wav(buf, 0.0, 0.0, AMBIENT_RATE)
+	wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	wav.loop_begin = 0
+	wav.loop_end = n
+	return wav
+
 # 石雕落位：低沉石块轻叩声
 func _gen_unit_place() -> AudioStreamWAV:
 	var dur := 0.14
@@ -340,12 +447,12 @@ func _gen_card_tick() -> AudioStreamWAV:
 
 # 翻牌连锁：随 chain_level 逐层升调的金属共鸣与电弧雷鸣
 func _gen_chain(level: int) -> AudioStreamWAV:
-	var idx := clampi(level - 1, 0, CHAIN_RATIOS.size() - 1)
+	var idx := clampi(level - 1, 0, CHAIN_NOTES.size() - 1)
 	var dur := 0.28 + float(idx) * 0.035
 	var n := int(float(SAMPLE_RATE) * dur)
 	var buf := PackedFloat32Array()
 	buf.resize(n)
-	var base_f := 330.0 * CHAIN_RATIOS[idx]
+	var base_f := CHAIN_NOTES[idx]
 	var p1 := 0.0
 	var p2 := 0.0
 	var p3 := 0.0
@@ -366,6 +473,26 @@ func _gen_chain(level: int) -> AudioStreamWAV:
 		var thunder := sin(p_sub) * exp(-t * 10.5) * sub_gain
 		buf[i] = ring + crack + thunder
 	return _build_wav(buf, 3.0, 32.0)
+
+# 黑金金钟保命音。保留 0.45 s 的长尾，给慢动作和中心音浪留出空间。
+func _gen_bell_clutch() -> AudioStreamWAV:
+	var dur := 0.45
+	var n := int(float(SAMPLE_RATE) * dur)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var phases: Array[float] = [0.0, 0.0, 0.0, 0.0]
+	var freqs: Array[float] = [73.375, 146.75, 220.125, 293.5]
+	var gains: Array[float] = [0.52, 0.28, 0.16, 0.10]
+	for i in range(n):
+		var t := float(i) / float(SAMPLE_RATE)
+		var env := clampf(t / 0.012, 0.0, 1.0) * exp(-t * 4.9)
+		var value := 0.0
+		for k in range(freqs.size()):
+			phases[k] += TAU * freqs[k] / float(SAMPLE_RATE)
+			value += sin(phases[k]) * gains[k]
+		var strike := sin(TAU * lerpf(120.0, 46.0, clampf(t / dur, 0.0, 1.0))) * exp(-t * 13.0) * 0.18
+		buf[i] = (value * env + strike) * 1.18
+	return _build_wav(buf, 2.0, 55.0)
 
 # 融合/献祭：厚重铜钟和弦共鸣
 func _gen_fusion() -> AudioStreamWAV:
@@ -535,3 +662,34 @@ func _gen_enemy_kill() -> AudioStreamWAV:
 		prev_n = puff
 		buf[i] = sin(phase) * exp(-t * 36.0) * 0.36 + puff
 	return _build_wav(buf, 2.0, 18.0)
+
+# 古籍羊皮翻页：两段纸张摩擦沙沙声 + 尾音一缕微弱黄铜星铃
+func _gen_page_turn() -> AudioStreamWAV:
+	var dur := 0.24
+	var n := int(float(SAMPLE_RATE) * dur)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var prev1 := 0.0
+	var prev2 := 0.0
+	var p_chime := 0.0
+	var p_chime2 := 0.0
+	for i in range(n):
+		var t := float(i) / float(SAMPLE_RATE)
+		var u := clampf(t / dur, 0.0, 1.0)
+		var raw := _rng.randf_range(-1.0, 1.0)
+		# 带通近似：让白噪呈现羊皮纸翻卷的柔滑沙沙质感
+		var lp := prev1 * 0.68 + raw * 0.32
+		var bp := lp - prev2 * 0.55
+		prev1 = lp
+		prev2 = lp
+		var paper_env := sin(u * PI) * (0.65 + 0.35 * sin(u * PI * 2.2))
+		var paper := bp * paper_env * 0.72
+		# 翻过中缝瞬间的极轻鎏金微铃（D6 + A6）
+		var chime := 0.0
+		if t >= 0.07:
+			var ct := t - 0.07
+			p_chime += TAU * 1174.66 / float(SAMPLE_RATE)
+			p_chime2 += TAU * 1760.0 / float(SAMPLE_RATE)
+			chime = (sin(p_chime) * 0.14 + sin(p_chime2) * 0.07) * exp(-ct * 20.0)
+		buf[i] = clampf(paper + chime, -0.95, 0.95)
+	return _build_wav(buf, 4.0, 26.0)

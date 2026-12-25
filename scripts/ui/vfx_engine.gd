@@ -179,6 +179,12 @@ func add_decal(pos: Vector2, radius: float, col: Color, dur: float = 1.6) -> voi
 		"pos": pos, "r": radius, "col": col, "t": dur, "max_t": dur,
 	})
 
+# 拍桌落牌实体冲击波（石桌微尘圈 + 四向金砂迸射）
+func add_card_slam(pos: Vector2, col: Color = CardData.COL_GOLD_BRIGHT) -> void:
+	add_ring(pos, 14.0, 74.0, col, 0.30, 3.6)
+	add_ring(pos, 8.0, 48.0, Color(0.95, 0.88, 0.72, 0.85), 0.24, 2.0)
+	add_sparks(pos, col, 12, 65.0, 195.0, 0.30)
+
 func add_fusion_pillar(pos: Vector2, title: String) -> void:
 	pillars.append({"pos": pos, "t": 0.72, "max_t": 0.72, "title": title})
 	add_ring(pos, 18.0, 155.0, CardData.COL_GOLD_BRIGHT, 0.52, 5.5)
@@ -708,12 +714,12 @@ func draw_combat_fx(ci: CanvasItem, font: Font, view_w: float, view_h: float) ->
 			ci.draw_rect(Rect2(cp.x - 3.5, cp.y - ch * 0.5, 7.0, ch), Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, edge_a), true)
 			TarotRenderer.draw_flip_flash(ci, cp, ch, edge_a, CardData.COL_GOLD_BRIGHT)
 
-	# 8. 波次开启 / 妖王降临横幅
+	# 8. 波次开启 / 妖王降临横幅（置顶于棋盘上沿仪式带 y=318，不与中央交战区及 CHAIN 印记叠罗汉）
 	for bn: Dictionary in banners:
 		var prog := clampf(1.0 - float(bn["t"]) / float(bn["max_t"]), 0.0, 1.0)
 		var alpha := clampf(prog / 0.14, 0.0, 1.0) * (1.0 if prog < 0.72 else clampf((1.0 - prog) / 0.28, 0.0, 1.0))
 		var slide := (1.0 - clampf(prog / 0.16, 0.0, 1.0)) * 44.0
-		var cy := 548.0
+		var cy := 318.0
 		var band := Rect2(34.0, cy - 42.0, view_w - 68.0, 84.0)
 		var ac: Color = bn["col"]
 		# 战中横幅采用统一的暗金卷轴底条，避免提示落在细小的顶部盲区。
@@ -753,3 +759,45 @@ func draw_combat_fx(ci: CanvasItem, font: Font, view_w: float, view_h: float) ->
 		TarotRenderer.draw_text_outlined(ci, font, Vector2(tx, strip_r.position.y + 62.0), str(ci_fx["ult_name"]), 32, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, alpha), Color(0.05, 0.02, 0.02, alpha), 2.8)
 		if str(ci_fx["quote"]) != "":
 			TarotRenderer.draw_text_outlined(ci, font, Vector2(tx, strip_r.position.y + 92.0), str(ci_fx["quote"]), 15, Color(CardData.COL_IVORY_LIGHT.r, CardData.COL_IVORY_LIGHT.g, CardData.COL_IVORY_LIGHT.b, 0.92 * alpha), Color(0.04, 0.02, 0.02, alpha), 1.6)
+
+# 独立 Additive（BLEND_MODE_ADD）真发光渲染通道：让闪电、圣光柱、连锁网与星尘呈现刺破暗夜的魔法辉晕
+func draw_additive_glow(ci: CanvasItem) -> void:
+	for pl: Dictionary in pillars:
+		var prog := clampf(1.0 - float(pl["t"]) / float(pl["max_t"]), 0.0, 1.0)
+		var fade := 1.0 - prog
+		var p: Vector2 = pl["pos"]
+		var w := lerpf(104.0, 24.0, prog)
+		ci.draw_rect(Rect2(p.x - w * 0.5, 0.0, w, p.y + 24.0), Color(0.95, 0.72, 0.26, 0.26 * fade), true)
+		ci.draw_circle(p, 58.0 * (0.45 + prog), Color(1.0, 0.86, 0.42, 0.34 * fade))
+
+	for r: Dictionary in rings:
+		var prog := clampf(1.0 - float(r["t"]) / float(r["max_t"]), 0.0, 1.0)
+		var rad := lerpf(float(r["r0"]), float(r["r1"]), 1.0 - pow(1.0 - prog, 2.5))
+		var a := (1.0 - prog)
+		var col: Color = r["col"]
+		ci.draw_arc(r["pos"], rad, 0.0, TAU, 36, Color(col.r, col.g, col.b, a * 0.42), maxf(2.0, float(r["w"]) * 2.2))
+
+	for b: Dictionary in beams:
+		var a := clampf(float(b["t"]) / float(b["max_t"]), 0.0, 1.0)
+		var col: Color = b["col"]
+		if bool(b["jagged"]):
+			TarotRenderer.draw_lightning(ci, b["a"], b["b"], Color(col.r, col.g, col.b, a * 0.75), float(b["w"]) * 1.8, int(b["seed"]))
+		else:
+			ci.draw_line(b["a"], b["b"], Color(col.r, col.g, col.b, a * 0.55), float(b["w"]) * 3.4)
+
+	for cl: Dictionary in chain_links:
+		var a := clampf(float(cl["t"]) / maxf(0.01, float(cl["max_t"])), 0.0, 1.0)
+		ci.draw_line(cl["a"], cl["b"], Color(1.0, 0.82, 0.35, 0.48 * a), 7.5 * a)
+		ci.draw_circle(cl["b"], 22.0 * a, Color(1.0, 0.88, 0.48, 0.36 * a))
+
+	for sp: Dictionary in sparks:
+		var a := clampf(float(sp["t"]) / maxf(0.01, float(sp["max_t"])), 0.0, 1.0)
+		var col: Color = sp["col"]
+		var p: Vector2 = sp["pos"]
+		ci.draw_circle(p, float(sp["w"]) * 2.2, Color(col.r, col.g, col.b, 0.36 * a))
+
+	for pr: Dictionary in projectiles:
+		var u := clampf(1.0 - float(pr["t"]) / maxf(0.01, float(pr["max_t"])), 0.0, 1.0)
+		var cur: Vector2 = (pr["a"] as Vector2).lerp(pr["b"], u)
+		var col: Color = pr["col"]
+		ci.draw_circle(cur, float(pr["r"]) * 2.4, Color(col.r, col.g, col.b, 0.44))

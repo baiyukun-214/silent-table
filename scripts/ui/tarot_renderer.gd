@@ -1,11 +1,405 @@
 class_name TarotRenderer
 extends RefCounted
 
+const CardShowcase = preload("res://scripts/ui/card_showcase.gd")
+
 static var _tex_cache: Dictionary = {}
 static var _mesh_indices: PackedInt32Array = PackedInt32Array()
 static var _mesh_pts: PackedVector2Array = PackedVector2Array()
 static var _mesh_uvs: PackedVector2Array = PackedVector2Array()
 static var _mesh_cols: PackedColorArray = PackedColorArray()
+static var _quad_indices: PackedInt32Array = PackedInt32Array()
+static var _quad_pts: PackedVector2Array = PackedVector2Array()
+static var _quad_uvs: PackedVector2Array = PackedVector2Array()
+static var _quad_cols: PackedColorArray = PackedColorArray()
+static var _btn_springs: Dictionary = {}
+
+static func guardian_source_rect(unit_id: String, tex: Texture2D) -> Rect2:
+	if tex == null:
+		return Rect2()
+	# Use the same transparent-margin crop as the inspector and MVP showcase.
+	# This keeps a guardian's visible height stable across every surface.
+	var source := CardShowcase.portrait_source_rect(tex)
+	if source.size.x > 1.0 and source.size.y > 1.0:
+		return source
+	return Rect2(0.0, 0.0, float(tex.get_width()), float(tex.get_height()))
+
+# 无损等比填充采样（Aspect-Fill）：彻底消灭任何卡面、窗口或肖像的横向/纵向拉伸变形！
+static func draw_tex_aspect_fill(ci: CanvasItem, tex: Texture2D, dst_rect: Rect2, tint: Color = Color.WHITE, focus_y: float = 0.5, zoom: float = 1.0) -> void:
+	if tex == null or dst_rect.size.x <= 1.0 or dst_rect.size.y <= 1.0:
+		return
+	var tw := float(tex.get_width())
+	var th := float(tex.get_height())
+	if tw <= 1.0 or th <= 1.0:
+		return
+	var tex_asp := tw / th
+	var dst_asp := dst_rect.size.x / dst_rect.size.y
+	var src_w := tw
+	var src_h := th
+	if tex_asp > dst_asp:
+		src_w = th * dst_asp
+	else:
+		src_h = tw / maxf(0.05, dst_asp)
+	var z := clampf(zoom, 1.0, 3.0)
+	src_w /= z
+	src_h /= z
+	var sx := (tw - src_w) * 0.5
+	var sy := clampf(th * focus_y - src_h * 0.5, 0.0, maxf(0.0, th - src_h))
+	ci.draw_texture_rect_region(tex, dst_rect, Rect2(sx, sy, src_w, src_h), tint, false)
+
+# 真 3D 四点梯形透视贴图网格（4x4 双线性细分，零对角线折痕，严丝合缝贴合斜俯视棋盘格）
+static func draw_perspective_quad_tex(ci: CanvasItem, tex: Texture2D, quad: PackedVector2Array, tint: Color = Color.WHITE, uv_rect: Rect2 = Rect2(0.0, 0.0, 1.0, 1.0)) -> void:
+	if tex == null or quad.size() < 4:
+		return
+	const SUB := 4
+	var stride := SUB + 1
+	var vcnt := stride * stride
+	if _quad_indices.is_empty():
+		_quad_indices.resize(SUB * SUB * 6)
+		var wi := 0
+		for iy in range(SUB):
+			for ix in range(SUB):
+				var i00 := iy * stride + ix
+				var i10 := i00 + 1
+				var i01 := i00 + stride
+				var i11 := i01 + 1
+				_quad_indices[wi] = i00
+				_quad_indices[wi + 1] = i10
+				_quad_indices[wi + 2] = i11
+				_quad_indices[wi + 3] = i00
+				_quad_indices[wi + 4] = i11
+				_quad_indices[wi + 5] = i01
+				wi += 6
+		_quad_pts.resize(vcnt)
+		_quad_uvs.resize(vcnt)
+		_quad_cols.resize(vcnt)
+	# quad 顺序: [0]=TL, [1]=TR, [2]=BR, [3]=BL
+	for iy in range(stride):
+		var v := float(iy) / float(SUB)
+		var left_p := quad[0].lerp(quad[3], v)
+		var right_p := quad[1].lerp(quad[2], v)
+		var uv_y := uv_rect.position.y + v * uv_rect.size.y
+		# 轻微近亮远暗透视受光梯度
+		var shade := lerpf(0.90, 1.06, v)
+		var row_col := Color(tint.r * shade, tint.g * shade, tint.b * shade, tint.a)
+		for ix in range(stride):
+			var u := float(ix) / float(SUB)
+			var idx := iy * stride + ix
+			_quad_pts[idx] = left_p.lerp(right_p, u)
+			_quad_uvs[idx] = Vector2(uv_rect.position.x + u * uv_rect.size.x, uv_y)
+			_quad_cols[idx] = row_col
+	RenderingServer.canvas_item_add_triangle_array(
+		ci.get_canvas_item(), _quad_indices, _quad_pts, _quad_cols, _quad_uvs,
+		PackedInt32Array(), PackedFloat32Array(), tex.get_rid()
+	)
+
+# 棋盘 3D 斜透视镶嵌盖卡（带实体厚牌边、石槽投影与中央微缩火漆印，彻底终结越界纸片与大耳朵胶囊！）
+static func draw_perspective_trap_tile(ci: CanvasItem, raw_quad: PackedVector2Array, glow: float, trig_type: String, is_battle: bool, anim_t: float, pop_scale: float = 1.0) -> void:
+	if raw_quad.size() < 4:
+		return
+	var center := (raw_quad[0] + raw_quad[1] + raw_quad[2] + raw_quad[3]) * 0.25
+	# 在梯形石格内保持优雅呼吸边距，保持塔罗牌修长感又绝不戳出石格边界
+	var shrink_x := 0.72 * pop_scale
+	var shrink_y := 0.84 * pop_scale
+	var quad := PackedVector2Array()
+	for i in range(4):
+		var d := raw_quad[i] - center
+		quad.append(center + Vector2(d.x * shrink_x, d.y * shrink_y))
+
+	# 1. 石槽接触软阴影
+	var sh_quad := PackedVector2Array()
+	for p: Vector2 in quad:
+		sh_quad.append(p + Vector2(1.5, 5.0))
+	ci.draw_colored_polygon(sh_quad, Color(0.0, 0.0, 0.0, 0.56))
+
+	# 2. 实体木刻塔罗厚牌侧壁（3.2px 古铜金纸边厚度）
+	var side_col := Color(0.36, 0.26, 0.14, 0.96)
+	var edge_front := PackedVector2Array([
+		quad[3], quad[2],
+		quad[2] + Vector2(0.0, 3.4), quad[3] + Vector2(0.0, 3.4),
+	])
+	ci.draw_colored_polygon(edge_front, side_col)
+	ci.draw_line(quad[3] + Vector2(0.0, 3.4), quad[2] + Vector2(0.0, 3.4), Color(0.14, 0.09, 0.05, 0.95), 1.2)
+
+	# 3. 真 3D 透视卡背贴图映射
+	var back_tex := get_tex("res://assets/ui/card_back.png")
+	var g := clampf(glow, 0.0, 1.2)
+	if back_tex != null:
+		var tint := Color(1.04, 1.00, 0.95, 1.0).lerp(Color(1.26, 1.14, 0.92, 1.0), clampf(g * 0.6, 0.0, 1.0))
+		draw_perspective_quad_tex(ci, back_tex, quad, tint)
+	else:
+		ci.draw_colored_polygon(quad, Color("1D1814"))
+
+	# 4. 梯形烫金边框与战斗期可引爆呼吸微焰
+	var loop := PackedVector2Array([quad[0], quad[1], quad[2], quad[3], quad[0]])
+	var rim_c := CardData.COL_GOLD_BRIGHT if is_battle else CardData.COL_BRASS_LIGHT
+	var rim_a := (0.62 + 0.36 * sin(anim_t * 5.8)) if is_battle else (0.55 + g * 0.28)
+	ci.draw_polyline(loop, Color(rim_c.r, rim_c.g, rim_c.b, clampf(rim_a, 0.35, 1.0)), 2.2 if is_battle else 1.5)
+
+	# 5. 中央斜透视微缩火漆符印（零文字膏药，一眼区分踩踏/半血/亡语）
+	var seal_c := center + Vector2(0.0, 1.0)
+	var seal_col := CardData.COL_WAX_LIGHT
+	var rune_col := CardData.COL_GOLD_BRIGHT
+	if trig_type == "low_hp":
+		seal_col = Color("7C2848")
+		rune_col = Color("FFD4E8")
+	elif trig_type == "death":
+		seal_col = Color("4A2B68")
+		rune_col = Color("E6C8FF")
+	# 压扁一点的透视椭圆火漆蜡印
+	var seal_pts := PackedVector2Array()
+	var seal_sh := PackedVector2Array()
+	for k in range(16):
+		var ang := float(k) * TAU / 16.0
+		var pt := seal_c + Vector2(cos(ang) * 11.5, sin(ang) * 8.6)
+		seal_pts.append(pt)
+		seal_sh.append(pt + Vector2(0.0, 1.8))
+	ci.draw_colored_polygon(seal_sh, Color(0, 0, 0, 0.48))
+	ci.draw_colored_polygon(seal_pts, seal_col)
+	ci.draw_polyline(PackedVector2Array([seal_pts[0], seal_pts[4], seal_pts[8], seal_pts[12], seal_pts[0]]), Color(rune_col.r, rune_col.g, rune_col.b, 0.45), 1.0)
+	if trig_type == "low_hp":
+		ci.draw_arc(seal_c, 4.8, 0.4, PI + 0.9, 10, rune_col, 1.8)
+	elif trig_type == "death":
+		draw_diamond(ci, seal_c, 4.6, rune_col)
+	else:
+		# 踩踏锋芒十字星
+		draw_icon_star(ci, seal_c, 5.2, rune_col)
+
+# 棋盘立体黑曜石鎏金半身浮雕棋座（对标《炉石传说》《百闻牌》立体沙盘棋子，零全身缩微黑影、零三层文字膏药！）
+static func draw_board_medallion_guardian(
+	ci: CanvasItem, font: Font, center: Vector2, row_ratio: float,
+	unit_id: String, star_level: int, kick: float, flash: float,
+	anim_t: float, recoil: Vector2, accent_col: Color,
+	mp_cur: int, mp_max: int, weapons: Array, short_name: String
+) -> void:
+	var bid := CardData.base_card_id(unit_id)
+	var is_plus := CardData.is_upgraded_id(unit_id)
+	var persp := lerpf(0.91, 1.06, clampf(row_ratio, 0.0, 1.0))
+	var phase_off := center.x * 0.023 + center.y * 0.019
+	var breathe := sin(anim_t * 2.9 + phase_off) * 1.6
+	var lunge := recoil * kick * 1.6
+	var p := center + Vector2(0.0, -kick * 8.0 + breathe * 0.4) + lunge
+
+	var rx := (38.0 if star_level == 1 else (41.0 if star_level == 2 else 44.0)) * persp
+	var ry := rx * 0.86
+	var base_y := p.y + 4.0 * persp
+
+	# 1. 桌面暖烛斜向柔焦接触阴影 + 高阶星轨底环
+	var sh_pts := PackedVector2Array()
+	for k in range(20):
+		var a := float(k) * TAU / 20.0
+		sh_pts.append(Vector2(center.x + 2.5 + cos(a) * rx * 1.06, center.y + 12.0 * persp + sin(a) * ry * 0.72))
+	ci.draw_colored_polygon(sh_pts, Color(0.0, 0.0, 0.0, 0.54))
+
+	if star_level >= 2:
+		var halo_pulse := 0.62 + 0.34 * sin(anim_t * 3.8 + phase_off)
+		ci.draw_arc(Vector2(p.x, base_y + 4.0), rx * 1.16, 0.0, TAU, 36, Color(accent_col.r, accent_col.g, accent_col.b, 0.36 * halo_pulse), 2.4 if star_level >= 3 else 1.7)
+
+	# 2. 3D 立体金属厚底座侧壁（下层椭圆）
+	var thick := (5.5 if star_level >= 2 else 4.5) * persp
+	var wall_col := Color("6E5223") if star_level >= 3 else (Color("524028") if star_level == 2 else Color("342A1E"))
+	var rim_col := CardData.COL_GOLD_BRIGHT if (star_level >= 3 or is_plus) else (accent_col.lerp(CardData.COL_GOLD_BRIGHT, 0.55) if star_level == 2 else CardData.COL_BRASS_LIGHT)
+	var bot_oval := PackedVector2Array()
+	var top_oval := PackedVector2Array()
+	var inner_oval := PackedVector2Array()
+	const SEG := 24
+	for k in range(SEG):
+		var a := float(k) * TAU / float(SEG)
+		var ca := cos(a)
+		var sa := sin(a)
+		bot_oval.append(Vector2(p.x + ca * (rx + 2.5), base_y + thick + sa * (ry * 0.82 + 2.0)))
+		top_oval.append(Vector2(p.x + ca * (rx + 2.5), base_y + sa * (ry * 0.82 + 2.0)))
+		inner_oval.append(Vector2(p.x + ca * (rx - 2.2), base_y + sa * (ry * 0.82 - 2.0)))
+	ci.draw_colored_polygon(bot_oval, wall_col)
+	var bot_arc := PackedVector2Array()
+	for k in range(SEG + 1):
+		bot_arc.append(bot_oval[k % SEG])
+	ci.draw_polyline(bot_arc, Color(0.08, 0.05, 0.03, 0.92), 1.4)
+
+	# 3. 棋座顶盘深曜石底衬 + 属性色暖金轮廓剥离背光（彻底解决黑衣角色与黑石砖糊成一团！）
+	ci.draw_colored_polygon(top_oval, Color("1A1511"))
+	ci.draw_colored_polygon(inner_oval, Color(0.11, 0.085, 0.065, 1.0).lerp(Color(accent_col.r, accent_col.g, accent_col.b, 1.0), 0.28))
+	ci.draw_circle(Vector2(p.x, base_y - ry * 0.12), rx * 0.68, Color(accent_col.r, accent_col.g, accent_col.b, 0.26))
+	ci.draw_circle(Vector2(p.x, base_y - ry * 0.18), rx * 0.44, Color(1.0, 0.90, 0.66, 0.18))
+
+	# 4. 高清等比半身胸像浮雕（使用椭圆多边形 UV 采样上半身精华区域 + 头部微破框，清晰度暴涨 2.2 倍且 100% 零拉伸！）
+	var tex: Texture2D = null
+	if star_level >= 3:
+		tex = get_tex("res://assets/units/%s_t3.png" % bid)
+	if tex == null:
+		tex = get_tex("res://assets/units/%s.png" % bid)
+	if tex != null:
+		var source_rect := guardian_source_rect(bid, tex)
+		var tw := maxf(1.0, source_rect.size.x)
+		var th := maxf(1.0, source_rect.size.y)
+		var tex_asp := tw / th
+		# 定义一个覆盖椭圆并允许头顶向上破框 14px 的等比肖像采样框
+		var port_w := rx * 2.08
+		var port_h := port_w / maxf(0.2, tex_asp) # 对应原图全高比例
+		# 让原图 y=0.27（胸口与面部黄金中心）对齐到棋座中心偏上
+		var port_top := (base_y - ry * 0.16 + breathe * 0.6) - port_h * 0.27
+		var port_left := p.x - port_w * 0.5
+		var poly_pts := PackedVector2Array()
+		var poly_uvs := PackedVector2Array()
+		var poly_cols := PackedColorArray()
+		var tint := Color(1.06, 1.04, 1.02, 1.0).lerp(Color(1.75, 1.62, 1.35, 1.0), clampf(flash, 0.0, 1.0))
+		for k in range(SEG):
+			var a := float(k) * TAU / float(SEG)
+			var ca := cos(a)
+			var sa := sin(a)
+			# 上半弧（sa < 0）向上舒展形成立体破框感，下半弧严格收在金属椭圆内槽！
+			var expand_top := 1.24 if sa < 0.0 else 0.96
+			var px := p.x + ca * (rx - 1.5) * (1.06 if sa < 0.0 else 0.97)
+			var py := base_y + sa * (ry * 0.82 - 1.5) * expand_top
+			var u_local := clampf((px - port_left) / port_w, 0.02, 0.98)
+			var v_local := clampf((py - port_top) / port_h, 0.01, 0.98)
+			var u := lerpf(source_rect.position.x / float(tex.get_width()), source_rect.end.x / float(tex.get_width()), u_local)
+			var v := lerpf(source_rect.position.y / float(tex.get_height()), source_rect.end.y / float(tex.get_height()), v_local)
+			poly_pts.append(Vector2(px, py))
+			poly_uvs.append(Vector2(u, v))
+			poly_cols.append(tint)
+		ci.draw_polygon(poly_pts, poly_cols, poly_uvs, tex)
+
+	# 5. 鎏金椭圆前环压边（上半圈细、下半圈厚，形成人物从框中探出的 3D 层次！）
+	var full_rim := PackedVector2Array()
+	for k in range(SEG + 1):
+		full_rim.append(top_oval[k % SEG])
+	ci.draw_polyline(full_rim, rim_col, 2.6 if star_level >= 2 else 2.0)
+	var front_lip := PackedVector2Array()
+	for k in range(0, SEG / 2 + 1):
+		var a := float(k) * PI / float(SEG / 2)
+		front_lip.append(Vector2(p.x + cos(a) * (rx + 2.5), base_y + sin(a) * (ry * 0.82 + 2.0)))
+	ci.draw_polyline(front_lip, CardData.COL_GOLD_BRIGHT if star_level >= 2 else rim_col, 3.0)
+
+	# 6. 顶冠星阶徽记（2★ / 3★ / +升级星）
+	if star_level >= 2 or is_plus:
+		var crown_y := base_y - ry * 0.88 - 4.0
+		if star_level >= 2:
+			var s_gap := 10.5 * persp
+			var sx0 := p.x - float(star_level - 1) * s_gap * 0.5
+			for sk in range(star_level):
+				var sp_pos := Vector2(sx0 + float(sk) * s_gap, crown_y - (2.0 if sk == 1 and star_level == 3 else 0.0))
+				ci.draw_circle(sp_pos, 5.2, Color(0.08, 0.05, 0.02, 0.90))
+				draw_icon_star(ci, sp_pos, 4.6, CardData.COL_GOLD_BRIGHT)
+		elif is_plus:
+			var sp_pos := Vector2(p.x + rx * 0.72, base_y - ry * 0.62)
+			ci.draw_circle(sp_pos, 5.2, Color(0.10, 0.06, 0.02, 0.92))
+			draw_icon_star(ci, sp_pos, 4.4, CardData.COL_GOLD_BRIGHT)
+
+	# 7. 侧翼圆形圣器原画挂坠（每件已穿戴圣器镶嵌在棋座左右两侧，精致如宝石胸针！）
+	var w_cnt := mini(2, weapons.size())
+	for wi in range(w_cnt):
+		var wid := CardData.base_card_id(str(weapons[wi]))
+		var wd: Dictionary = CardData.CARDS.get(wid, {})
+		var wcol: Color = wd.get("color", CardData.COL_GOLD_BRIGHT)
+		var side_sign := -1.0 if wi == 0 else 1.0
+		var wc := Vector2(p.x + side_sign * (rx + 3.0), base_y + 2.0)
+		var wr := 11.5 * persp
+		ci.draw_circle(wc + Vector2(0, 2.0), wr + 1.5, Color(0, 0, 0, 0.58))
+		ci.draw_circle(wc, wr, Color(0.12, 0.09, 0.06, 0.98))
+		var wtex := get_tex("res://assets/cards/%s.png" % wid)
+		if wtex != null:
+			var w_pts := PackedVector2Array()
+			var w_uvs := PackedVector2Array()
+			var w_cols := PackedColorArray()
+			for k in range(14):
+				var a := float(k) * TAU / 14.0
+				w_pts.append(wc + Vector2(cos(a), sin(a)) * (wr - 1.5))
+				w_uvs.append(Vector2(0.5 + cos(a) * 0.28, 0.44 + sin(a) * 0.22))
+				w_cols.append(Color.WHITE)
+			ci.draw_polygon(w_pts, w_cols, w_uvs, wtex)
+		else:
+			draw_weapon_emblem(ci, wc, wid, wr * 0.78, 1.0)
+		ci.draw_arc(wc, wr, 0.0, TAU, 20, CardData.COL_GOLD_BRIGHT, 1.8)
+		ci.draw_arc(wc, wr - 1.8, 0.0, TAU, 16, Color(wcol.r, wcol.g, wcol.b, 0.85), 1.0)
+
+	# 8. 奥义能量晶石槽（镶嵌在椭圆前唇弧线上，替代生硬矩形蓝条）
+	var pips := clampi(mp_max, 2, 5)
+	var pip_span := 9.2 * persp
+	var px0 := p.x - float(pips - 1) * pip_span * 0.5
+	for pi in range(pips):
+		var t_off := (float(pi) - float(pips - 1) * 0.5) / maxf(1.0, float(pips))
+		var pip_p := Vector2(px0 + float(pi) * pip_span, base_y + ry * 0.80 + 2.5 - absf(t_off) * 3.0)
+		var filled := pi < mp_cur
+		var ready_ult := (mp_cur >= mp_max - 1) and filled
+		ci.draw_circle(pip_p, 4.0, Color(0.05, 0.04, 0.03, 0.95))
+		if filled:
+			var pcol := CardData.COL_GOLD_BRIGHT if ready_ult else Color("4CD6FF")
+			draw_diamond(ci, pip_p, 3.4, pcol)
+		else:
+			ci.draw_arc(pip_p, 2.8, 0.0, TAU, 10, Color(CardData.COL_BRASS.r, CardData.COL_BRASS.g, CardData.COL_BRASS.b, 0.55), 1.0)
+
+	# 9. 袖珍精致弧角名牌（紧收于棋座下沿，绝不越界遮挡下一行！）
+	if font != null and short_name != "":
+		var pill_w := clampf(float(short_name.length()) * 11.5 + 16.0, 48.0, 74.0) * persp
+		var pill_r := Rect2(p.x - pill_w * 0.5, base_y + ry * 0.82 + 8.0, pill_w, 15.0)
+		draw_sleek_pill(ci, pill_r, Color(0.07, 0.052, 0.038, 0.90), rim_col, 0.95)
+		draw_text_fit(ci, font, pill_r.get_center(), short_name, pill_w - 8.0, 11, CardData.COL_GOLD_BRIGHT if (star_level >= 2 or is_plus) else CardData.COL_IVORY_LIGHT, 9, 0.6)
+
+# 全卡面实时 2.5D 悬停光泽 + 升级卡 Card+ 专属鎏金棱镜闪卡（Foil Sheen）
+static func draw_card_holo_foil(ci: CanvasItem, rect: Rect2, tilt: Vector2, anim_t: float, is_upgraded: bool, is_hovered: bool, alpha: float = 1.0) -> void:
+	if alpha <= 0.02 or (not is_upgraded and not is_hovered):
+		return
+	var sweep := clampf(0.5 + tilt.x * 0.45 + (sin(anim_t * 1.65) * 0.38 if is_upgraded else 0.0), 0.05, 0.95)
+	var band_w := rect.size.x * (0.26 if is_upgraded else 0.20)
+	var skew := rect.size.x * 0.24
+	var cx := rect.position.x + rect.size.x * sweep
+	var x_tl := clampf(cx - band_w * 0.5 + skew * 0.5, rect.position.x, rect.end.x)
+	var x_tr := clampf(cx + band_w * 0.5 + skew * 0.5, rect.position.x, rect.end.x)
+	var x_br := clampf(cx + band_w * 0.5 - skew * 0.5, rect.position.x, rect.end.x)
+	var x_bl := clampf(cx - band_w * 0.5 - skew * 0.5, rect.position.x, rect.end.x)
+	if x_tr > x_tl + 1.0 or x_br > x_bl + 1.0:
+		var poly := PackedVector2Array([
+			Vector2(x_tl, rect.position.y), Vector2(x_tr, rect.position.y),
+			Vector2(x_br, rect.end.y), Vector2(x_bl, rect.end.y),
+		])
+		var foil_col := Color(1.0, 0.91, 0.58, (0.19 if is_upgraded else 0.13) * alpha)
+		ci.draw_colored_polygon(poly, foil_col)
+	if is_upgraded:
+		# 升级卡专属鎏金内辉框与 5 颗呼吸闪烁金箔星点
+		ci.draw_rect(rect.grow(-2.0), Color(1.0, 0.88, 0.46, (0.45 + 0.25 * sin(anim_t * 3.2)) * alpha), false, 2.0)
+		for si in range(5):
+			var ph := anim_t * 2.4 + float(si) * 1.37
+			var tw := pow(0.5 + 0.5 * sin(ph), 4.0)
+			if tw > 0.12:
+				var sx := rect.position.x + rect.size.x * (0.18 + fmod(float(si) * 0.19, 0.68))
+				var sy := rect.position.y + rect.size.y * (0.20 + fmod(float(si) * 0.23 + 0.11, 0.56))
+				draw_icon_star(ci, Vector2(sx, sy), 4.2 * tw + 1.5, Color(1.0, 0.95, 0.72, 0.85 * tw * alpha))
+
+# 炉石式高拱铰链贝塞尔符文瞄准弧线（拖拽圣器/融合/指向法术时零遮挡瞄准目标格！）
+static func draw_targeting_arc(ci: CanvasItem, from_pos: Vector2, to_pos: Vector2, col: Color, anim_t: float, locked: bool = false) -> void:
+	var dist := from_pos.distance_to(to_pos)
+	if dist < 24.0:
+		return
+	var bend_x := clampf((to_pos.x - from_pos.x) * 0.25, -95.0, 95.0)
+	var mid := (from_pos + to_pos) * 0.5 + Vector2(-bend_x, -clampf(dist * 0.34, 65.0, 170.0))
+	const NODES := 16
+	var flow := fmod(anim_t * 2.2, 1.0)
+	for i in range(NODES):
+		var u := clampf((float(i) + flow) / float(NODES), 0.02, 0.96)
+		var p := from_pos.lerp(mid, u).lerp(mid.lerp(to_pos, u), u)
+		var p2 := from_pos.lerp(mid, minf(1.0, u + 0.03)).lerp(mid.lerp(to_pos, minf(1.0, u + 0.03)), minf(1.0, u + 0.03))
+		var ang := (p2 - p).angle()
+		var sz := lerpf(3.2, 7.6, u) * (1.18 if locked else 1.0)
+		var a := sin(u * PI) * 0.92 + 0.08
+		ci.draw_circle(p, sz * 1.45, Color(col.r, col.g, col.b, 0.18 * a))
+		var fwd := Vector2(cos(ang), sin(ang))
+		var side := Vector2(-fwd.y, fwd.x)
+		var chev := PackedVector2Array([
+			p + fwd * sz * 1.25,
+			p - fwd * sz * 0.55 + side * sz * 0.85,
+			p - fwd * sz * 0.15,
+			p - fwd * sz * 0.55 - side * sz * 0.85,
+		])
+		ci.draw_colored_polygon(chev, Color(1.0, 0.95, 0.78, a) if locked else Color(col.r, col.g, col.b, a))
+	# 落点旋转锁定准星法阵
+	var r_aim := (36.0 + sin(anim_t * 8.0) * 3.5) if locked else 28.0
+	ci.draw_circle(to_pos, r_aim * 1.15, Color(col.r, col.g, col.b, 0.16 if locked else 0.08))
+	ci.draw_arc(to_pos, r_aim, anim_t * 2.4, anim_t * 2.4 + TAU * 0.82, 32, CardData.COL_GOLD_BRIGHT if locked else col, 2.8 if locked else 1.8)
+	for k in range(4):
+		var ka := -anim_t * 1.8 + float(k) * PI * 0.5
+		var kp := to_pos + Vector2(cos(ka), sin(ka)) * r_aim
+		draw_diamond(ci, kp, 5.2 if locked else 3.6, CardData.COL_GOLD_BRIGHT if locked else col)
 
 # 中文像素级智能折行（严格执行避头尾标点禁则，消灭句号/逗号掉行首）
 static func wrap_cn_text(font: Font, text: String, font_size: int, max_width: float) -> PackedStringArray:
@@ -69,6 +463,40 @@ static func draw_text_outlined(ci: CanvasItem, font: Font, center: Vector2, text
 		ci.draw_string(font, pos + Vector2(outline_px * 0.7, outline_px * 0.9), text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, ocol)
 	ci.draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, col)
 
+# Text that respects a real layout width. Most UI copy is short enough to fit
+# unchanged, while long Chinese names receive a smaller size and an ellipsis
+# before they can collide with neighbouring controls.
+static func draw_text_fit(ci: CanvasItem, font: Font, center: Vector2, text: String, max_width: float, preferred_size: int, col: Color, min_size: int = 11, outline_px: float = 0.9) -> int:
+	if font == null or text == "" or max_width <= 0.0:
+		return 0
+	var content := text
+	var size := maxi(min_size, preferred_size)
+	while size > min_size and font.get_string_size(content, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x > max_width:
+		size -= 1
+	while font.get_string_size(content, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x > max_width and content.length() > 2:
+		content = content.substr(0, content.length() - 1).strip_edges() + "…"
+	draw_text_outlined(ci, font, center, content, size, col, Color(0.03, 0.025, 0.02, 0.72 * col.a), outline_px)
+	return size
+
+static func draw_ui_panel(ci: CanvasItem, rect: Rect2, fill: Color, rim: Color, alpha: float = 1.0, elevated: bool = true) -> void:
+	var a := clampf(alpha, 0.0, 1.0)
+	if elevated:
+		var shadow := rect.grow(6.0)
+		shadow.position += Vector2(0.0, 7.0)
+		ci.draw_rect(shadow, Color(0.0, 0.0, 0.0, 0.44 * a), true)
+	ci.draw_rect(rect, Color(fill.r, fill.g, fill.b, fill.a * a), true)
+	ci.draw_rect(rect, Color(rim.r, rim.g, rim.b, rim.a * a), false, 1.4)
+	ci.draw_line(rect.position + Vector2(12.0, 1.0), Vector2(rect.end.x - 12.0, rect.position.y + 1.0), Color(1.0, 0.93, 0.74, 0.20 * a), 1.0)
+
+static func draw_ui_section_label(ci: CanvasItem, font: Font, rect: Rect2, title: String, kicker: String = "") -> void:
+	var label_rect := Rect2(rect.position.x, rect.position.y, rect.size.x, 28.0)
+	ci.draw_line(Vector2(label_rect.position.x, label_rect.end.y), Vector2(label_rect.end.x, label_rect.end.y), Color(CardData.COL_BRASS_LIGHT.r, CardData.COL_BRASS_LIGHT.g, CardData.COL_BRASS_LIGHT.b, 0.32), 1.0)
+	var title_w := label_rect.size.x * 0.62
+	draw_text_fit(ci, font, Vector2(label_rect.position.x + title_w * 0.5, label_rect.get_center().y), title, title_w - 12.0, 16, CardData.COL_UI_PRIMARY, 13, 0.8)
+	if kicker != "":
+		var kicker_w := label_rect.size.x * 0.34
+		draw_text_fit(ci, font, Vector2(label_rect.end.x - kicker_w * 0.5, label_rect.get_center().y), kicker, kicker_w - 8.0, 12, CardData.COL_UI_MUTED, 10, 0.4)
+
 static func draw_brass_frame(ci: CanvasItem, rect: Rect2, thickness: float = 3.0, col: Color = CardData.COL_BRASS, show_diamonds: bool = true) -> void:
 	ci.draw_rect(rect, col, false, thickness)
 	var inner := rect.grow(-4.0)
@@ -93,6 +521,44 @@ static func draw_diamond(ci: CanvasItem, center: Vector2, r: float, col: Color) 
 		center + Vector2(-r, 0),
 	])
 	ci.draw_colored_polygon(pts, col)
+
+# 现代切角渐变暗绒丝带（替代廉价纯黑直角 draw_rect）
+static func draw_gradient_ribbon(ci: CanvasItem, rect: Rect2, base_col: Color, rim_col: Color, alpha: float = 1.0) -> void:
+	var a := clampf(alpha, 0.0, 1.0)
+	if a <= 0.01 or rect.size.x <= 4.0:
+		return
+	var cut := minf(rect.size.y * 0.34, 9.0)
+	var pts := PackedVector2Array([
+		Vector2(rect.position.x + cut, rect.position.y),
+		Vector2(rect.end.x - cut, rect.position.y),
+		Vector2(rect.end.x, rect.get_center().y),
+		Vector2(rect.end.x - cut, rect.end.y),
+		Vector2(rect.position.x + cut, rect.end.y),
+		Vector2(rect.position.x, rect.get_center().y),
+	])
+	ci.draw_colored_polygon(pts, Color(base_col.r, base_col.g, base_col.b, base_col.a * a))
+	ci.draw_line(Vector2(rect.position.x + cut, rect.position.y), Vector2(rect.end.x - cut, rect.position.y), Color(rim_col.r, rim_col.g, rim_col.b, 0.82 * a), 1.2)
+	ci.draw_line(Vector2(rect.position.x + cut, rect.end.y), Vector2(rect.end.x - cut, rect.end.y), Color(rim_col.r, rim_col.g, rim_col.b, 0.65 * a), 1.0)
+	draw_diamond(ci, Vector2(rect.position.x + cut * 0.55, rect.get_center().y), 2.3, Color(rim_col.r, rim_col.g, rim_col.b, 0.90 * a))
+	draw_diamond(ci, Vector2(rect.end.x - cut * 0.55, rect.get_center().y), 2.3, Color(rim_col.r, rim_col.g, rim_col.b, 0.90 * a))
+
+# 精致圆角胶囊标签（替代生硬直角方框）
+static func draw_sleek_pill(ci: CanvasItem, rect: Rect2, bg_col: Color, rim_col: Color, alpha: float = 1.0) -> void:
+	var a := clampf(alpha, 0.0, 1.0)
+	if a <= 0.01 or rect.size.x <= 4.0:
+		return
+	var r := rect.size.y * 0.5
+	var bg := Color(bg_col.r, bg_col.g, bg_col.b, bg_col.a * a)
+	var rm := Color(rim_col.r, rim_col.g, rim_col.b, rim_col.a * a)
+	var cy := rect.get_center().y
+	var mid_w := maxf(1.0, rect.size.x - r * 2.0)
+	ci.draw_circle(Vector2(rect.position.x + r, cy), r, bg)
+	ci.draw_circle(Vector2(rect.end.x - r, cy), r, bg)
+	ci.draw_rect(Rect2(rect.position.x + r, rect.position.y, mid_w, rect.size.y), bg, true)
+	ci.draw_arc(Vector2(rect.position.x + r, cy), r, PI * 0.5, PI * 1.5, 10, rm, 1.2)
+	ci.draw_arc(Vector2(rect.end.x - r, cy), r, -PI * 0.5, PI * 0.5, 10, rm, 1.2)
+	ci.draw_line(Vector2(rect.position.x + r, rect.position.y), Vector2(rect.end.x - r, rect.position.y), rm, 1.2)
+	ci.draw_line(Vector2(rect.position.x + r, rect.end.y), Vector2(rect.end.x - r, rect.end.y), rm, 1.2)
 
 # 暗红封蜡章
 static func draw_wax_seal(ci: CanvasItem, center: Vector2, radius: float) -> void:
@@ -255,6 +721,7 @@ static func draw_guardian(ci: CanvasItem, center: Vector2, unit_id: String, tier
 	if tex == null:
 		tex = get_tex("res://assets/units/%s.png" % unit_id)
 	if tex != null:
+		var source_rect := guardian_source_rect(unit_id, tex)
 		# 动态脚底投影（随浮空与跳跃动态缩放）
 		var lift_f := clampf((-breathe_y + kick * 12.0 - ult_leap) / 28.0, -0.15, 1.0)
 		ci.draw_circle(center + Vector2(sway_x * 0.4, sprite_size * 0.28), sprite_size * (0.34 - lift_f * 0.08), Color(0, 0, 0, 0.44 - lift_f * 0.14))
@@ -292,22 +759,23 @@ static func draw_guardian(ci: CanvasItem, center: Vector2, unit_id: String, tier
 				ci.draw_circle(op, 6.2, Color(oc.r, oc.g, oc.b, 0.35))
 				ci.draw_circle(op, 4.0, oc)
 				ci.draw_circle(op, 1.8, Color(1.0, 0.99, 0.92, 0.95))
-		# 呼吸挤压拉伸 + 攻击拉伸 + 奥义放大
-		var breathe_sx := 1.0 + sin(anim_t * 3.1 + phase_off + 0.5) * 0.026
-		var breathe_sy := 1.0 - sin(anim_t * 3.1 + phase_off + 0.5) * 0.026
+		# 呼吸挤压拉伸 + 攻击拉伸 + 奥义放大（严格保持 2:3 原始宽高比，彻底消除棋盘立绘压扁）
+		var tex_aspect := source_rect.size.x / maxf(1.0, source_rect.size.y)
+		var breathe_sx := 1.0 + sin(anim_t * 3.1 + phase_off + 0.5) * 0.024
+		var breathe_sy := 1.0 - sin(anim_t * 3.1 + phase_off + 0.5) * 0.024
 		var ult_sc := 1.0 + clampf(flash, 0.0, 1.0) * 0.14
-		var w := sprite_size * breathe_sx * (1.0 + kick * 0.15) * ult_sc
-		var h := sprite_size * breathe_sy * (1.0 + kick * 0.07) * ult_sc
-		var rect := Rect2(p.x - w * 0.5, p.y - h * 0.54, w, h)
+		var h := sprite_size * (1.28 if tex_aspect < 0.85 else 1.0) * breathe_sy * (1.0 + kick * 0.07) * ult_sc
+		var w := h * tex_aspect * breathe_sx * (1.0 + kick * 0.13)
+		var rect := Rect2(p.x - w * 0.5, p.y + sprite_size * 0.30 - h * 0.90, w, h)
 		# 攻击瞬间的双层元素残影（Afterimage）
 		if kick > 0.08:
 			for gi in range(2, 0, -1):
 				var g_off := -lunge * (0.45 * float(gi)) + Vector2(0, kick * 4.5 * float(gi))
 				var g_rect := Rect2(rect.position + g_off, rect.size)
 				var ga := clampf(kick * (0.36 if gi == 1 else 0.18), 0.0, 0.45)
-				ci.draw_texture_rect(tex, g_rect, false, Color(accent_col.r, accent_col.g, accent_col.b, ga))
+				ci.draw_texture_rect_region(tex, g_rect, source_rect, Color(accent_col.r, accent_col.g, accent_col.b, ga))
 		var tint := Color.WHITE.lerp(Color(1.58, 1.50, 1.28, 1.0), clampf(flash, 0.0, 1.0))
-		_draw_live_guardian_mesh(ci, tex, rect, tint, anim_t, phase_off, kick, recoil, star_level)
+		_draw_live_guardian_mesh(ci, tex, source_rect, rect, tint, anim_t, phase_off, kick, recoil, star_level)
 		# 3阶冠位觉醒持续上升的金色/元素星尘粒子
 		if star_level >= 3:
 			for mi in range(6):
@@ -382,9 +850,9 @@ static func draw_guardian(ci: CanvasItem, center: Vector2, unit_id: String, tier
 
 
 # 局部形变渲染：静态展示走 1 次 draw_texture_rect；动态场内守卫走 4×4 网格单次 canvas_item_add_triangle_array 批量提交（零每帧碎片 GC）
-static func _draw_live_guardian_mesh(ci: CanvasItem, tex: Texture2D, rect: Rect2, tint: Color, anim_t: float, phase_off: float, kick: float, recoil: Vector2, star_level: int) -> void:
+static func _draw_live_guardian_mesh(ci: CanvasItem, tex: Texture2D, source_rect: Rect2, rect: Rect2, tint: Color, anim_t: float, phase_off: float, kick: float, recoil: Vector2, star_level: int) -> void:
 	if anim_t == 0.0 and kick <= 0.001:
-		ci.draw_texture_rect(tex, rect, false, tint)
+		ci.draw_texture_rect_region(tex, rect, source_rect, tint)
 		return
 	const GRID_N := 4
 	var cols := GRID_N + 1
@@ -446,7 +914,10 @@ static func _draw_live_guardian_mesh(ci: CanvasItem, tex: Texture2D, rect: Rect2
 
 			var idx := iy * cols + ix
 			_mesh_pts[idx] = Vector2(vx, vy)
-			_mesh_uvs[idx] = Vector2(u, v)
+			_mesh_uvs[idx] = Vector2(
+				lerpf(source_rect.position.x / float(tex.get_width()), source_rect.end.x / float(tex.get_width()), u),
+				lerpf(source_rect.position.y / float(tex.get_height()), source_rect.end.y / float(tex.get_height()), v)
+			)
 			_mesh_cols[idx] = tint
 
 	RenderingServer.canvas_item_add_triangle_array(
@@ -625,28 +1096,136 @@ static func draw_lightning(ci: CanvasItem, a: Vector2, b: Vector2, col: Color, w
 		ci.draw_line(prev, pt, col, width)
 		prev = pt
 
-# ── Ornate Vintage Tarot UI Chrome (消灭廉价纯色矩形与错位系统 Emoji) ─────────
+# ── Ornate Vintage Tarot UI Chrome (多段平滑暗绒渐变 + 雕花折角 + 卷轴选项 + 展台) ──
 static func draw_ornate_panel(ci: CanvasItem, rect: Rect2, top_col: Color, bot_col: Color, rim_col: Color = CardData.COL_BRASS, corner_gems: bool = true) -> void:
 	# 外投影
-	var sh := rect.grow(2.0)
-	sh.position += Vector2(0, 4.0)
-	ci.draw_rect(sh, Color(0, 0, 0, 0.56), true)
-	# 双段质感渐变底色
-	var half_h := rect.size.y * 0.46
-	ci.draw_rect(Rect2(rect.position.x, rect.position.y, rect.size.x, half_h), top_col, true)
-	ci.draw_rect(Rect2(rect.position.x, rect.position.y + half_h, rect.size.x, rect.size.y - half_h), bot_col, true)
-	# 顶部金属高光倒角 & 底部暗倒角
-	ci.draw_line(rect.position + Vector2(3, 2), Vector2(rect.end.x - 3, rect.position.y + 2), Color(1.0, 0.94, 0.78, 0.22), 1.6)
-	ci.draw_line(Vector2(rect.position.x + 3, rect.end.y - 2), rect.end + Vector2(-3, -2), Color(0.0, 0.0, 0.0, 0.48), 1.8)
-	# 双层黄铜雕花边
-	ci.draw_rect(rect, rim_col, false, 2.4)
+	var sh := rect.grow(3.0)
+	sh.position += Vector2(0, 5.0)
+	ci.draw_rect(sh, Color(0, 0, 0, 0.58), true)
+	# 8 段平滑垂直微渐变（彻底消灭硬切水平色带断层）
+	const BANDS := 8
+	var band_h := rect.size.y / float(BANDS)
+	for bi in range(BANDS):
+		var t := float(bi) / float(BANDS - 1)
+		var eased := t * t * (3.0 - 2.0 * t)
+		var c := top_col.lerp(bot_col, eased)
+		var y0 := rect.position.y + float(bi) * band_h
+		ci.draw_rect(Rect2(rect.position.x, y0, rect.size.x, band_h + 1.0), c, true)
+	# 顶部暖金柔光渐变 & 底部压暗收口
+	ci.draw_rect(Rect2(rect.position.x + 2.0, rect.position.y + 2.0, rect.size.x - 4.0, minf(22.0, rect.size.y * 0.16)), Color(1.0, 0.90, 0.66, 0.06), true)
+	ci.draw_line(rect.position + Vector2(6, 2), Vector2(rect.end.x - 6, rect.position.y + 2), Color(1.0, 0.94, 0.78, 0.24), 1.4)
+	ci.draw_line(Vector2(rect.position.x + 6, rect.end.y - 2), rect.end + Vector2(-6, -2), Color(0.0, 0.0, 0.0, 0.52), 1.6)
+	# 双轨黄铜雕花边
+	ci.draw_rect(rect, rim_col, false, 2.2)
 	if rect.size.y >= 34.0:
-		ci.draw_rect(rect.grow(-4.0), Color(rim_col.r, rim_col.g, rim_col.b, 0.42), false, 1.1)
+		ci.draw_rect(rect.grow(-5.0), Color(rim_col.r, rim_col.g, rim_col.b, 0.36), false, 1.0)
 	if corner_gems:
+		var arm := minf(16.0, minf(rect.size.x, rect.size.y) * 0.16)
+		var gold_hi := Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, 0.85)
+		var tl := rect.position + Vector2(5.0, 5.0)
+		var tr := Vector2(rect.end.x - 5.0, rect.position.y + 5.0)
+		var bl := Vector2(rect.position.x + 5.0, rect.end.y - 5.0)
+		var br := rect.end - Vector2(5.0, 5.0)
+		ci.draw_polyline(PackedVector2Array([tl + Vector2(0, arm), tl, tl + Vector2(arm, 0)]), gold_hi, 1.6)
+		ci.draw_polyline(PackedVector2Array([tr + Vector2(-arm, 0), tr, tr + Vector2(0, arm)]), gold_hi, 1.6)
+		ci.draw_polyline(PackedVector2Array([bl + Vector2(0, -arm), bl, bl + Vector2(arm, 0)]), gold_hi, 1.6)
+		ci.draw_polyline(PackedVector2Array([br + Vector2(-arm, 0), br, br + Vector2(0, -arm)]), gold_hi, 1.6)
 		var pts := [rect.position, Vector2(rect.end.x, rect.position.y), Vector2(rect.position.x, rect.end.y), rect.end]
 		for p: Vector2 in pts:
 			draw_diamond(ci, p, 4.8, rim_col)
 			draw_diamond(ci, p, 2.2, CardData.COL_GOLD_BRIGHT)
+
+# 商业级切角羊皮卷轴选项卡片（供庄家奇遇、钟楼纪事与叙事分支复用）
+static func draw_choice_card(ci: CanvasItem, font: Font, rect: Rect2, badge_txt: String, title: String, subtitle: String, hovered: bool = false, accent: Color = CardData.COL_GOLD_FX, sealed: bool = false) -> void:
+	var cut := minf(14.0, rect.size.y * 0.20)
+	var x0 := rect.position.x
+	var y0 := rect.position.y
+	var x1 := rect.end.x
+	var y1 := rect.end.y
+	var pts := PackedVector2Array([
+		Vector2(x0 + cut, y0), Vector2(x1 - cut, y0),
+		Vector2(x1, y0 + cut), Vector2(x1, y1 - cut),
+		Vector2(x1 - cut, y1), Vector2(x0 + cut, y1),
+		Vector2(x0, y1 - cut), Vector2(x0, y0 + cut),
+	])
+	# 柔和投影
+	var sh_pts := PackedVector2Array()
+	for p: Vector2 in pts:
+		sh_pts.append(p + Vector2(0.0, 4.0))
+	ci.draw_colored_polygon(sh_pts, Color(0.0, 0.0, 0.0, 0.54))
+	# 多层质感底色（暗羊皮绒面，悬停泛起暖金流光）
+	var bg_top := CardData.COL_UI_SURFACE_ALT if hovered else (Color("171310") if sealed else Color("221A14"))
+	var bg_bot := Color("18120E") if hovered else (Color("110D0A") if sealed else Color("15100C"))
+	ci.draw_colored_polygon(pts, bg_bot)
+	var top_strip := PackedVector2Array([
+		Vector2(x0 + cut, y0), Vector2(x1 - cut, y0),
+		Vector2(x1, y0 + cut), Vector2(x1, y0 + rect.size.y * 0.48),
+		Vector2(x0, y0 + rect.size.y * 0.48), Vector2(x0, y0 + cut),
+	])
+	ci.draw_colored_polygon(top_strip, Color(bg_top.r, bg_top.g, bg_top.b, 0.72))
+	# 左侧徽章竖隔与鎏金圆章
+	var rim := CardData.COL_UI_PRIMARY if hovered else (CardData.COL_BRASS_DARK if sealed else accent)
+	var poly_loop := PackedVector2Array([pts[0], pts[1], pts[2], pts[3], pts[4], pts[5], pts[6], pts[7], pts[0]])
+	ci.draw_polyline(poly_loop, Color(rim.r, rim.g, rim.b, 0.92 if hovered else 0.76), 2.2 if hovered else 1.5)
+	var inner_cut := cut - 2.0
+	var inner_loop := PackedVector2Array([
+		Vector2(x0 + inner_cut + 4.0, y0 + 4.0), Vector2(x1 - inner_cut - 4.0, y0 + 4.0),
+		Vector2(x1 - 4.0, y0 + inner_cut + 4.0), Vector2(x1 - 4.0, y1 - inner_cut - 4.0),
+		Vector2(x1 - inner_cut - 4.0, y1 - 4.0), Vector2(x0 + inner_cut + 4.0, y1 - 4.0),
+		Vector2(x0 + 4.0, y1 - inner_cut - 4.0), Vector2(x0 + 4.0, y0 + inner_cut + 4.0),
+		Vector2(x0 + inner_cut + 4.0, y0 + 4.0),
+	])
+	ci.draw_polyline(inner_loop, Color(rim.r, rim.g, rim.b, 0.28), 1.0)
+
+	var text_cx := rect.get_center().x
+	if badge_txt != "":
+		var bc := Vector2(x0 + 42.0, rect.get_center().y)
+		if sealed:
+			draw_wax_seal(ci, bc, 18.0)
+			draw_text_outlined(ci, font, bc, badge_txt, 14, CardData.COL_GOLD_BRIGHT, Color(0.05, 0.02, 0.02, 0.95), 1.4)
+		else:
+			ci.draw_circle(bc, 20.0, Color(0.16, 0.11, 0.055, 0.95))
+			ci.draw_arc(bc, 20.0, 0.0, TAU, 24, rim, 1.8)
+			ci.draw_arc(bc, 15.5, 0.0, TAU, 20, Color(rim.r, rim.g, rim.b, 0.42), 1.0)
+			draw_text_outlined(ci, font, bc, badge_txt, 15, CardData.COL_GOLD_BRIGHT, Color(0.04, 0.02, 0.01, 0.96), 1.4)
+		ci.draw_line(Vector2(x0 + 74.0, y0 + 16.0), Vector2(x0 + 74.0, y1 - 16.0), Color(rim.r, rim.g, rim.b, 0.34), 1.1)
+		text_cx = (x0 + 78.0 + x1 - 24.0) * 0.5
+	# 右侧精致菱形指示
+	if not sealed:
+		draw_diamond(ci, Vector2(x1 - 18.0, rect.get_center().y), 4.2 if hovered else 3.0, CardData.COL_GOLD_BRIGHT if hovered else Color(rim.r, rim.g, rim.b, 0.65))
+	# 标题与副文案（统一宽度适配，避免动态叙事文案碰撞右侧指示）
+	var title_y := y0 + (rect.size.y * 0.32 if subtitle != "" else rect.size.y * 0.50)
+	var text_max_w := (x1 - 28.0) - (x0 + 82.0 if badge_txt != "" else x0 + 28.0)
+	draw_text_fit(ci, font, Vector2(text_cx, title_y), title, text_max_w, 18, CardData.COL_GOLD_BRIGHT if not sealed else CardData.COL_BRASS_LIGHT, 12, 0.8)
+	if subtitle != "":
+		var lines := wrap_cn_text(font, subtitle, 13, text_max_w)
+		var sub_y0 := y0 + rect.size.y * 0.64 - float(maxi(0, lines.size() - 1)) * 9.0
+		for li in range(mini(2, lines.size())):
+			draw_text_outlined(ci, font, Vector2(text_cx, sub_y0 + float(li) * 19.0), lines[li], 13, CardData.COL_IVORY_LIGHT if not sealed else Color(0.68, 0.62, 0.52, 0.85), Color(0.03, 0.02, 0.015, 0.94), 1.2)
+
+# 星屑工坊木刻黄铜展台底座 + 嵌入式价格徽章
+static func draw_shelf_pedestal(ci: CanvasItem, font: Font, card_rect: Rect2, price_text: String, affordable: bool, sold: bool = false) -> void:
+	var ped_y := card_rect.end.y + 4.0
+	var ped_r := Rect2(card_rect.position.x - 4.0, ped_y, card_rect.size.x + 8.0, 40.0)
+	# 台面投影
+	ci.draw_rect(Rect2(ped_r.position + Vector2(2.0, 5.0), ped_r.size), Color(0.0, 0.0, 0.0, 0.56), true)
+	# 梯形木刻展台顶面 + 暗铜立面
+	var top_poly := PackedVector2Array([
+		Vector2(ped_r.position.x + 8.0, ped_y),
+		Vector2(ped_r.end.x - 8.0, ped_y),
+		Vector2(ped_r.end.x, ped_y + 10.0),
+		Vector2(ped_r.position.x, ped_y + 10.0),
+	])
+	ci.draw_colored_polygon(top_poly, Color(0.24, 0.175, 0.10, 0.95))
+	ci.draw_rect(Rect2(ped_r.position.x, ped_y + 10.0, ped_r.size.x, 30.0), Color(0.11, 0.078, 0.048, 0.97), true)
+	var rim := CardData.COL_BRASS_DARK if sold else (CardData.COL_GOLD_BRIGHT if affordable else CardData.COL_WAX_LIGHT)
+	ci.draw_line(Vector2(ped_r.position.x + 8.0, ped_y), Vector2(ped_r.end.x - 8.0, ped_y), Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, 0.65), 1.4)
+	ci.draw_rect(Rect2(ped_r.position.x, ped_y + 10.0, ped_r.size.x, 30.0), Color(rim.r, rim.g, rim.b, 0.72), false, 1.3)
+	# 中央嵌入式圆角价格胶囊
+	var pill := Rect2(ped_r.get_center().x - 56.0, ped_y + 13.0, 112.0, 24.0)
+	var pbg := Color(0.12, 0.10, 0.08, 0.92) if sold else (Color(0.24, 0.14, 0.05, 0.96) if affordable else Color(0.24, 0.06, 0.06, 0.94))
+	draw_sleek_pill(ci, pill, pbg, rim, 1.0)
+	draw_text_outlined(ci, font, pill.get_center(), "已 收 归" if sold else price_text, 14, CardData.COL_BRASS_LIGHT if sold else (CardData.COL_GOLD_BRIGHT if affordable else CardData.COL_WAX_LIGHT), Color(0.03, 0.02, 0.01, 0.96), 1.4)
 
 static func draw_inscription_banner(ci: CanvasItem, rect: Rect2, tint: Color = Color.WHITE, alpha: float = 1.0) -> void:
 	var tex := get_tex("res://assets/ui/ui_banner_scroll.png")
@@ -660,66 +1239,120 @@ static func draw_inscription_banner(ci: CanvasItem, rect: Rect2, tint: Color = C
 		draw_ornate_panel(ci, rect, Color("241E17"), Color("14110D"), Color(CardData.COL_BRASS_LIGHT.r, CardData.COL_BRASS_LIGHT.g, CardData.COL_BRASS_LIGHT.b, alpha), false)
 
 static func draw_ornate_button(ci: CanvasItem, rect: Rect2, font: Font, label: String, font_size: int, style: String, enabled: bool, glow: float = 0.0, icon: String = "") -> void:
+	# 全局按钮微交互弹簧：自动感知鼠标悬停上浮、按下缩沉 (0.94x) 与松手弹性过冲 (1.04x -> 1.0x)
+	var bkey := "%d_%d_%d_%d" % [int(rect.position.x), int(rect.position.y), int(rect.size.x), int(rect.size.y)]
+	var mpos := ci.get_local_mouse_position()
+	var is_touch := DisplayServer.is_touchscreen_available()
+	var hovered := enabled and (not is_touch) and rect.has_point(mpos)
+	var mouse_down := enabled and rect.has_point(mpos) and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+	var st: Dictionary = _btn_springs.get(bkey, {"sc": 1.0, "vel": 0.0, "was_down": false, "sheen": 0.0, "ms": Time.get_ticks_msec()})
+	var now_ms := Time.get_ticks_msec()
+	var dt := clampf(float(now_ms - int(st["ms"])) / 1000.0, 0.0, 0.05)
+	st["ms"] = now_ms
+	var target_sc := 0.945 if mouse_down else (1.032 if hovered else 1.0)
+	if bool(st["was_down"]) and not mouse_down and hovered:
+		st["vel"] = float(st["vel"]) + 1.35 # 松手瞬间清脆回弹脉冲
+		st["sheen"] = 1.0
+	elif hovered and float(st["sheen"]) <= 0.01 and float(st["sc"]) < 1.01:
+		st["sheen"] = 0.85
+	st["was_down"] = mouse_down
+	if dt > 0.0:
+		var cur_sc := float(st["sc"])
+		var cur_vel := float(st["vel"])
+		var acc := (target_sc - cur_sc) * 320.0 - cur_vel * 24.0
+		cur_vel += acc * dt
+		cur_sc += cur_vel * dt
+		st["sc"] = clampf(cur_sc, 0.88, 1.10)
+		st["vel"] = cur_vel
+		st["sheen"] = maxf(0.0, float(st["sheen"]) - dt * 2.4)
+	if _btn_springs.size() > 96:
+		_btn_springs.clear()
+	_btn_springs[bkey] = st
+
+	var sc_f := float(st["sc"])
+	var c_btn := rect.get_center()
+	var r_size := rect.size * sc_f
+	var d_rect := Rect2(c_btn - r_size * 0.5 + Vector2(0.0, 2.0 if mouse_down else (-1.2 if hovered else 0.0)), r_size)
+
 	var txt_c := CardData.COL_IVORY_LIGHT
-	var tint := Color.WHITE
+	var top_c := Color("3B3025") if hovered else Color("2C241D")
+	var bot_c := Color("1E1813") if hovered else Color("16120E")
+	var rim_c := CardData.COL_GOLD_BRIGHT if hovered else CardData.COL_BRASS_LIGHT
+	if style == "gold":
+		top_c = Color("4E422B") if hovered else Color("3D3524")
+		bot_c = Color("261D13") if hovered else Color("1D160F")
+		rim_c = CardData.COL_GOLD_BRIGHT if hovered else CardData.COL_GOLD_FX
+		txt_c = CardData.COL_GOLD_BRIGHT
+	elif style == "crimson":
+		top_c = Color("6B2C35") if hovered else Color("54242B")
+		bot_c = Color("2E1517") if hovered else Color("221012")
+		rim_c = CardData.COL_GOLD_BRIGHT if hovered else Color("D39B68")
+		txt_c = Color("FFF1D6") if hovered else Color("FFE8C2")
 	if not enabled:
-		tint = Color(0.56, 0.54, 0.52, 0.88)
-		txt_c = Color("8C8375")
-	elif style == "crimson":
-		tint = Color(1.08, 1.02, 1.0, 1.0) if glow > 0.2 else Color.WHITE
-		txt_c = CardData.COL_GOLD_BRIGHT
-	elif style == "gold":
-		tint = Color(1.18, 1.08, 0.88, 1.0)
-		txt_c = CardData.COL_GOLD_BRIGHT
-	elif style == "slate":
-		tint = Color(0.95, 0.93, 0.90, 1.0)
-		txt_c = CardData.COL_IVORY_LIGHT
+		top_c = Color("1D1814")
+		bot_c = Color("120F0C")
+		rim_c = Color("4E443A")
+		txt_c = Color("8E8476")
 
-	var aspect := rect.size.x / maxf(1.0, rect.size.y)
-	var tex_path := "res://assets/ui/ui_btn_brass.png"
-	if aspect <= 2.55:
-		tex_path = "res://assets/ui/ui_btn_small.png"
-		if style == "crimson" and enabled:
-			tint = Color(1.22, 0.58, 0.54, 1.0)
-	elif style == "crimson":
-		tex_path = "res://assets/ui/ui_btn_crimson.png"
-	var tex := get_tex(tex_path)
+	var cut := minf(10.0, d_rect.size.y * 0.22)
+	var pts := PackedVector2Array([
+		Vector2(d_rect.position.x + cut, d_rect.position.y), Vector2(d_rect.end.x - cut, d_rect.position.y),
+		Vector2(d_rect.end.x, d_rect.position.y + cut), Vector2(d_rect.end.x, d_rect.end.y - cut),
+		Vector2(d_rect.end.x - cut, d_rect.end.y), Vector2(d_rect.position.x + cut, d_rect.end.y),
+		Vector2(d_rect.position.x, d_rect.end.y - cut), Vector2(d_rect.position.x, d_rect.position.y + cut)
+	])
+	var sh_drop := 1.8 if mouse_down else (5.5 if hovered else 4.0)
+	var shadow_pts := PackedVector2Array()
+	for p: Vector2 in pts:
+		shadow_pts.append(p + Vector2(0.0, sh_drop))
+	ci.draw_colored_polygon(shadow_pts, Color(0.0, 0.0, 0.0, 0.52))
+	var mid := top_c.lerp(bot_c, 0.48)
+	ci.draw_colored_polygon(pts, bot_c)
+	var top_pts := PackedVector2Array([
+		Vector2(d_rect.position.x + cut, d_rect.position.y), Vector2(d_rect.end.x - cut, d_rect.position.y),
+		Vector2(d_rect.end.x, d_rect.position.y + cut), Vector2(d_rect.end.x, d_rect.get_center().y),
+		Vector2(d_rect.position.x, d_rect.get_center().y), Vector2(d_rect.position.x, d_rect.position.y + cut)
+	])
+	ci.draw_colored_polygon(top_pts, top_c)
+	var mid_rect := Rect2(d_rect.position.x + 2.0, d_rect.get_center().y - 1.0, d_rect.size.x - 4.0, 2.0)
+	ci.draw_rect(mid_rect, Color(mid.r, mid.g, mid.b, 0.34), true)
+	# 悬停/点击斜向金属流光扫掠
+	var sheen_v := float(st["sheen"])
+	if sheen_v > 0.02 and enabled:
+		var sp := 1.0 - sheen_v
+		var sx := lerpf(d_rect.position.x - 16.0, d_rect.end.x + 16.0, sp)
+		var x0 := clampf(sx - 18.0, d_rect.position.x + cut, d_rect.end.x - cut)
+		var x1 := clampf(sx + 18.0, d_rect.position.x + cut, d_rect.end.x - cut)
+		if x1 > x0 + 1.0:
+			ci.draw_rect(Rect2(x0, d_rect.position.y + 2.0, x1 - x0, d_rect.size.y - 4.0), Color(1.0, 0.94, 0.76, 0.18 * sheen_v), true)
+	var loop := PackedVector2Array(pts)
+	loop.append(pts[0])
+	ci.draw_polyline(loop, Color(rim_c.r, rim_c.g, rim_c.b, 0.96 if hovered else (0.90 if enabled else 0.52)), 2.0 if hovered else 1.5)
+	ci.draw_line(Vector2(d_rect.position.x + cut + 8.0, d_rect.position.y + 2.0), Vector2(d_rect.end.x - cut - 8.0, d_rect.position.y + 2.0), Color(1.0, 0.95, 0.82, 0.24 if hovered else 0.16), 1.1)
+	var corner_a := Color(rim_c.r, rim_c.g, rim_c.b, 0.76 if enabled else 0.30)
+	ci.draw_line(Vector2(d_rect.position.x + cut * 0.55, d_rect.get_center().y), Vector2(d_rect.position.x + cut + 4.0, d_rect.get_center().y), corner_a, 1.0)
+	ci.draw_line(Vector2(d_rect.end.x - cut * 0.55, d_rect.get_center().y), Vector2(d_rect.end.x - cut - 4.0, d_rect.get_center().y), corner_a, 1.0)
+	var eff_glow := maxf(glow, 0.55 if hovered else 0.0)
+	if eff_glow > 0.05 and enabled:
+		var gc := d_rect.get_center()
+		var gcol := CardData.COL_GOLD_BRIGHT if style == "gold" else (CardData.COL_WAX_LIGHT if style == "crimson" else CardData.COL_UI_CYAN)
+		ci.draw_circle(gc, d_rect.size.y * 0.72, Color(gcol.r, gcol.g, gcol.b, 0.12 * eff_glow))
+		ci.draw_line(Vector2(d_rect.position.x + cut + 6.0, d_rect.position.y + 3.0), Vector2(d_rect.end.x - cut - 6.0, d_rect.position.y + 3.0), Color(gcol.r, gcol.g, gcol.b, 0.42 * eff_glow), 1.4)
 
-	if tex != null:
-		var pad_x := 11.0 if aspect > 2.75 else 3.5
-		var pad_y := 4.5 if rect.size.y >= 42.0 else 3.0
-		var dst := rect.grow_individual(pad_x, pad_y, pad_x, pad_y)
-		if glow > 0.05 and enabled:
-			var gcol := CardData.COL_GOLD_BRIGHT if style == "gold" else CardData.COL_GOLD_FX
-			var gc := rect.get_center()
-			ci.draw_circle(gc, rect.size.y * 0.72, Color(gcol.r, gcol.g, gcol.b, 0.16 * glow))
-			ci.draw_circle(gc + Vector2(-rect.size.x * 0.26, 0.0), rect.size.y * 0.52, Color(gcol.r, gcol.g, gcol.b, 0.12 * glow))
-			ci.draw_circle(gc + Vector2(rect.size.x * 0.26, 0.0), rect.size.y * 0.52, Color(gcol.r, gcol.g, gcol.b, 0.12 * glow))
-		var sh := dst
-		sh.position += Vector2(0.0, 3.0)
-		ci.draw_texture_rect(tex, sh, false, Color(0.0, 0.0, 0.0, 0.54))
-		ci.draw_texture_rect(tex, dst, false, tint)
-	else:
-		var top_c := Color("2A241D")
-		var bot_c := Color("181410")
-		var rim_c := CardData.COL_BRASS_LIGHT
-		if style == "crimson" and enabled:
-			top_c = Color("5A1B19"); bot_c = Color("2E0D0C"); rim_c = CardData.COL_GOLD_BRIGHT
-		draw_ornate_panel(ci, rect, top_c, bot_c, rim_c, rect.size.y >= 42.0)
-
-	var text_center := rect.get_center()
+	var text_center := d_rect.get_center()
+	var text_max_w := d_rect.size.x - (42.0 if icon != "" else 26.0)
 	if icon != "":
 		var tw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x if font != null else 0.0
 		var icon_x := text_center.x - tw * 0.5 - 12.0
 		text_center.x += 9.0
 		match icon:
 			"swords":
-				draw_icon_swords(ci, Vector2(icon_x, text_center.y), 9.0, txt_c)
+				draw_icon_swords(ci, Vector2(icon_x, text_center.y), 9.0 * sc_f, txt_c)
 			"cards":
-				draw_icon_cards(ci, Vector2(icon_x, text_center.y), 9.0, txt_c)
+				draw_icon_cards(ci, Vector2(icon_x, text_center.y), 9.0 * sc_f, txt_c)
 			"bolt":
-				draw_icon_bolt(ci, Vector2(icon_x, text_center.y), 9.0, txt_c)
-	draw_text_outlined(ci, font, text_center, label, font_size, txt_c, Color(0.04, 0.025, 0.015, 0.96), 1.5)
+				draw_icon_bolt(ci, Vector2(icon_x, text_center.y), 9.0 * sc_f, txt_c)
+	draw_text_fit(ci, font, text_center, label, text_max_w, maxi(11, int(roundf(float(font_size) * sc_f))), txt_c, 11, 0.8)
 
 static func draw_ornate_hp_bar(ci: CanvasItem, font: Font, rect: Rect2, hp: int, max_hp: int) -> void:
 	var ratio := clampf(float(hp) / maxf(1.0, float(max_hp)), 0.0, 1.0)
@@ -742,7 +1375,7 @@ static func draw_ornate_hp_bar(ci: CanvasItem, font: Font, rect: Rect2, hp: int,
 		ci.draw_rect(Rect2(fr.position.x, fr.position.y + fr.size.y * 0.48, fr.size.x, fr.size.y * 0.52), Color("7A1616"), true)
 		ci.draw_line(fr.position + Vector2(1.0, 1.0), Vector2(fr.end.x - 1.0, fr.position.y + 1.0), Color(1.0, 0.82, 0.72, 0.48), 1.3)
 	ci.draw_rect(inner, Color(CardData.COL_BRASS.r, CardData.COL_BRASS.g, CardData.COL_BRASS.b, 0.78), false, 1.1)
-	draw_text_outlined(ci, font, rect.get_center(), "道心 %d" % hp, 16, CardData.COL_IVORY_LIGHT, Color(0.05, 0.02, 0.02, 0.95), 1.5)
+	draw_text_fit(ci, font, rect.get_center(), "道心 %d/%d" % [hp, max_hp], rect.size.x - 18.0, 14, CardData.COL_IVORY_LIGHT, 11, 0.8)
 
 static func draw_mana_orb(ci: CanvasItem, font: Font, center: Vector2, r: float, mana_val: int) -> void:
 	# 浑天仪鎏金灵气星盘宝珠
@@ -829,9 +1462,9 @@ static func draw_fusion_inspector(ci: CanvasItem, font: Font, rect: Rect2, title
 	var sx0 := cx - float(star_level - 1) * star_gap * 0.5
 	for i in range(star_level):
 		draw_icon_star(ci, Vector2(sx0 + float(i) * star_gap, sy), 6.8, CardData.COL_GOLD_BRIGHT if star_level >= 2 else CardData.COL_BRASS_LIGHT)
-	draw_text_outlined(ci, font, Vector2(cx, rect.position.y + 50.0), title, 26, CardData.COL_GOLD_BRIGHT if star_level >= 2 else CardData.COL_IVORY_LIGHT, Color(0.03, 0.02, 0.02, 0.96), 2.2)
+	draw_text_fit(ci, font, Vector2(cx, rect.position.y + 50.0), title, rect.size.x - 26.0, 22, CardData.COL_GOLD_BRIGHT if star_level >= 2 else CardData.COL_IVORY_LIGHT, 13, 0.9)
 	if sources_text != "":
-		draw_text_outlined(ci, font, Vector2(cx, rect.position.y + 78.0), sources_text, 16, Color(CardData.COL_BRASS_LIGHT.r, CardData.COL_BRASS_LIGHT.g, CardData.COL_BRASS_LIGHT.b, 0.98), Color(0.04, 0.03, 0.02, 0.94), 1.5)
+		draw_text_fit(ci, font, Vector2(cx, rect.position.y + 78.0), sources_text, rect.size.x - 26.0, 14, Color(CardData.COL_BRASS_LIGHT.r, CardData.COL_BRASS_LIGHT.g, CardData.COL_BRASS_LIGHT.b, 0.98), 11, 0.7)
 	var div_y := rect.position.y + (96.0 if sources_text != "" else 78.0)
 	ci.draw_line(Vector2(rect.position.x + 14.0, div_y), Vector2(rect.end.x - 14.0, div_y), Color(rim_c.r, rim_c.g, rim_c.b, 0.58), 1.3)
 	# 核心数值行
@@ -842,8 +1475,8 @@ static func draw_fusion_inspector(ci: CanvasItem, font: Font, rect: Rect2, title
 	var labels := ["伤害", "间隔", "射程"]
 	var vals := [str(dmg_val), "%.2fs" % rate_val, "%.1f格" % rng_val]
 	for k in range(3):
-		draw_text_outlined(ci, font, Vector2(cols_x[k], div_y + 20.0), labels[k], 15, CardData.COL_BRASS_LIGHT, Color(0.04, 0.03, 0.02, 0.92), 1.3)
-		draw_text_outlined(ci, font, Vector2(cols_x[k], div_y + 45.0), vals[k], 20, CardData.COL_GOLD_BRIGHT if k == 0 and star_level >= 2 else CardData.COL_IVORY_LIGHT, Color(0.04, 0.03, 0.02, 0.95), 1.8)
+		draw_text_fit(ci, font, Vector2(cols_x[k], div_y + 20.0), labels[k], rect.size.x * 0.28, 13, CardData.COL_BRASS_LIGHT, 10, 0.6)
+		draw_text_fit(ci, font, Vector2(cols_x[k], div_y + 45.0), vals[k], rect.size.x * 0.28, 17, CardData.COL_GOLD_BRIGHT if k == 0 and star_level >= 2 else CardData.COL_IVORY_LIGHT, 11, 0.8)
 	# 继承特性列表（大号重点效果胶囊）
 	var traits: Array = stats.get("traits", [])
 	var badges: Array = stats.get("badges", [])
@@ -861,5 +1494,85 @@ static func draw_fusion_inspector(ci: CanvasItem, font: Font, rect: Rect2, title
 		if b_str != "":
 			ci.draw_rect(Rect2(pill_r.position.x + 2.0, pill_r.position.y + 2.0, 25.0, 24.0), Color(bc.r, bc.g, bc.b, 0.28), true)
 			draw_text_outlined(ci, font, Vector2(pill_r.position.x + 14.5, pill_r.get_center().y), b_str, 15, bc, Color(0.03, 0.02, 0.02, 0.95), 1.3)
-		draw_text_outlined(ci, font, Vector2(pill_r.get_center().x + (10.0 if b_str != "" else 0.0), pill_r.get_center().y), str(traits[ti]), 16, CardData.COL_GOLD_BRIGHT if star_level >= 2 else CardData.COL_IVORY_LIGHT, Color(0.03, 0.02, 0.02, 0.95), 1.6)
+		draw_text_fit(ci, font, Vector2(pill_r.get_center().x + (10.0 if b_str != "" else 0.0), pill_r.get_center().y), str(traits[ti]), pill_r.size.x - (38.0 if b_str != "" else 12.0), 14, CardData.COL_GOLD_BRIGHT if star_level >= 2 else CardData.COL_IVORY_LIGHT, 11, 0.7)
 		ty += 34.0
+
+# 复古鎏金/绯红扑克花色+点数角标（印在每张塔罗卡左上费用珠下方或右上）
+static func draw_poker_pip(ci: CanvasItem, font: Font, pos: Vector2, suit: String, rank: int, scale_val: float = 1.0, alpha: float = 1.0) -> void:
+	if alpha <= 0.02:
+		return
+	var is_red := CardData.is_red_suit(suit)
+	var w := 36.0 * scale_val
+	var h := 20.0 * scale_val
+	var r := Rect2(pos.x - w * 0.5, pos.y - h * 0.5, w, h)
+	var bg := Color(0.24, 0.065, 0.065, 0.92) if is_red else Color(0.09, 0.08, 0.072, 0.92)
+	var rim := Color(0.88, 0.34, 0.32, 0.90) if is_red else Color(CardData.COL_GOLD_FX.r, CardData.COL_GOLD_FX.g, CardData.COL_GOLD_FX.b, 0.88)
+	draw_sleek_pill(ci, r, bg, rim, alpha)
+	var fg := Color(1.0, 0.62, 0.58, alpha) if is_red else Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, alpha)
+	var lbl := "%s%s" % [CardData.suit_symbol(suit), CardData.rank_label(rank)]
+	draw_text_outlined(ci, font, r.get_center(), lbl, clampi(int(roundf(11.5 * scale_val)), 10, 16), fg, Color(0.03, 0.02, 0.015, 0.95 * alpha), 1.2)
+
+# 五件圣器武器卡面矢量金属兵器圣徽（高辨识度木刻金属质感）
+static func draw_weapon_emblem(ci: CanvasItem, center: Vector2, weapon_id: String, radius: float, alpha: float = 1.0) -> void:
+	var bid := CardData.base_card_id(weapon_id)
+	var wd: Dictionary = CardData.CARDS.get(bid, {})
+	var col: Color = wd.get("color", CardData.COL_GOLD_BRIGHT)
+	var ac := Color(col.r, col.g, col.b, alpha)
+	var gold := Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, alpha)
+	# 背后锻造符文圆阵
+	ci.draw_circle(center, radius * 1.05, Color(col.r, col.g, col.b, 0.14 * alpha))
+	ci.draw_arc(center, radius * 0.96, 0.0, TAU, 32, Color(col.r, col.g, col.b, 0.68 * alpha), 2.0)
+	ci.draw_arc(center, radius * 0.72, 0.0, TAU, 24, Color(gold.r, gold.g, gold.b, 0.40 * alpha), 1.2)
+	match bid:
+		"weapon_halberd":
+			# 雷鸣长戟：斜向长杆 + 月牙戟刃 + 雷电折芒
+			ci.draw_line(center + Vector2(-radius * 0.58, radius * 0.62), center + Vector2(radius * 0.52, -radius * 0.58), gold, 3.8)
+			var blade := PackedVector2Array([
+				center + Vector2(radius * 0.12, -radius * 0.36),
+				center + Vector2(radius * 0.68, -radius * 0.72),
+				center + Vector2(radius * 0.44, -radius * 0.08),
+				center + Vector2(radius * 0.18, -radius * 0.18),
+			])
+			ci.draw_colored_polygon(blade, ac)
+			ci.draw_arc(center + Vector2(-radius * 0.06, -radius * 0.18), radius * 0.34, -2.5, -0.5, 12, gold, 2.8)
+		"weapon_fang":
+			# 噬魂血刃：绯红弯刀弧刃 + 护手宝石
+			var fang := PackedVector2Array([
+				center + Vector2(-radius * 0.45, radius * 0.45),
+				center + Vector2(-radius * 0.10, -radius * 0.10),
+				center + Vector2(radius * 0.58, -radius * 0.62),
+				center + Vector2(radius * 0.36, 0.04),
+				center + Vector2(-radius * 0.22, radius * 0.48),
+			])
+			ci.draw_colored_polygon(fang, ac)
+			ci.draw_line(center + Vector2(-radius * 0.52, radius * 0.22), center + Vector2(-radius * 0.08, radius * 0.58), gold, 3.6)
+			draw_diamond(ci, center + Vector2(-radius * 0.28, radius * 0.38), radius * 0.16, gold)
+		"weapon_prism":
+			# 寒霜棱镜：八面冰晶棱柱 + 折射星芒
+			var crystal := PackedVector2Array([
+				center + Vector2(0, -radius * 0.72),
+				center + Vector2(radius * 0.42, -radius * 0.12),
+				center + Vector2(0, radius * 0.72),
+				center + Vector2(-radius * 0.42, -radius * 0.12),
+			])
+			ci.draw_colored_polygon(crystal, ac)
+			ci.draw_polyline(PackedVector2Array([crystal[0], crystal[1], crystal[2], crystal[3], crystal[0]]), gold, 2.0)
+			ci.draw_line(center + Vector2(0, -radius * 0.70), center + Vector2(0, radius * 0.70), Color(1.0, 1.0, 1.0, 0.72 * alpha), 1.8)
+		"weapon_hammer":
+			# 破甲重锤：鎏金巨锤头 + 锻铁锤柄
+			ci.draw_line(center + Vector2(-radius * 0.52, radius * 0.58), center + Vector2(radius * 0.22, -radius * 0.22), gold, 4.4)
+			var head := PackedVector2Array([
+				center + Vector2(-radius * 0.20, -radius * 0.58),
+				center + Vector2(radius * 0.64, -radius * 0.10),
+				center + Vector2(radius * 0.36, radius * 0.28),
+				center + Vector2(-radius * 0.48, -radius * 0.20),
+			])
+			ci.draw_colored_polygon(head, ac)
+			ci.draw_polyline(PackedVector2Array([head[0], head[1], head[2], head[3], head[0]]), gold, 2.0)
+		_:
+			# 星界狙镜：浑天仪狙击十字镜圈
+			ci.draw_arc(center, radius * 0.58, 0.0, TAU, 28, gold, 3.0)
+			ci.draw_arc(center, radius * 0.32, 0.0, TAU, 20, ac, 2.0)
+			ci.draw_line(center + Vector2(-radius * 0.78, 0), center + Vector2(radius * 0.78, 0), gold, 1.8)
+			ci.draw_line(center + Vector2(0, -radius * 0.78), center + Vector2(0, radius * 0.78), gold, 1.8)
+			ci.draw_circle(center, radius * 0.12, ac)
