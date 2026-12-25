@@ -2,25 +2,59 @@ class_name TarotSfx
 extends Node
 
 const SAMPLE_RATE := 44100
+const AMBIENT_RATE := 22050
 const POOL_SIZE := 8
 const CHAIN_RATIOS: Array[float] = [1.0, 1.1892, 1.3348, 1.4983, 1.7818, 2.0]
 
 var muted: bool = false
+## Haptics are an independent accessibility preference. They default to on for
+## existing installs and can be restored from the meta save by the main scene.
+var haptics_enabled: bool = true
 var _players: Array[AudioStreamPlayer] = []
 var _pool_idx: int = 0
+var _bgm_player: AudioStreamPlayer = null
+var _bgm_stream: AudioStreamWAV = null
+var _headless: bool = false
 var _cache: Dictionary = {}
 var _rng := RandomNumberGenerator.new()
 var _last_attack_ms: int = 0
 var _last_kill_ms: int = 0
+var _last_tick_ms: int = 0
+var _last_deny_ms: int = 0
 
 func _ready() -> void:
 	_rng.seed = 20261224
+	_headless = DisplayServer.get_name() == "headless"
+	if _headless:
+		return
 	for _i in range(POOL_SIZE):
 		var p := AudioStreamPlayer.new()
 		p.volume_db = -3.0
 		add_child(p)
 		_players.append(p)
+	_bgm_player = AudioStreamPlayer.new()
+	_bgm_player.volume_db = -21.0
+	add_child(_bgm_player)
 	_pregenerate_all()
+	_bgm_stream = _gen_ambient_loop()
+	_bgm_player.stream = _bgm_stream
+	if not muted:
+		_bgm_player.play()
+
+func _exit_tree() -> void:
+	if _bgm_player != null:
+		if _bgm_player.playing:
+			_bgm_player.stop()
+		_bgm_player.stream = null
+		_bgm_player = null
+	for p: AudioStreamPlayer in _players:
+		if p != null:
+			if p.playing:
+				p.stop()
+			p.stream = null
+	_players.clear()
+	_bgm_stream = null
+	_cache.clear()
 
 func _pregenerate_all() -> void:
 	_cache["unit_place"] = _gen_unit_place()
@@ -31,6 +65,11 @@ func _pregenerate_all() -> void:
 	_cache["attack"] = _gen_attack()
 	_cache["enemy_kill"] = _gen_enemy_kill()
 	_cache["card_deal"] = _gen_card_deal()
+	_cache["card_tick"] = _gen_card_tick()
+	_cache["ultimate_2"] = _gen_ultimate(2)
+	_cache["ultimate_3"] = _gen_ultimate(3)
+	_cache["wave_clear"] = _gen_wave_clear()
+	_cache["deny"] = _gen_deny()
 	for lvl in range(1, 7):
 		_cache["chain_%d" % lvl] = _gen_chain(lvl)
 
@@ -43,30 +82,81 @@ func set_muted(v: bool) -> void:
 		for p: AudioStreamPlayer in _players:
 			if p.playing:
 				p.stop()
+		if _bgm_player != null and _bgm_player.playing:
+			_bgm_player.stop()
+	else:
+		if _bgm_player != null and _bgm_stream != null and not _bgm_player.playing:
+			_bgm_player.play()
 
 func toggle_mute() -> bool:
 	set_muted(not muted)
 	return muted
 
+func is_haptics_enabled() -> bool:
+	return haptics_enabled
+
+func set_haptics_enabled(v: bool) -> void:
+	haptics_enabled = v
+
+func toggle_haptics() -> bool:
+	haptics_enabled = not haptics_enabled
+	return haptics_enabled
+
+func haptic(duration_ms: int, amplitude: float = -1.0) -> void:
+	if muted or not haptics_enabled or not OS.has_feature("mobile"):
+		return
+	Input.vibrate_handheld(duration_ms, amplitude)
+
 func play_unit_place() -> void:
 	_play_key("unit_place", -2.5, _rng.randf_range(0.96, 1.04))
+	haptic(16, 0.45)
 
 func play_trap_place() -> void:
 	_play_key("trap_place", -4.0, _rng.randf_range(0.95, 1.06))
+	haptic(12, 0.35)
 
 func play_card_deal(seq_idx: int = 0) -> void:
 	var pitch := clampf(0.98 + float(seq_idx) * 0.035 + _rng.randf_range(-0.015, 0.015), 0.92, 1.24)
 	_play_key("card_deal", -6.5, pitch)
 
+func play_card_tick(seq_idx: int = 0) -> void:
+	var now := Time.get_ticks_msec()
+	if now - _last_tick_ms < 45:
+		return
+	_last_tick_ms = now
+	var pitch := clampf(0.96 + float(seq_idx % 6) * 0.03 + _rng.randf_range(-0.015, 0.015), 0.90, 1.18)
+	_play_key("card_tick", -7.5, pitch)
+	haptic(8, 0.25)
+
 func play_chain(chain_level: int) -> void:
 	var lv := clampi(chain_level, 1, 6)
 	_play_key("chain_%d" % lv, -2.0 + float(mini(lv - 1, 3)) * 0.4, 1.0)
+	haptic(18 + mini(lv, 4) * 7, clampf(0.45 + float(lv - 1) * 0.12, 0.45, 0.95))
 
 func play_fusion() -> void:
 	_play_key("fusion", -1.5, 1.0)
+	haptic(55, 0.95)
+
+func play_ultimate(star_level: int = 2) -> void:
+	var key := "ultimate_3" if star_level >= 3 else "ultimate_2"
+	_play_key(key, -1.2 if star_level >= 3 else -2.0, 1.0)
+	haptic(45 if star_level >= 3 else 30, 0.85 if star_level >= 3 else 0.65)
+
+func play_wave_clear() -> void:
+	_play_key("wave_clear", -3.0, 1.0)
+	haptic(35, 0.60)
+
+func play_deny() -> void:
+	var now := Time.get_ticks_msec()
+	if now - _last_deny_ms < 120:
+		return
+	_last_deny_ms = now
+	_play_key("deny", -5.5, _rng.randf_range(0.96, 1.03))
+	haptic(22, 0.45)
 
 func play_core_hit() -> void:
 	_play_key("core_hit", -1.5, _rng.randf_range(0.96, 1.02))
+	haptic(60, 1.0)
 
 func play_ui_click() -> void:
 	_play_key("ui_click", -8.0, _rng.randf_range(0.97, 1.04))
@@ -86,7 +176,7 @@ func play_enemy_kill() -> void:
 	_play_key("enemy_kill", -9.5, _rng.randf_range(0.88, 1.12))
 
 func _play_key(key: String, vol_db: float, pitch: float) -> void:
-	if muted or not _cache.has(key) or _players.is_empty():
+	if DisplayServer.get_name() == "headless" or muted or not _cache.has(key) or _players.is_empty():
 		return
 	var stream: AudioStreamWAV = _cache[key]
 	if stream == null:
@@ -99,17 +189,17 @@ func _play_key(key: String, vol_db: float, pitch: float) -> void:
 	p.pitch_scale = pitch
 	p.play()
 
-func _build_wav(samples: PackedFloat32Array, fade_in_ms: float = 4.0, fade_out_ms: float = 20.0) -> AudioStreamWAV:
+func _build_wav(samples: PackedFloat32Array, fade_in_ms: float = 4.0, fade_out_ms: float = 20.0, rate: int = SAMPLE_RATE) -> AudioStreamWAV:
 	var count := samples.size()
-	var fade_in := mini(count, maxi(1, int(float(SAMPLE_RATE) * fade_in_ms / 1000.0)))
-	var fade_out := mini(count, maxi(1, int(float(SAMPLE_RATE) * fade_out_ms / 1000.0)))
+	var fade_in := mini(count, int(float(rate) * fade_in_ms / 1000.0)) if fade_in_ms > 0.0 else 0
+	var fade_out := mini(count, int(float(rate) * fade_out_ms / 1000.0)) if fade_out_ms > 0.0 else 0
 	var bytes := PackedByteArray()
 	bytes.resize(count * 2)
 	for i in range(count):
 		var s := samples[i]
-		if i < fade_in:
+		if fade_in > 0 and i < fade_in:
 			s *= float(i) / float(fade_in)
-		if i >= count - fade_out:
+		if fade_out > 0 and i >= count - fade_out:
 			s *= float(count - 1 - i) / float(maxi(1, fade_out - 1))
 		# 软限幅防削波爆音
 		s = tanh(s * 0.85) * 0.58
@@ -117,9 +207,51 @@ func _build_wav(samples: PackedFloat32Array, fade_in_ms: float = 4.0, fade_out_m
 		bytes.encode_s16(i * 2, pcm)
 	var wav := AudioStreamWAV.new()
 	wav.format = AudioStreamWAV.FORMAT_16_BITS
-	wav.mix_rate = SAMPLE_RATE
+	wav.mix_rate = rate
 	wav.stereo = false
 	wav.data = bytes
+	return wav
+
+# 暗黑哥特钟楼低频氛围底噪（8 秒无缝循环，D 小调和声铺底 + 远景钟鸣泛音）
+func _gen_ambient_loop() -> AudioStreamWAV:
+	var dur := 8.0
+	var n := int(float(AMBIENT_RATE) * dur)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	# 所有频率均为 1/8 = 0.125 Hz 的整数倍，保证首尾相位完全连续无接缝
+	var inv_r := 1.0 / float(AMBIENT_RATE)
+	var f_d2 := 73.375
+	var f_a2 := 110.0
+	var f_d3 := 146.875
+	var f_f3 := 174.625
+	var f_a3 := 220.0
+	var f_e4 := 329.625
+	var f_bell1 := 440.0
+	var f_bell2 := 349.25
+	for i in range(n):
+		var t := float(i) * inv_r
+		var breath := 0.78 + 0.22 * sin(TAU * 0.125 * t)
+		var drift := 0.65 + 0.35 * sin(TAU * 0.25 * t + 1.1)
+		var pad := (
+			sin(TAU * f_d2 * t) * 0.34
+			+ sin(TAU * f_a2 * t + 0.4) * 0.22
+			+ sin(TAU * f_d3 * t + 0.9) * 0.18 * breath
+			+ sin(TAU * f_f3 * t + 1.7) * 0.13 * drift
+			+ sin(TAU * f_a3 * t + 2.3) * 0.09 * breath
+			+ sin(TAU * f_e4 * t + 0.2) * 0.045 * (0.5 + 0.5 * sin(TAU * 0.125 * t + 2.6))
+		)
+		# 两声极轻的远景钟楼泛音，衰减在循环边界内归零
+		var b1_env := exp(-pow((t - 1.8) / 0.72, 2.0)) * 0.075
+		var b2_env := exp(-pow((t - 5.6) / 0.85, 2.0)) * 0.06
+		var bells := (
+			(sin(TAU * f_bell1 * t) * 0.75 + sin(TAU * f_bell1 * 2.0 * t) * 0.25) * b1_env
+			+ (sin(TAU * f_bell2 * t) * 0.75 + sin(TAU * f_bell2 * 2.0 * t) * 0.25) * b2_env
+		)
+		buf[i] = (pad + bells) * 0.62
+	var wav := _build_wav(buf, 0.0, 0.0, AMBIENT_RATE)
+	wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	wav.loop_begin = 0
+	wav.loop_end = n
 	return wav
 
 # 石雕落位：低沉石块轻叩声
@@ -186,6 +318,26 @@ func _gen_card_deal() -> AudioStreamWAV:
 		buf[i] = bp * env * 0.50 + shimmer
 	return _build_wav(buf, 1.5, 14.0)
 
+# Cover-Flow 切牌拨动：短促精致的羊皮纸棘轮轻响
+func _gen_card_tick() -> AudioStreamWAV:
+	var dur := 0.038
+	var n := int(float(SAMPLE_RATE) * dur)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var prev := 0.0
+	var phase := 0.0
+	for i in range(n):
+		var t := float(i) / float(SAMPLE_RATE)
+		var raw_n := _rng.randf_range(-1.0, 1.0)
+		var hp := raw_n - prev * 0.80
+		prev = raw_n
+		var freq := lerpf(920.0, 520.0, clampf(t / dur, 0.0, 1.0))
+		phase += TAU * freq / float(SAMPLE_RATE)
+		var click := sin(phase) * exp(-t * 135.0) * 0.36
+		var flick := hp * exp(-t * 110.0) * 0.30
+		buf[i] = click + flick
+	return _build_wav(buf, 1.0, 8.0)
+
 # 翻牌连锁：随 chain_level 逐层升调的金属共鸣与电弧雷鸣
 func _gen_chain(level: int) -> AudioStreamWAV:
 	var idx := clampi(level - 1, 0, CHAIN_RATIOS.size() - 1)
@@ -235,6 +387,84 @@ func _gen_fusion() -> AudioStreamWAV:
 			val += sin(phases[k]) * gains[k]
 		buf[i] = val * attack * decay * 1.15
 	return _build_wav(buf, 6.0, 45.0)
+
+# 奥义释放：圣堂铜管冲击 + 高频星辉泛音（三星冠位更恢宏）
+func _gen_ultimate(star_level: int) -> AudioStreamWAV:
+	var is_crown := star_level >= 3
+	var dur := 0.62 if is_crown else 0.46
+	var n := int(float(SAMPLE_RATE) * dur)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var freqs: Array[float] = []
+	var gains: Array[float] = []
+	if is_crown:
+		freqs = [146.83, 220.0, 293.66, 440.0, 659.25]
+		gains = [0.30, 0.26, 0.24, 0.20, 0.16]
+	else:
+		freqs = [146.83, 220.0, 293.66, 440.0]
+		gains = [0.30, 0.25, 0.22, 0.16]
+	var phases: Array[float] = []
+	phases.resize(freqs.size())
+	var sub_p := 0.0
+	var last_n := 0.0
+	for i in range(n):
+		var t := float(i) / float(SAMPLE_RATE)
+		var sweep := 1.0 + 0.025 * exp(-t * 16.0)
+		var val := 0.0
+		for k in range(freqs.size()):
+			phases[k] += TAU * freqs[k] * sweep / float(SAMPLE_RATE)
+			val += sin(phases[k]) * gains[k]
+		var sub_f := lerpf(130.0, 52.0, clampf(t / 0.22, 0.0, 1.0))
+		sub_p += TAU * sub_f / float(SAMPLE_RATE)
+		var boom := sin(sub_p) * exp(-t * 9.0) * (0.42 if is_crown else 0.30)
+		var raw_n := _rng.randf_range(-1.0, 1.0)
+		var whoosh := (raw_n - last_n * 0.65) * exp(-t * 24.0) * 0.24
+		last_n = raw_n
+		var env := clampf(t / 0.018, 0.0, 1.0) * exp(-t * (3.6 if is_crown else 4.6))
+		buf[i] = val * env * 1.15 + boom + whoosh
+	return _build_wav(buf, 4.0, 48.0)
+
+# 波次清场：三音渐起古铜钟和弦
+func _gen_wave_clear() -> AudioStreamWAV:
+	var dur := 0.72
+	var n := int(float(SAMPLE_RATE) * dur)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var notes: Array[float] = [293.66, 440.0, 587.33]
+	var starts: Array[float] = [0.0, 0.085, 0.17]
+	var phases: Array[float] = [0.0, 0.0, 0.0]
+	var over_p: Array[float] = [0.0, 0.0, 0.0]
+	for i in range(n):
+		var t := float(i) / float(SAMPLE_RATE)
+		var val := 0.0
+		for k in range(notes.size()):
+			if t >= starts[k]:
+				var dt := t - starts[k]
+				phases[k] += TAU * notes[k] / float(SAMPLE_RATE)
+				over_p[k] += TAU * (notes[k] * 2.0) / float(SAMPLE_RATE)
+				var env := clampf(dt / 0.014, 0.0, 1.0) * exp(-dt * 4.2)
+				val += (sin(phases[k]) * 0.72 + sin(over_p[k]) * 0.24) * env * 0.42
+		buf[i] = val
+	return _build_wav(buf, 3.0, 55.0)
+
+# 拒绝/不可操作：低沉双顿闷响
+func _gen_deny() -> AudioStreamWAV:
+	var dur := 0.13
+	var n := int(float(SAMPLE_RATE) * dur)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var p1 := 0.0
+	var p2 := 0.0
+	for i in range(n):
+		var t := float(i) / float(SAMPLE_RATE)
+		var f1 := lerpf(168.0, 128.0, clampf(t / 0.055, 0.0, 1.0))
+		var f2 := lerpf(134.0, 96.0, clampf((t - 0.055) / 0.075, 0.0, 1.0))
+		p1 += TAU * f1 / float(SAMPLE_RATE)
+		p2 += TAU * f2 / float(SAMPLE_RATE)
+		var e1 := exp(-pow((t - 0.018) / 0.016, 2.0)) * 0.58
+		var e2 := exp(-pow((t - 0.078) / 0.020, 2.0)) * 0.65
+		buf[i] = sin(p1) * e1 + sin(p2) * e2
+	return _build_wav(buf, 2.0, 18.0)
 
 # 敌人抵达底线扣道心：低频闷鼓声
 func _gen_core_hit() -> AudioStreamWAV:

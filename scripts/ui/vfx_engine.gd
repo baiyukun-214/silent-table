@@ -14,6 +14,13 @@ var fusion_reveals: Array[Dictionary] = []
 var banners: Array[Dictionary] = []
 var chain_stamps: Array[Dictionary] = []
 var chain_links: Array[Dictionary] = []
+var slash_arcs: Array[Dictionary] = []
+var frost_novas: Array[Dictionary] = []
+var venom_clouds: Array[Dictionary] = []
+var arcane_sigils: Array[Dictionary] = []
+var quake_cracks: Array[Dictionary] = []
+var ult_sig_fx: Array[Dictionary] = []
+var ult_cutins: Array[Dictionary] = []
 var board_resonance_t: float = 0.0
 var boss_alert_t: float = 0.0
 var boss_alert_max: float = 2.0
@@ -39,6 +46,13 @@ func reset(view_w: float, view_h: float) -> void:
 	banners.clear()
 	chain_stamps.clear()
 	chain_links.clear()
+	slash_arcs.clear()
+	frost_novas.clear()
+	venom_clouds.clear()
+	arcane_sigils.clear()
+	quake_cracks.clear()
+	ult_sig_fx.clear()
+	ult_cutins.clear()
 	board_resonance_t = 0.0
 	boss_alert_t = 0.0
 	screen_flash_t = 0.0
@@ -76,9 +90,9 @@ func trigger_boss_alert(col_x: float, title: String, sub: String = "") -> void:
 	boss_alert_max = 2.1
 	boss_alert_t = boss_alert_max
 	trigger_flash(CardData.COL_WAX_LIGHT, 0.42)
-	add_ring(Vector2(col_x, 220.0), 16.0, 175.0, CardData.COL_WAX_LIGHT, 0.65, 5.5)
-	add_ring(Vector2(col_x, 220.0), 10.0, 120.0, CardData.COL_GOLD_FX, 0.50, 3.2)
-	add_sparks(Vector2(col_x, 220.0), CardData.COL_WAX_LIGHT, 24, 90.0, 320.0, 0.60)
+	add_ring(Vector2(col_x, 362.0), 16.0, 175.0, CardData.COL_WAX_LIGHT, 0.65, 5.5)
+	add_ring(Vector2(col_x, 362.0), 10.0, 120.0, CardData.COL_GOLD_FX, 0.50, 3.2)
+	add_sparks(Vector2(col_x, 362.0), CardData.COL_WAX_LIGHT, 24, 90.0, 320.0, 0.60)
 	add_banner(title, sub, CardData.COL_WAX_LIGHT, 2.0)
 
 func add_chain_link(from_pos: Vector2, to_pos: Vector2, dur: float = 0.68) -> void:
@@ -87,11 +101,52 @@ func add_chain_link(from_pos: Vector2, to_pos: Vector2, dur: float = 0.68) -> vo
 	})
 	board_resonance_t = maxf(board_resonance_t, 0.95)
 
-func add_projectile(from: Vector2, to: Vector2, col: Color, dur: float = 0.14, radius: float = 6.0) -> void:
+func add_projectile(from: Vector2, to: Vector2, col: Color, dur: float = 0.14, radius: float = 6.0, style: String = "orb") -> void:
 	projectiles.append({
-		"a": from, "b": to, "col": col,
+		"a": from, "b": to, "col": col, "style": style,
 		"t": dur, "max_t": dur, "r": radius,
 	})
+
+func add_blade_arc(pos: Vector2, aim_angle: float, radius: float, col: Color, dur: float = 0.30, arc_span: float = 1.65) -> void:
+	slash_arcs.append({
+		"pos": pos, "ang": aim_angle, "r": radius, "col": col,
+		"span": arc_span, "t": dur, "max_t": dur,
+	})
+	add_sparks(pos + Vector2(cos(aim_angle), sin(aim_angle)) * radius * 0.7, col, 8, 90.0, 240.0, 0.28)
+
+func add_frost_burst(pos: Vector2, radius: float = 68.0, dur: float = 0.44) -> void:
+	frost_novas.append({
+		"pos": pos, "r": radius, "t": dur, "max_t": dur, "rot": _rng.randf() * TAU,
+	})
+	add_ring(pos, 10.0, radius, CardData.COL_ICE, dur * 0.85, 3.2)
+	add_sparks(pos, Color("C8EEFF"), 12, 70.0, 220.0, 0.36)
+
+func add_venom_cloud(pos: Vector2, radius: float = 72.0, dur: float = 0.78) -> void:
+	var blobs: Array[Vector2] = []
+	for _k in range(6):
+		var a := _rng.randf() * TAU
+		blobs.append(Vector2(cos(a), sin(a)) * _rng.randf_range(0.18, 0.56))
+	venom_clouds.append({
+		"pos": pos, "r": radius, "t": dur, "max_t": dur, "blobs": blobs,
+	})
+	add_sparks(pos, CardData.COL_POISON, 10, 45.0, 150.0, 0.42)
+
+func add_arcane_nova(pos: Vector2, radius: float = 76.0, col: Color = CardData.COL_GOLD_BRIGHT, dur: float = 0.48) -> void:
+	arcane_sigils.append({
+		"pos": pos, "r": radius, "col": col, "t": dur, "max_t": dur, "rot": _rng.randf() * TAU,
+	})
+	add_sparks(pos, col, 10, 75.0, 210.0, 0.34)
+
+func add_quake_slam(pos: Vector2, radius: float = 96.0, col: Color = CardData.COL_AMBER, dur: float = 0.52) -> void:
+	var rays: Array[float] = []
+	for k in range(7):
+		rays.append(float(k) * (TAU / 7.0) + _rng.randf_range(-0.22, 0.22))
+	quake_cracks.append({
+		"pos": pos, "r": radius, "col": col, "t": dur, "max_t": dur, "rays": rays,
+	})
+	add_ring(pos, 14.0, radius, col, dur * 0.72, 4.6)
+	add_ring(pos, 8.0, radius * 0.65, CardData.COL_GOLD_BRIGHT, dur * 0.52, 2.8)
+	add_sparks(pos, col, 16, 100.0, 290.0, 0.40)
 
 func add_beam(from: Vector2, to: Vector2, col: Color, dur: float = 0.22, width: float = 3.2, jagged: bool = true) -> void:
 	beams.append({
@@ -164,6 +219,34 @@ func add_banner(title: String, subtitle: String, accent: Color, dur: float = 1.6
 		"t": dur, "max_t": dur,
 	})
 
+# 二阶神兽/三星冠位奥义复古胶片 Cut-in（0.62s 实时演出，不遮挡手牌与主棋盘）
+func add_ult_cutin(unit_id: String, true_name: String, ult_name: String, quote: String, accent: Color, star_level: int = 2) -> void:
+	ult_cutins.clear()
+	ult_cutins.append({
+		"uid": unit_id,
+		"true_name": true_name,
+		"ult_name": ult_name,
+		"quote": quote,
+		"col": accent,
+		"star": star_level,
+		"t": 0.0,
+		"dur": 0.68 if star_level >= 3 else 0.62,
+	})
+
+# 五大二阶神兽专属大招视觉奇观（风暴雷鹰 / 圣殿巨像 / 星界先知 / 蚀毒九首 / 黑曜炽天使）
+func add_signature_ult_vfx(unit_id: String, u_pos: Vector2, t_pos: Vector2, star_level: int = 2) -> void:
+	var dur := 0.88 if star_level >= 3 else 0.76
+	ult_sig_fx.append({
+		"uid": unit_id,
+		"u_pos": u_pos,
+		"t_pos": t_pos,
+		"star": star_level,
+		"t": dur,
+		"max_t": dur,
+		"seed": _rng.randi(),
+	})
+	board_resonance_t = maxf(board_resonance_t, 0.85)
+
 func update(delta: float, real_delta: float, view_w: float, view_h: float) -> void:
 	if screen_flash_t > 0.0:
 		screen_flash_t = maxf(0.0, screen_flash_t - real_delta)
@@ -191,7 +274,7 @@ func update(delta: float, real_delta: float, view_w: float, view_h: float) -> vo
 			rp.x = _rng.randf_range(0.0, view_w + 140.0)
 		rs["pos"] = rp
 
-	for arr in [projectiles, beams, rings, decals, pillars, chain_links]:
+	for arr in [projectiles, beams, rings, decals, pillars, chain_links, slash_arcs, frost_novas, venom_clouds, arcane_sigils, quake_cracks, ult_sig_fx]:
 		for i in range(arr.size() - 1, -1, -1):
 			arr[i]["t"] = float(arr[i]["t"]) - delta
 			if float(arr[i]["t"]) <= 0.0:
@@ -214,6 +297,10 @@ func update(delta: float, real_delta: float, view_w: float, view_h: float) -> vo
 		fusion_reveals[i]["t"] = float(fusion_reveals[i]["t"]) + real_delta
 		if float(fusion_reveals[i]["t"]) >= float(fusion_reveals[i]["dur"]):
 			fusion_reveals.remove_at(i)
+	for i in range(ult_cutins.size() - 1, -1, -1):
+		ult_cutins[i]["t"] = float(ult_cutins[i]["t"]) + real_delta
+		if float(ult_cutins[i]["t"]) >= float(ult_cutins[i]["dur"]):
+			ult_cutins.remove_at(i)
 
 # 波次递进环境氛围（1-3波暖金烛尘 / 4-7波绯红余烬 / 8-10波血雾斜雨）
 func draw_background_fx(ci: CanvasItem, view_w: float, view_h: float, global_time: float, wave: int = 1) -> void:
@@ -225,7 +312,7 @@ func draw_background_fx(ci: CanvasItem, view_w: float, view_h: float, global_tim
 	elif wave >= 4:
 		glow_col = CardData.COL_BRASS.lerp(CardData.COL_WAX_LIGHT, 0.42)
 		flicker += 0.012
-	ci.draw_circle(Vector2(view_w * 0.5, 560.0), 350.0, Color(glow_col.r, glow_col.g, glow_col.b, flicker))
+	ci.draw_circle(Vector2(view_w * 0.5, 645.0), 350.0, Color(glow_col.r, glow_col.g, glow_col.b, flicker))
 
 	# 第 8-10 波终局绯红暗角与细密暗雨
 	if wave >= 8:
@@ -304,10 +391,10 @@ func draw_combat_fx(ci: CanvasItem, font: Font, view_w: float, view_h: float) ->
 		var env := clampf(prog / 0.12, 0.0, 1.0) * (1.0 if prog < 0.72 else clampf((1.0 - prog) / 0.28, 0.0, 1.0))
 		var pulse := 0.55 + 0.45 * sin(prog * TAU * 4.0)
 		var col_r := CardData.COL_WAX_LIGHT
-		# 妖王降临纵列猩红裂隙光柱
+		# 妖王降临纵列猩红裂隙光柱（严格对齐棋盘区域，不穿入顶部法器石匾）
 		var beam_w := lerpf(118.0, 36.0, prog)
-		ci.draw_rect(Rect2(boss_alert_x - beam_w * 0.5, 160.0, beam_w, 790.0), Color(col_r.r, col_r.g, col_r.b, 0.22 * env), true)
-		ci.draw_rect(Rect2(boss_alert_x - beam_w * 0.18, 160.0, beam_w * 0.36, 790.0), Color(CardData.COL_GOLD_FX.r, CardData.COL_GOLD_FX.g, CardData.COL_GOLD_FX.b, 0.42 * env * pulse), true)
+		ci.draw_rect(Rect2(boss_alert_x - beam_w * 0.5, 346.0, beam_w, 600.0), Color(col_r.r, col_r.g, col_r.b, 0.22 * env), true)
+		ci.draw_rect(Rect2(boss_alert_x - beam_w * 0.18, 346.0, beam_w * 0.36, 600.0), Color(CardData.COL_GOLD_FX.r, CardData.COL_GOLD_FX.g, CardData.COL_GOLD_FX.b, 0.42 * env * pulse), true)
 		# 全屏边缘脉冲红框
 		var edge_a := 0.46 * env * pulse
 		ci.draw_rect(Rect2(0, 0, view_w, 16.0), Color(col_r.r, col_r.g, col_r.b, edge_a), true)
@@ -349,20 +436,196 @@ func draw_combat_fx(ci: CanvasItem, font: Font, view_w: float, view_h: float) ->
 			ci.draw_line(b["a"], b["b"], Color(col.r, col.g, col.b, a * 0.9), float(b["w"]))
 			ci.draw_line(b["a"], b["b"], Color(1.0, 0.98, 0.92, a), float(b["w"]) * 0.42)
 
-	# 4. 飞行光球弹道（带拖尾）
+	# 3b. 6 系元素专属特效（剧毒云雾 / 裂地冲击 / 寒霜六棱冰星 / 星穹法阵 / 弧形剑气斩）
+	for vc: Dictionary in venom_clouds:
+		var prog := clampf(1.0 - float(vc["t"]) / float(vc["max_t"]), 0.0, 1.0)
+		var env := clampf(prog / 0.18, 0.0, 1.0) * (1.0 - clampf((prog - 0.55) / 0.45, 0.0, 1.0))
+		var p: Vector2 = vc["pos"]
+		var rad := float(vc["r"]) * lerpf(0.55, 1.05, prog)
+		ci.draw_circle(p, rad, Color(0.14, 0.36, 0.20, 0.22 * env))
+		var blobs: Array = vc["blobs"]
+		for bi in range(blobs.size()):
+			var off: Vector2 = blobs[bi] * rad
+			var bp := p + off + Vector2(0.0, -prog * 14.0)
+			ci.draw_circle(bp, rad * 0.36, Color(0.38, 0.82, 0.44, 0.28 * env))
+			ci.draw_arc(bp, rad * 0.24, 0.0, TAU, 14, Color(0.72, 1.0, 0.68, 0.50 * env), 1.4)
+
+	for qk: Dictionary in quake_cracks:
+		var prog := clampf(1.0 - float(qk["t"]) / float(qk["max_t"]), 0.0, 1.0)
+		var fade := 1.0 - prog
+		var p: Vector2 = qk["pos"]
+		var rad := float(qk["r"]) * clampf(prog * 2.4, 0.2, 1.0)
+		var col: Color = qk["col"]
+		for ang_v in qk["rays"]:
+			var ang := float(ang_v)
+			var mid := p + Vector2(cos(ang + 0.16), sin(ang + 0.16)) * (rad * 0.52)
+			var tip := p + Vector2(cos(ang - 0.08), sin(ang - 0.08)) * rad
+			ci.draw_line(p, mid, Color(col.r, col.g, col.b, 0.85 * fade), 3.4 * fade + 1.0)
+			ci.draw_line(mid, tip, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, 0.90 * fade), 2.0 * fade + 0.6)
+
+	for fn: Dictionary in frost_novas:
+		var prog := clampf(1.0 - float(fn["t"]) / float(fn["max_t"]), 0.0, 1.0)
+		var fade := 1.0 - prog
+		var p: Vector2 = fn["pos"]
+		var rad := float(fn["r"]) * (0.32 + 0.72 * (1.0 - pow(1.0 - prog, 2.2)))
+		var rot := float(fn["rot"]) + prog * 1.1
+		for k in range(6):
+			var a := rot + float(k) * (TAU / 6.0)
+			var dir := Vector2(cos(a), sin(a))
+			var tip := p + dir * rad
+			var b1 := p + dir * (rad * 0.58) + Vector2(-dir.y, dir.x) * (rad * 0.18)
+			var b2 := p + dir * (rad * 0.58) - Vector2(-dir.y, dir.x) * (rad * 0.18)
+			ci.draw_line(p, tip, Color(0.55, 0.86, 1.0, 0.92 * fade), 2.8 * fade + 0.8)
+			ci.draw_line(p + dir * (rad * 0.42), b1, Color(0.84, 0.97, 1.0, 0.85 * fade), 1.8)
+			ci.draw_line(p + dir * (rad * 0.42), b2, Color(0.84, 0.97, 1.0, 0.85 * fade), 1.8)
+		TarotRenderer.draw_diamond(ci, p, rad * 0.24, Color(0.86, 0.98, 1.0, 0.65 * fade))
+
+	for asig: Dictionary in arcane_sigils:
+		var prog := clampf(1.0 - float(asig["t"]) / float(asig["max_t"]), 0.0, 1.0)
+		var fade := 1.0 - prog
+		var p: Vector2 = asig["pos"]
+		var rad := float(asig["r"]) * (0.45 + 0.62 * prog)
+		var rot := float(asig["rot"]) + prog * 1.8
+		var col: Color = asig["col"]
+		ci.draw_arc(p, rad, 0.0, TAU, 32, Color(col.r, col.g, col.b, 0.78 * fade), 2.2)
+		for tri_off: float in [0.0, PI / 3.0]:
+			var pts := PackedVector2Array()
+			for k in range(4):
+				var a: float = rot + tri_off + float(k) * (TAU / 3.0)
+				pts.append(p + Vector2(cos(a), sin(a)) * rad * 0.88)
+			ci.draw_polyline(pts, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, 0.72 * fade), 1.6)
+
+	for sa: Dictionary in slash_arcs:
+		var prog := clampf(1.0 - float(sa["t"]) / float(sa["max_t"]), 0.0, 1.0)
+		var fade := 1.0 - prog
+		var p: Vector2 = sa["pos"]
+		var ang := float(sa["ang"])
+		var span := float(sa["span"])
+		var rad := float(sa["r"]) * lerpf(0.68, 1.18, prog)
+		var col: Color = sa["col"]
+		var a0 := ang - span * 0.5
+		var a1 := ang + span * 0.5
+		ci.draw_arc(p, rad, a0, a1, 18, Color(col.r, col.g, col.b, 0.34 * fade), 16.0 * fade + 3.0)
+		ci.draw_arc(p, rad, a0, a1, 18, Color(col.r, col.g, col.b, 0.92 * fade), 6.2 * fade + 1.5)
+		ci.draw_arc(p, rad * 1.03, a0 + 0.14, a1 - 0.14, 14, Color(1.0, 0.98, 0.90, 0.95 * fade), 2.6 * fade + 0.8)
+
+	# 3c. 五大二阶神兽专属大招奇观
+	for sig: Dictionary in ult_sig_fx:
+		var prog := clampf(1.0 - float(sig["t"]) / maxf(0.01, float(sig["max_t"])), 0.0, 1.0)
+		var env := clampf(prog / 0.14, 0.0, 1.0) * (1.0 if prog < 0.62 else clampf((1.0 - prog) / 0.38, 0.0, 1.0))
+		var uid := str(sig["uid"])
+		var tp: Vector2 = sig["t_pos"]
+		var up: Vector2 = sig["u_pos"]
+		var star_sc := 1.20 if int(sig["star"]) >= 3 else 1.0
+		var s_seed := int(sig["seed"])
+		if uid == "storm_eagle":
+			# 天穹冰雷律：旋转极光冰雷漩涡 + 三道落雷 + 冰晶碎镜
+			var vr := lerpf(42.0, 168.0 * star_sc, 1.0 - pow(1.0 - prog, 2.0))
+			ci.draw_circle(tp, vr * 0.72, Color(0.36, 0.78, 1.0, 0.14 * env))
+			for ring_i in range(2):
+				var rr := vr * (1.0 - float(ring_i) * 0.34)
+				var r_ang := prog * (5.2 if ring_i == 0 else -6.4)
+				ci.draw_arc(tp, rr, r_ang, r_ang + PI * 1.35, 28, Color(0.55, 0.90, 1.0, 0.85 * env), 3.6 - float(ring_i))
+			for bolt_i in range(3):
+				var bx := tp.x + float(bolt_i - 1) * 58.0 * star_sc
+				TarotRenderer.draw_lightning(ci, Vector2(bx, 330.0), Vector2(bx, tp.y + 18.0), Color(0.74, 0.95, 1.0, 0.88 * env), 3.6, s_seed + bolt_i * 31)
+			for shard_i in range(6):
+				var sa_ang := prog * 4.0 + float(shard_i) * (TAU / 6.0)
+				var sp := tp + Vector2(cos(sa_ang), sin(sa_ang)) * (vr * 0.88)
+				TarotRenderer.draw_diamond(ci, sp, 7.5 * env, Color(0.88, 0.98, 1.0, 0.92 * env))
+		elif uid == "colossus":
+			# 圣碑镇岳：三座黄金圣殿石碑升腾 + 鎏金圣盾震荡环
+			var rise := clampf(prog / 0.24, 0.0, 1.0)
+			for pi in range(3):
+				var px := tp.x + float(pi - 1) * 64.0 * star_sc
+				var ph := (118.0 if pi == 1 else 84.0) * rise * star_sc
+				var pw := 22.0 if pi == 1 else 16.0
+				var pillar_r := Rect2(px - pw * 0.5, tp.y + 18.0 - ph, pw, ph)
+				ci.draw_rect(pillar_r, Color(0.24, 0.16, 0.06, 0.72 * env), true)
+				ci.draw_rect(pillar_r, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, 0.92 * env), false, 2.2)
+				ci.draw_line(Vector2(px, pillar_r.position.y + 6.0), Vector2(px, pillar_r.end.y - 6.0), Color(1.0, 0.95, 0.72, 0.75 * env), 2.0)
+			var wave_r := lerpf(24.0, 162.0 * star_sc, prog)
+			ci.draw_arc(tp, wave_r, 0.0, TAU, 36, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, 0.88 * env), 4.2 * (1.0 - prog * 0.5))
+			ci.draw_arc(tp, wave_r * 0.68, 0.0, TAU, 28, Color(CardData.COL_AMBER.r, CardData.COL_AMBER.g, CardData.COL_AMBER.b, 0.65 * env), 2.4)
+		elif uid == "prophet":
+			# 星盘终局演算：巨型液态镜金浑天仪 + 十二星宫刻度 + 棱镜星芒射线
+			var ar := lerpf(44.0, 172.0 * star_sc, 1.0 - pow(1.0 - prog, 2.2))
+			var rot1 := prog * 2.8
+			var rot2 := -prog * 3.6
+			ci.draw_circle(tp, ar * 0.88, Color(0.28, 0.22, 0.48, 0.18 * env))
+			ci.draw_arc(tp, ar, 0.0, TAU, 44, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, 0.90 * env), 2.8)
+			ci.draw_arc(tp, ar * 0.74, 0.0, TAU, 36, Color(0.72, 0.86, 1.0, 0.82 * env), 2.0)
+			ci.draw_arc(tp, ar * 0.44, 0.0, TAU, 28, Color(CardData.COL_GOLD_FX.r, CardData.COL_GOLD_FX.g, CardData.COL_GOLD_FX.b, 0.78 * env), 1.8)
+			for sp_i in range(8):
+				var a_sp := rot1 + float(sp_i) * (TAU / 8.0)
+				var p_in := tp + Vector2(cos(a_sp), sin(a_sp)) * (ar * 0.44)
+				var p_out := tp + Vector2(cos(a_sp), sin(a_sp)) * (ar * 1.08)
+				ci.draw_line(p_in, p_out, Color(0.95, 0.88, 0.65, 0.72 * env), 1.6)
+				TarotRenderer.draw_diamond(ci, p_out, 5.2 * env, Color(0.84, 0.94, 1.0, 0.95 * env))
+			var hex := PackedVector2Array()
+			for h_i in range(7):
+				var ah := rot2 + float(h_i) * (TAU / 6.0)
+				hex.append(tp + Vector2(cos(ah), sin(ah)) * (ar * 0.74))
+			ci.draw_polyline(hex, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, 0.76 * env), 1.8)
+		elif uid == "plague_hydra":
+			# 万毒归流：翡翠金炼金漩涡 + 六道蚀毒蛇影弧线噬咬
+			var mr := lerpf(38.0, 158.0 * star_sc, 1.0 - pow(1.0 - prog, 2.0))
+			ci.draw_circle(tp, mr * 0.85, Color(0.10, 0.42, 0.22, 0.24 * env))
+			for arc_i in range(6):
+				var base_a := prog * 3.8 + float(arc_i) * (TAU / 6.0)
+				var head_p := tp + Vector2(cos(base_a), sin(base_a)) * (mr * (1.0 - prog * 0.35))
+				ci.draw_arc(tp, mr * (0.55 + float(arc_i % 2) * 0.32), base_a - 0.85, base_a, 14, Color(0.42, 0.95, 0.48, 0.85 * env), 3.4)
+				TarotRenderer.draw_diamond(ci, head_p, 6.8 * env, Color(0.82, 1.0, 0.64, 0.95 * env))
+			ci.draw_arc(tp, mr * 0.98, 0.0, TAU, 32, Color(0.58, 0.94, 0.44, 0.72 * env), 2.2)
+		elif uid == "obsidian_seraph":
+			# 日蚀终审：黑日蚀环 + 绯红鎏金十字裁决光幕
+			var sun_p := Vector2(view_w * 0.5, 452.0)
+			var sun_r := lerpf(26.0, 92.0 * star_sc, clampf(prog * 2.1, 0.0, 1.0))
+			var beam_w := lerpf(116.0, 26.0, prog) * star_sc
+			ci.draw_rect(Rect2(sun_p.x - beam_w * 0.5, 336.0, beam_w, 540.0), Color(0.88, 0.22, 0.16, 0.26 * env), true)
+			ci.draw_rect(Rect2(sun_p.x - beam_w * 0.18, 336.0, beam_w * 0.36, 540.0), Color(1.0, 0.86, 0.54, 0.62 * env), true)
+			ci.draw_rect(Rect2(48.0, sun_p.y - beam_w * 0.42, view_w - 96.0, beam_w * 0.84), Color(0.88, 0.22, 0.16, 0.24 * env), true)
+			ci.draw_rect(Rect2(48.0, sun_p.y - beam_w * 0.14, view_w - 96.0, beam_w * 0.28), Color(1.0, 0.88, 0.60, 0.58 * env), true)
+			ci.draw_circle(sun_p, sun_r * 1.38, Color(0.92, 0.24, 0.14, 0.24 * env))
+			ci.draw_circle(sun_p, sun_r * 1.12, Color(1.0, 0.78, 0.36, 0.42 * env))
+			ci.draw_circle(sun_p, sun_r * 0.76, Color(0.04, 0.02, 0.03, 0.92 * env))
+			ci.draw_arc(sun_p, sun_r * 0.78, 0.0, TAU, 36, Color(1.0, 0.88, 0.56, 0.98 * env), 3.4)
+			ci.draw_arc(sun_p, sun_r * 1.06, prog * 3.0, prog * 3.0 + PI * 1.5, 32, Color(CardData.COL_WAX_LIGHT.r, CardData.COL_WAX_LIGHT.g, CardData.COL_WAX_LIGHT.b, 0.85 * env), 2.4)
+			ci.draw_line(up, sun_p, Color(1.0, 0.84, 0.48, 0.52 * env), 2.2)
+
+	# 4. 差异化飞行弹道（冰锥 / 星羽 / 毒液弹 / 金光球）
 	for pr: Dictionary in projectiles:
 		var prog := clampf(1.0 - float(pr["t"]) / float(pr["max_t"]), 0.0, 1.0)
 		var a_pos: Vector2 = pr["a"]
 		var b_pos: Vector2 = pr["b"]
 		var cur := a_pos.lerp(b_pos, prog)
-		var tail := a_pos.lerp(b_pos, maxf(0.0, prog - 0.35))
+		var tail := a_pos.lerp(b_pos, maxf(0.0, prog - 0.38))
+		var dir := (b_pos - a_pos).normalized() if b_pos.distance_to(a_pos) > 1.0 else Vector2.UP
+		var perp := Vector2(-dir.y, dir.x)
 		var col: Color = pr["col"]
 		var rad: float = float(pr["r"])
-		ci.draw_line(tail, cur, Color(col.r, col.g, col.b, 0.35), rad * 1.9)
-		ci.draw_line(tail, cur, Color(col.r, col.g, col.b, 0.85), rad * 0.95)
-		ci.draw_circle(cur, rad * 1.75, Color(col.r, col.g, col.b, 0.30))
-		ci.draw_circle(cur, rad, col)
-		ci.draw_circle(cur, rad * 0.52, Color(1.0, 0.99, 0.92, 0.95))
+		var style := str(pr.get("style", "orb"))
+		if style == "ice":
+			ci.draw_line(tail, cur, Color(0.55, 0.86, 1.0, 0.40), rad * 1.5)
+			var spear := PackedVector2Array([cur + dir * rad * 2.2, cur + perp * rad * 0.85, cur - dir * rad * 1.6, cur - perp * rad * 0.85])
+			ci.draw_colored_polygon(spear, Color(0.75, 0.94, 1.0, 0.95))
+			ci.draw_polyline(PackedVector2Array([spear[0], spear[1], spear[2], spear[3], spear[0]]), Color(1.0, 1.0, 1.0, 0.90), 1.4)
+		elif style == "venom":
+			ci.draw_line(tail, cur, Color(0.28, 0.72, 0.34, 0.45), rad * 1.6)
+			ci.draw_circle(cur, rad * 1.45, Color(0.20, 0.56, 0.28, 0.42))
+			ci.draw_circle(cur, rad * 0.95, Color(0.54, 0.96, 0.52, 0.95))
+			ci.draw_circle(cur - dir * rad * 1.1, rad * 0.52, Color(0.72, 1.0, 0.65, 0.75))
+		elif style == "feather":
+			ci.draw_line(tail, cur, Color(col.r, col.g, col.b, 0.38), rad * 1.3)
+			var fpoly := PackedVector2Array([cur + dir * rad * 2.0, cur + perp * rad * 0.95 - dir * rad * 0.3, cur - dir * rad * 1.8, cur - perp * rad * 0.95 - dir * rad * 0.3])
+			ci.draw_colored_polygon(fpoly, col)
+			ci.draw_line(cur - dir * rad * 1.6, cur + dir * rad * 1.9, Color(1.0, 0.98, 0.88, 0.95), 1.6)
+		else:
+			ci.draw_line(tail, cur, Color(col.r, col.g, col.b, 0.35), rad * 1.9)
+			ci.draw_line(tail, cur, Color(col.r, col.g, col.b, 0.85), rad * 0.95)
+			ci.draw_circle(cur, rad * 1.75, Color(col.r, col.g, col.b, 0.30))
+			ci.draw_circle(cur, rad, col)
+			ci.draw_circle(cur, rad * 0.52, Color(1.0, 0.99, 0.92, 0.95))
 
 	# 5. 方向性火花拖尾
 	for s: Dictionary in sparks:
@@ -387,7 +650,7 @@ func draw_combat_fx(ci: CanvasItem, font: Font, view_w: float, view_h: float) ->
 		var prog := clampf(1.0 - float(st["t"]) / float(st["max_t"]), 0.0, 1.0)
 		var alpha := 1.0 if prog < 0.65 else clampf((1.0 - prog) / 0.35, 0.0, 1.0)
 		var punch := 1.0 + maxf(0.0, (0.20 - prog) / 0.20) * 0.32
-		var cy := 326.0 - prog * 18.0
+		var cy := 396.0 - prog * 18.0
 		var bw := 386.0 * punch
 		var bh := 56.0
 		var box := Rect2(view_w * 0.5 - bw * 0.5, cy - bh * 0.5, bw, bh)
@@ -395,51 +658,54 @@ func draw_combat_fx(ci: CanvasItem, font: Font, view_w: float, view_h: float) ->
 		TarotRenderer.draw_icon_bolt(ci, Vector2(box.position.x + 26.0, cy), 12.0, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, alpha))
 		TarotRenderer.draw_icon_bolt(ci, Vector2(box.end.x - 26.0, cy), 12.0, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, alpha))
 		var txt := "CHAIN ×%d  ·  %.1f倍伤害" % [int(st["lv"]), float(st["mult"])]
-		TarotRenderer.draw_text_outlined(ci, font, Vector2(view_w * 0.5, cy), txt, int(roundf(25.0 * minf(punch, 1.2))), Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, alpha), Color(0.08, 0.02, 0.02, alpha), 2.5)
+		# 连锁是战斗中的第一信息层级，采用 30–36px 粗描边与 1.35→1.0 弹性缩放。
+		TarotRenderer.draw_text_outlined(ci, font, Vector2(view_w * 0.5, cy), txt, int(roundf(30.0 * minf(punch, 1.2))), Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, alpha), Color(0.08, 0.02, 0.02, alpha), 2.8)
 
-	# 7b. 融合觉醒 3D 高速反转展示卡
+	# 7b. 融合觉醒 3D 高速反转展示大卡（放大卡面 + 大字号尊称与继承特性）
 	for fr: Dictionary in fusion_reveals:
 		var u := clampf(float(fr["t"]) / maxf(0.01, float(fr["dur"])), 0.0, 1.0)
 		var base_p: Vector2 = fr["pos"]
-		var lift := -48.0 - sin(minf(u * 1.4, 1.0) * PI * 0.5) * 32.0
-		var cp := base_p + Vector2(0, lift)
+		var lift := -54.0 - sin(minf(u * 1.4, 1.0) * PI * 0.5) * 34.0
+		var cp := Vector2(clampf(base_p.x, 120.0, view_w - 120.0), maxf(240.0, base_p.y + lift))
 		var ac: Color = fr["col"]
 		var alpha := 1.0 if u < 0.72 else clampf((1.0 - u) / 0.28, 0.0, 1.0)
 		var flip_t := clampf((u - 0.14) / 0.36, 0.0, 1.0)
 		var sx := maxf(0.06, absf(cos(flip_t * PI)))
 		var punch := 1.0 + sin(flip_t * PI) * 0.14
-		var cw := 132.0 * punch * sx
-		var ch := 188.0 * punch
+		# 融合揭示卡统一为 220×330 逻辑尺寸，保证竖屏下仍有足够的画面与文字留白。
+		var cw := 220.0 * punch * sx
+		var ch := 330.0 * punch
 		# 背后旋转法阵光环
-		var halo_r := lerpf(42.0, 118.0, clampf(u * 1.8, 0.0, 1.0))
-		ci.draw_arc(cp, halo_r, 0.0, TAU, 36, Color(ac.r, ac.g, ac.b, 0.55 * alpha), 3.0)
-		ci.draw_arc(cp, halo_r * 0.74, 0.0, TAU, 28, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, 0.45 * alpha), 1.8)
+		var halo_r := lerpf(54.0, 148.0, clampf(u * 1.8, 0.0, 1.0))
+		ci.draw_arc(cp, halo_r, 0.0, TAU, 36, Color(ac.r, ac.g, ac.b, 0.55 * alpha), 3.2)
+		ci.draw_arc(cp, halo_r * 0.74, 0.0, TAU, 28, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, 0.45 * alpha), 1.9)
 		var card_r := Rect2(cp.x - cw * 0.5, cp.y - ch * 0.5, cw, ch)
 		if flip_t < 0.5:
 			TarotRenderer.draw_card_back(ci, card_r, 0.85)
 		else:
 			var top_bg := Color(0.28, 0.12, 0.10, 0.96 * alpha) if int(fr["star"]) >= 3 else Color(0.20, 0.16, 0.12, 0.96 * alpha)
 			ci.draw_rect(card_r, top_bg, true)
-			var ubg := TarotRenderer.get_tex("res://assets/ui/unit_card_bg.png")
-			if ubg != null and sx > 0.18:
-				ci.draw_texture_rect(ubg, card_r, false, Color(1.05, 1.0, 0.92, alpha))
-			ci.draw_rect(card_r, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, alpha), false, 3.2)
+			var uframe := TarotRenderer.get_tex("res://assets/ui/frame_unit.png")
+			if uframe != null and sx > 0.18:
+				ci.draw_texture_rect(uframe, card_r.grow_individual(8.0 * sx, 10.0, 8.0 * sx, 8.0), false, Color(1.06, 1.02, 0.96, alpha))
+			else:
+				ci.draw_rect(card_r, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, alpha), false, 3.2)
 			if sx > 0.32:
-				TarotRenderer.draw_guardian(ci, cp + Vector2(0, -10.0), str(fr["to_id"]), 2, 0.0, 0.35 * (1.0 - u), 84.0 * sx, u * 4.0, Vector2.ZERO, ac, int(fr["star"]), [ac, CardData.COL_GOLD_BRIGHT])
+				TarotRenderer.draw_guardian(ci, cp + Vector2(0, -18.0), str(fr["to_id"]), 2, 0.0, 0.35 * (1.0 - u), 132.0 * sx, u * 4.0, Vector2.ZERO, ac, int(fr["star"]), [ac, CardData.COL_GOLD_BRIGHT])
 				var s_n := int(fr["star"])
-				var star_x0 := cp.x - float(s_n - 1) * 14.0 * 0.5
+				var star_x0 := cp.x - float(s_n - 1) * 18.0 * 0.5
 				for k in range(s_n):
-					TarotRenderer.draw_icon_star(ci, Vector2(star_x0 + float(k) * 14.0, card_r.position.y + 20.0), 6.0, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, alpha))
-				if sx > 0.65:
-					var b_bar := Rect2(card_r.position.x + 8.0, card_r.end.y - 52.0, card_r.size.x - 16.0, 42.0)
-					ci.draw_rect(b_bar, Color(0.08, 0.06, 0.05, 0.92 * alpha), true)
-					ci.draw_rect(b_bar, Color(ac.r, ac.g, ac.b, 0.85 * alpha), false, 1.4)
-					TarotRenderer.draw_text_outlined(ci, font, Vector2(cp.x, b_bar.position.y + 15.0), str(fr["title"]), 17, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, alpha), Color(0.04, 0.03, 0.02, alpha), 1.5)
-					TarotRenderer.draw_text_outlined(ci, font, Vector2(cp.x, b_bar.position.y + 33.0), str(fr["sub"]), 11, Color(CardData.COL_IVORY_LIGHT.r, CardData.COL_IVORY_LIGHT.g, CardData.COL_IVORY_LIGHT.b, alpha), Color(0.04, 0.03, 0.02, alpha), 1.0)
+					TarotRenderer.draw_icon_star(ci, Vector2(star_x0 + float(k) * 18.0, card_r.position.y + 24.0), 7.6, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, alpha))
+				if sx > 0.62:
+					var b_bar := Rect2(card_r.position.x + 8.0, card_r.end.y - 68.0, card_r.size.x - 16.0, 56.0)
+					ci.draw_rect(b_bar, Color(0.06, 0.05, 0.04, 0.95 * alpha), true)
+					ci.draw_rect(b_bar, Color(ac.r, ac.g, ac.b, 0.90 * alpha), false, 1.6)
+					TarotRenderer.draw_text_outlined(ci, font, Vector2(cp.x, b_bar.position.y + 20.0), str(fr["title"]), 26, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, alpha), Color(0.03, 0.02, 0.01, alpha), 2.2)
+					TarotRenderer.draw_text_outlined(ci, font, Vector2(cp.x, b_bar.position.y + 47.0), str(fr["sub"]), 18, Color(CardData.COL_IVORY_LIGHT.r, CardData.COL_IVORY_LIGHT.g, CardData.COL_IVORY_LIGHT.b, alpha), Color(0.03, 0.02, 0.01, alpha), 1.8)
 		# 过零点侧边厚金边 + 破光十字剑芒
 		if flip_t > 0.34 and flip_t < 0.66:
 			var edge_a := 1.0 - absf(flip_t - 0.5) / 0.16
-			ci.draw_rect(Rect2(cp.x - 3.0, cp.y - ch * 0.5, 6.0, ch), Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, edge_a), true)
+			ci.draw_rect(Rect2(cp.x - 3.5, cp.y - ch * 0.5, 7.0, ch), Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, edge_a), true)
 			TarotRenderer.draw_flip_flash(ci, cp, ch, edge_a, CardData.COL_GOLD_BRIGHT)
 
 	# 8. 波次开启 / 妖王降临横幅
@@ -447,12 +713,43 @@ func draw_combat_fx(ci: CanvasItem, font: Font, view_w: float, view_h: float) ->
 		var prog := clampf(1.0 - float(bn["t"]) / float(bn["max_t"]), 0.0, 1.0)
 		var alpha := clampf(prog / 0.14, 0.0, 1.0) * (1.0 if prog < 0.72 else clampf((1.0 - prog) / 0.28, 0.0, 1.0))
 		var slide := (1.0 - clampf(prog / 0.16, 0.0, 1.0)) * 44.0
-		var cy := 470.0
-		var band := Rect2(0.0, cy - 46.0, view_w, 92.0)
+		var cy := 548.0
+		var band := Rect2(34.0, cy - 42.0, view_w - 68.0, 84.0)
 		var ac: Color = bn["col"]
-		ci.draw_rect(band, Color(0.06, 0.05, 0.045, 0.86 * alpha), true)
-		ci.draw_line(Vector2(0, band.position.y), Vector2(view_w, band.position.y), Color(ac.r, ac.g, ac.b, alpha), 3.0)
-		ci.draw_line(Vector2(0, band.end.y), Vector2(view_w, band.end.y), Color(ac.r, ac.g, ac.b, alpha), 3.0)
+		# 战中横幅采用统一的暗金卷轴底条，避免提示落在细小的顶部盲区。
+		TarotRenderer.draw_inscription_banner(ci, band, Color(1.0, 0.94, 0.78, alpha), alpha)
+		ci.draw_line(Vector2(band.position.x + 20.0, band.position.y + 4.0), Vector2(band.end.x - 20.0, band.position.y + 4.0), Color(ac.r, ac.g, ac.b, alpha * 0.72), 1.8)
 		TarotRenderer.draw_text_outlined(ci, font, Vector2(view_w * 0.5 - slide, cy - 10.0), str(bn["title"]), 34, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, alpha), Color(0.05, 0.02, 0.02, alpha), 3.0)
 		if str(bn["sub"]) != "":
 			TarotRenderer.draw_text_outlined(ci, font, Vector2(view_w * 0.5 + slide, cy + 24.0), str(bn["sub"]), 17, Color(CardData.COL_IVORY_LIGHT.r, CardData.COL_IVORY_LIGHT.g, CardData.COL_IVORY_LIGHT.b, alpha), Color(0.04, 0.03, 0.03, alpha), 2.0)
+
+	# 9. 二阶神兽/冠位奥义复古胶片 Cut-in（位于棋盘上方 218..332，不遮挡手牌与交战中心）
+	for ci_fx: Dictionary in ult_cutins:
+		var u := clampf(float(ci_fx["t"]) / maxf(0.01, float(ci_fx["dur"])), 0.0, 1.0)
+		var in_e := clampf(u / 0.16, 0.0, 1.0)
+		var out_e := 1.0 if u < 0.74 else clampf((1.0 - u) / 0.26, 0.0, 1.0)
+		var alpha := in_e * out_e
+		var slide_x := (1.0 - pow(in_e, 0.45)) * 110.0 - (1.0 - out_e) * 70.0
+		var ac: Color = ci_fx["col"]
+		var strip_r := Rect2(0.0, 218.0, view_w, 114.0)
+		ci.draw_rect(strip_r, Color(0.06, 0.04, 0.05, 0.90 * alpha), true)
+		ci.draw_rect(Rect2(0.0, strip_r.position.y + 12.0, view_w, strip_r.size.y - 24.0), Color(ac.r * 0.22, ac.g * 0.18, ac.b * 0.20, 0.55 * alpha), true)
+		ci.draw_line(Vector2(0.0, strip_r.position.y), Vector2(view_w, strip_r.position.y), Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, 0.92 * alpha), 2.2)
+		ci.draw_line(Vector2(0.0, strip_r.end.y), Vector2(view_w, strip_r.end.y), Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, 0.92 * alpha), 2.2)
+		var sprocket_off := fmod(u * 68.0, 24.0)
+		for sx_i in range(-1, int(view_w / 24.0) + 2):
+			var spx := float(sx_i) * 24.0 + sprocket_off
+			ci.draw_rect(Rect2(spx, strip_r.position.y + 3.0, 11.0, 6.0), Color(CardData.COL_GOLD_FX.r, CardData.COL_GOLD_FX.g, CardData.COL_GOLD_FX.b, 0.55 * alpha), true)
+			ci.draw_rect(Rect2(spx, strip_r.end.y - 9.0, 11.0, 6.0), Color(CardData.COL_GOLD_FX.r, CardData.COL_GOLD_FX.g, CardData.COL_GOLD_FX.b, 0.55 * alpha), true)
+		var p_tex := TarotRenderer.get_tex("res://assets/units/%s.png" % str(ci_fx["uid"]))
+		if p_tex != null:
+			var pr := Rect2(26.0 - slide_x * 0.65, strip_r.position.y - 36.0, 152.0, 228.0)
+			ci.draw_texture_rect(p_tex, Rect2(pr.position + Vector2(6.0, 8.0), pr.size), false, Color(0.0, 0.0, 0.0, 0.45 * alpha))
+			ci.draw_texture_rect(p_tex, pr, false, Color(1.06, 1.04, 1.0, alpha))
+		var tx := 436.0 + slide_x * 0.45
+		var star_tag := "★★★ 冠位奥义" if int(ci_fx["star"]) >= 3 else "★★ 神兽奥义"
+		var header_txt := "%s  ·  %s" % [str(ci_fx["true_name"]), star_tag]
+		TarotRenderer.draw_text_outlined(ci, font, Vector2(tx, strip_r.position.y + 30.0), header_txt, 17, Color(ac.r, ac.g, ac.b, alpha), Color(0.04, 0.02, 0.02, alpha), 1.8)
+		TarotRenderer.draw_text_outlined(ci, font, Vector2(tx, strip_r.position.y + 62.0), str(ci_fx["ult_name"]), 32, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, alpha), Color(0.05, 0.02, 0.02, alpha), 2.8)
+		if str(ci_fx["quote"]) != "":
+			TarotRenderer.draw_text_outlined(ci, font, Vector2(tx, strip_r.position.y + 92.0), str(ci_fx["quote"]), 15, Color(CardData.COL_IVORY_LIGHT.r, CardData.COL_IVORY_LIGHT.g, CardData.COL_IVORY_LIGHT.b, 0.92 * alpha), Color(0.04, 0.02, 0.02, alpha), 1.6)
