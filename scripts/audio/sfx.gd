@@ -17,7 +17,7 @@ var _players: Array[AudioStreamPlayer] = []
 var _pool_idx: int = 0
 var _bgm_player: AudioStreamPlayer = null
 var _bgm_alt_player: AudioStreamPlayer = null
-var _bgm_stream: AudioStreamWAV = null
+var _bgm_stream: AudioStream = null
 var _headless: bool = false
 var _cache: Dictionary = {}
 var _rng := RandomNumberGenerator.new()
@@ -26,12 +26,20 @@ var _last_kill_ms: int = 0
 var _last_tick_ms: int = 0
 var _last_deny_ms: int = 0
 var _deny_haptic2_t: float = 0.0
-var _ambient_state: String = "prep"
-var _ambient_requested: String = "prep"
-var _ambient_blending_to: String = "prep"
+var _ambient_state: String = "sanctum"
+var _ambient_requested: String = "sanctum"
+var _ambient_blending_to: String = "sanctum"
 var _ambient_blend: float = 1.0
 var _ambient_clock: float = 0.0
-const AMBIENT_BLEND_SECONDS := 0.35
+const AMBIENT_BLEND_SECONDS := 1.15
+const BGM_VOLUME_DB := -11.5
+const BGM_FALLBACK_DB := -21.0
+const BGM_PATHS := {
+	"sanctum": "res://assets/audio/bgm_sanctum.ogg",
+	"battle": "res://assets/audio/bgm_battle.ogg",
+	"boss": "res://assets/audio/bgm_boss.ogg",
+	"race": "res://assets/audio/bgm_race.ogg",
+}
 
 func _ready() -> void:
 	_rng.seed = 20261224
@@ -44,7 +52,7 @@ func _ready() -> void:
 		add_child(p)
 		_players.append(p)
 	_bgm_player = AudioStreamPlayer.new()
-	_bgm_player.volume_db = -21.0
+	_bgm_player.volume_db = BGM_VOLUME_DB
 	add_child(_bgm_player)
 	_bgm_alt_player = AudioStreamPlayer.new()
 	_bgm_alt_player.volume_db = -60.0
@@ -52,8 +60,14 @@ func _ready() -> void:
 	_pregenerate_all()
 	_bgm_stream = _get_environment_loop(_ambient_state)
 	_bgm_player.stream = _bgm_stream
-	if not muted:
+	_bgm_player.volume_db = _target_bgm_db(_bgm_stream)
+	if not muted and _bgm_stream != null:
 		_bgm_player.play()
+
+func _target_bgm_db(stream: AudioStream) -> float:
+	if stream is AudioStreamOggVorbis or stream is AudioStreamMP3:
+		return BGM_VOLUME_DB
+	return BGM_FALLBACK_DB
 
 func _process(delta: float) -> void:
 	if _headless:
@@ -67,14 +81,16 @@ func _process(delta: float) -> void:
 		return
 	_ambient_blend = minf(1.0, _ambient_blend + delta / AMBIENT_BLEND_SECONDS)
 	var eased := _ambient_blend * _ambient_blend * (3.0 - 2.0 * _ambient_blend)
-	_bgm_player.volume_db = lerpf(-21.0, -60.0, eased)
-	_bgm_alt_player.volume_db = lerpf(-60.0, -21.0, eased)
+	var from_db := _target_bgm_db(_bgm_player.stream)
+	var to_db := _target_bgm_db(_bgm_alt_player.stream)
+	_bgm_player.volume_db = lerpf(from_db, -60.0, eased)
+	_bgm_alt_player.volume_db = lerpf(-60.0, to_db, eased)
 	if _ambient_blend >= 1.0:
 		_bgm_player.stop()
 		var old_player := _bgm_player
 		_bgm_player = _bgm_alt_player
 		_bgm_alt_player = old_player
-		_bgm_stream = _bgm_player.stream as AudioStreamWAV
+		_bgm_stream = _bgm_player.stream
 		_ambient_state = _ambient_blending_to
 		_bgm_alt_player.volume_db = -60.0
 		if _ambient_requested != _ambient_state:
@@ -88,25 +104,52 @@ func _update_environment_from_parent() -> void:
 	var wave_value: Variant = parent.get("wave")
 	var phase_num := int(phase_value) if phase_value != null else -1
 	var wave_num := int(wave_value) if wave_value != null else 1
-	var wanted := "battle" if phase_num == 8 else "prep"
-	if phase_num == 8 and [3, 5, 8, 10].has(wave_num):
-		wanted = "boss"
+	var wanted := "sanctum"
+	if phase_num == 16:
+		wanted = "race"
+	elif phase_num == 8:
+		wanted = "boss" if [3, 5, 8, 10].has(wave_num) else "battle"
 	set_environment_state(wanted)
 
-func _get_environment_loop(state: String) -> AudioStreamWAV:
-	var wanted := "boss" if state == "boss" else ("battle" if state == "battle" else "prep")
+func _load_bgm_file(path: String) -> AudioStream:
+	if not ResourceLoader.exists(path):
+		return null
+	var res := load(path)
+	if res is AudioStreamOggVorbis:
+		(res as AudioStreamOggVorbis).loop = true
+		return res
+	if res is AudioStreamMP3:
+		(res as AudioStreamMP3).loop = true
+		return res
+	if res is AudioStream:
+		return res as AudioStream
+	return null
+
+func _get_environment_loop(state: String) -> AudioStream:
+	var wanted := state if BGM_PATHS.has(state) else "sanctum"
 	var key := "env_" + wanted
-	if not _cache.has(key):
-		_cache[key] = _gen_environment_loop(wanted)
-	return _cache[key]
+	if _cache.has(key):
+		return _cache[key]
+	var stream := _load_bgm_file(String(BGM_PATHS[wanted]))
+	if stream == null and wanted != "sanctum":
+		# If dedicated battle/boss/race track is not yet added, keep the sanctum soundtrack playing continuously
+		stream = _load_bgm_file(String(BGM_PATHS["sanctum"]))
+	if stream == null:
+		var fallback_state := "boss" if wanted == "boss" else ("battle" if wanted == "battle" else "prep")
+		stream = _gen_environment_loop(fallback_state)
+	_cache[key] = stream
+	return stream
 
 func set_environment_state(state: String) -> void:
-	var wanted := "boss" if state == "boss" else ("battle" if state == "battle" else "prep")
+	var wanted := state if BGM_PATHS.has(state) else "sanctum"
 	_ambient_requested = wanted
 	if _headless or wanted == _ambient_state or _ambient_blend < 1.0:
 		return
 	var stream := _get_environment_loop(wanted)
 	if stream == null or _bgm_alt_player == null:
+		return
+	if stream == _bgm_stream:
+		_ambient_state = wanted
 		return
 	_bgm_alt_player.stop()
 	_bgm_alt_player.stream = stream
@@ -136,43 +179,52 @@ func _exit_tree() -> void:
 	_bgm_stream = null
 	_cache.clear()
 
+func _load_sfx_or_fallback(key: String, fallback: Callable) -> AudioStream:
+	var path := "res://assets/audio/sfx/%s.wav" % key
+	if ResourceLoader.exists(path):
+		var res := load(path)
+		if res is AudioStream:
+			return res as AudioStream
+	return fallback.call()
+
 func _pregenerate_all() -> void:
-	_cache["unit_place"] = _gen_unit_place()
-	_cache["trap_place"] = _gen_trap_place()
-	_cache["fusion"] = _gen_fusion()
-	_cache["core_hit"] = _gen_core_hit()
-	_cache["ui_click"] = _gen_ui_click()
-	_cache["attack"] = _gen_attack()
-	_cache["attack_ice"] = _gen_attack_ice()
-	_cache["attack_lightning"] = _gen_attack_lightning()
-	_cache["attack_poison"] = _gen_attack_poison()
-	_cache["attack_heavy"] = _gen_attack_heavy()
-	_cache["enemy_kill"] = _gen_enemy_kill()
-	_cache["card_deal"] = _gen_card_deal()
-	_cache["card_tick"] = _gen_card_tick()
-	_cache["ultimate_2"] = _gen_ultimate(2)
-	_cache["ultimate_3"] = _gen_ultimate(3)
-	_cache["wave_clear"] = _gen_wave_clear()
-	_cache["deny"] = _gen_deny()
-	_cache["bell_clutch"] = _gen_bell_clutch()
-	_cache["page_turn"] = _gen_page_turn()
+	_cache["unit_place"] = _load_sfx_or_fallback("unit_place", _gen_unit_place)
+	_cache["trap_place"] = _load_sfx_or_fallback("trap_place", _gen_trap_place)
+	_cache["fusion"] = _load_sfx_or_fallback("fusion", _gen_fusion)
+	_cache["core_hit"] = _load_sfx_or_fallback("core_hit", _gen_core_hit)
+	_cache["ui_click"] = _load_sfx_or_fallback("ui_click", _gen_ui_click)
+	_cache["attack"] = _load_sfx_or_fallback("attack", _gen_attack)
+	_cache["attack_ice"] = _load_sfx_or_fallback("attack_ice", _gen_attack_ice)
+	_cache["attack_lightning"] = _load_sfx_or_fallback("attack_lightning", _gen_attack_lightning)
+	_cache["attack_poison"] = _load_sfx_or_fallback("attack_poison", _gen_attack_poison)
+	_cache["attack_heavy"] = _load_sfx_or_fallback("attack_heavy", _gen_attack_heavy)
+	_cache["enemy_kill"] = _load_sfx_or_fallback("enemy_kill", _gen_enemy_kill)
+	_cache["card_deal"] = _load_sfx_or_fallback("card_deal", _gen_card_deal)
+	_cache["card_tick"] = _load_sfx_or_fallback("card_tick", _gen_card_tick)
+	_cache["ultimate_2"] = _load_sfx_or_fallback("ultimate_2", func(): return _gen_ultimate(2))
+	_cache["ultimate_3"] = _load_sfx_or_fallback("ultimate_3", func(): return _gen_ultimate(3))
+	_cache["wave_clear"] = _load_sfx_or_fallback("wave_clear", _gen_wave_clear)
+	_cache["deny"] = _load_sfx_or_fallback("deny", _gen_deny)
+	_cache["bell_clutch"] = _load_sfx_or_fallback("bell_clutch", _gen_bell_clutch)
+	_cache["page_turn"] = _load_sfx_or_fallback("page_turn", _gen_page_turn)
 	for lvl in range(1, 7):
-		_cache["chain_%d" % lvl] = _gen_chain(lvl)
-	_cache["env_prep"] = _gen_environment_loop("prep")
-	_cache["env_battle"] = _gen_environment_loop("battle")
-	_cache["env_boss"] = _gen_environment_loop("boss")
-	# 星轨飞升专属合成音效
-	_cache["race_sonic_sm"] = _gen_race_sonic(false)
-	_cache["race_sonic_big"] = _gen_race_sonic(true)
-	_cache["race_thunder"] = _gen_race_thunder()
-	_cache["race_shackle"] = _gen_race_shackle()
-	_cache["race_aegis_on"] = _gen_race_aegis(false)
-	_cache["race_aegis_break"] = _gen_race_aegis(true)
-	_cache["race_gate"] = _gen_race_gate()
-	_cache["race_finish"] = _gen_race_finish(false)
-	_cache["race_finish_win"] = _gen_race_finish(true)
-	_cache["race_chest_charge"] = _gen_race_chest(0)
-	_cache["race_chest_open"] = _gen_race_chest(1)
+		var c_lvl := lvl
+		_cache["chain_%d" % lvl] = _load_sfx_or_fallback("chain_%d" % lvl, func(): return _gen_chain(c_lvl))
+	# 星轨飞升专属立体声音效
+	_cache["race_sonic_sm"] = _load_sfx_or_fallback("race_sonic_sm", func(): return _gen_race_sonic(false))
+	_cache["race_sonic_big"] = _load_sfx_or_fallback("race_sonic_big", func(): return _gen_race_sonic(true))
+	_cache["race_thunder"] = _load_sfx_or_fallback("race_thunder", _gen_race_thunder)
+	_cache["race_shackle"] = _load_sfx_or_fallback("race_shackle", _gen_race_shackle)
+	_cache["race_aegis_on"] = _load_sfx_or_fallback("race_aegis_on", func(): return _gen_race_aegis(false))
+	_cache["race_aegis_break"] = _load_sfx_or_fallback("race_aegis_break", func(): return _gen_race_aegis(true))
+	_cache["race_gate"] = _load_sfx_or_fallback("race_gate", _gen_race_gate)
+	_cache["race_finish"] = _load_sfx_or_fallback("race_finish", func(): return _gen_race_finish(false))
+	_cache["race_finish_win"] = _load_sfx_or_fallback("race_finish_win", func(): return _gen_race_finish(true))
+	_cache["race_chest_charge"] = _load_sfx_or_fallback("race_chest_charge", func(): return _gen_race_chest(0))
+	_cache["race_chest_open"] = _load_sfx_or_fallback("race_chest_open", func(): return _gen_race_chest(1))
+	_cache["title_enter"] = _load_sfx_or_fallback("title_enter", _gen_wave_clear)
+	_cache["victory_fanfare"] = _load_sfx_or_fallback("victory_fanfare", _gen_wave_clear)
+	_cache["defeat_toll"] = _load_sfx_or_fallback("defeat_toll", _gen_bell_clutch)
 
 func is_muted() -> bool:
 	return muted
@@ -333,10 +385,22 @@ func play_race_chest(stage: int = 0) -> void:
 	_play_key("race_chest_open" if stage >= 1 else "race_chest_charge", -1.5 if stage >= 1 else -3.5, 1.0)
 	haptic(38 if stage >= 1 else 16, 0.92 if stage >= 1 else 0.55)
 
+func play_title_enter() -> void:
+	_play_key("title_enter", -2.0, 1.0)
+	haptic(22, 0.65)
+
+func play_victory() -> void:
+	_play_key("victory_fanfare", -1.5, 1.0)
+	haptic(40, 0.90)
+
+func play_defeat() -> void:
+	_play_key("defeat_toll", -1.5, 1.0)
+	haptic(45, 0.85)
+
 func _play_key(key: String, vol_db: float, pitch: float) -> void:
 	if DisplayServer.get_name() == "headless" or muted or not _cache.has(key) or _players.is_empty():
 		return
-	var stream: AudioStreamWAV = _cache[key]
+	var stream: AudioStream = _cache[key] as AudioStream
 	if stream == null:
 		return
 	var p := _players[_pool_idx]
