@@ -164,20 +164,49 @@ static func draw_perspective_trap_tile(ci: CanvasItem, raw_quad: PackedVector2Ar
 		# 踩踏锋芒十字星
 		draw_icon_star(ci, seal_c, 5.2, rune_col)
 
-# 棋盘立体黑曜石鎏金半身浮雕棋座（对标《炉石传说》《百闻牌》立体沙盘棋子，零全身缩微黑影、零三层文字膏药！）
+# Leave from the near edge of the portrait, including shots below or beside it.
+static func guardian_muzzle(center: Vector2, target: Vector2, star: int) -> Vector2:
+	var aim := center.direction_to(target)
+	var radius := 40.0 + 3.0 * (star - 1)
+	var reach := radius * (1.0 - 0.13 * absf(aim.y))
+	return center + aim * minf(reach, center.distance_to(target) * 0.70)
+
+# 前摇、发力、收势只作用于胸像。底座、冠星、蓄能和铭牌留在格心。
+static func _strike_pose(bid: String, kick: float, aim: Vector2, windup: Vector2) -> Vector4:
+	var heavy := bid in ["knight", "gargoyle", "colossus"]
+	var winged := bid in ["eagle", "storm_eagle", "owl", "obsidian_seraph"]
+	var caster := bid in ["prophet", "stag"]
+	var draw_back := windup.length()
+	var t := 1.0 - clampf(kick, 0.0, 1.0)
+	var push := smoothstep(-0.10, 0.18 if heavy else 0.12, t) * (1.0 - smoothstep(0.22 if heavy else 0.13, 1.0, t))
+	var offset := aim * push * (9.0 if heavy else 6.0) - windup * (4.2 if heavy else 2.8)
+	var turn := offset.x * 0.011
+	if winged:
+		offset.y -= push * 4.0
+		turn *= 1.45
+	elif caster:
+		offset = offset * 0.46 + Vector2.UP * (push * 5.0 + draw_back * 2.0)
+	elif bid in ["scorpion", "plague_hydra"]:
+		var lash := sin(t * TAU) * push
+		offset += aim.orthogonal() * (lash * 3.5)
+		turn += lash * 0.09
+	return Vector4(offset.x, offset.y, turn, push * (0.145 if heavy else 0.105) - draw_back * 0.045)
+
 static func draw_board_medallion_guardian(
 	ci: CanvasItem, font: Font, center: Vector2, row_ratio: float,
 	unit_id: String, star_level: int, kick: float, flash: float,
 	anim_t: float, recoil: Vector2, accent_col: Color,
-	mp_cur: int, mp_max: int, weapons: Array, short_name: String
+	mp_cur: int, mp_max: int, weapons: Array, short_name: String, windup := Vector2.ZERO
 ) -> void:
 	var bid := CardData.base_card_id(unit_id)
 	var is_plus := CardData.is_upgraded_id(unit_id)
 	var persp := lerpf(0.91, 1.06, clampf(row_ratio, 0.0, 1.0))
 	var phase_off := center.x * 0.023 + center.y * 0.019
 	var breathe := sin(anim_t * 2.9 + phase_off) * 1.6
-	var lunge := recoil * kick * 1.6
-	var p := center + Vector2(0.0, -kick * 8.0 + breathe * 0.4) + lunge
+	var pose := Vector4.ZERO
+	if (kick > 0.0 and not recoil.is_zero_approx()) or not windup.is_zero_approx():
+		pose = _strike_pose(bid, kick, recoil.normalized(), windup)
+	var p := center
 
 	var rx := (38.0 if star_level == 1 else (41.0 if star_level == 2 else 44.0)) * persp
 	var ry := rx * 0.86
@@ -190,9 +219,10 @@ static func draw_board_medallion_guardian(
 		sh_pts.append(Vector2(center.x + 2.5 + cos(a) * rx * 1.06, center.y + 12.0 * persp + sin(a) * ry * 0.72))
 	ci.draw_colored_polygon(sh_pts, Color(0.0, 0.0, 0.0, 0.54))
 
-	if star_level >= 2:
-		var halo_pulse := 0.62 + 0.34 * sin(anim_t * 3.8 + phase_off)
-		ci.draw_arc(Vector2(p.x, base_y + 4.0), rx * 1.16, 0.0, TAU, 36, Color(accent_col.r, accent_col.g, accent_col.b, 0.36 * halo_pulse), 2.4 if star_level >= 3 else 1.7)
+	if star_level >= 2 or pose.w > 0.0:
+		var spread := Vector2(rx * 1.44, ry * 1.26)
+		var light := accent_col.lerp(CardData.COL_GOLD_FX, 0.32)
+		ci.draw_texture_rect(VfxTextures.soft_glow(), Rect2(center - spread, spread * 2.0), false, Color(light, 0.29 + maxf(0.0, pose.w)))
 
 	# 2. 3D 立体金属厚底座侧壁（下层椭圆）
 	var thick := (5.5 if star_level >= 2 else 4.5) * persp
@@ -225,13 +255,14 @@ static func draw_board_medallion_guardian(
 	var tex := unit_texture(bid, star_level)
 	if tex != null:
 		var face := CardShowcase.portrait_focus(bid, tex)
-		var face_center := Vector2(p.x, base_y - 3 * persp + breathe * 0.5)
-		var portrait_span := face.z * 1.46 / rx
+		var face_center := Vector2(p.x + pose.x, base_y - 3 * persp + breathe * 0.5 + pose.y)
+		var portrait_span := face.z * 1.46 / (rx * (1.0 + pose.w))
+		var lift := maxf(0.0, -pose.y) + maxf(0.0, pose.w) * 24.0
 		var uv_scale := Vector2(portrait_span, portrait_span * tex.get_width() / float(tex.get_height()))
 		var poly_pts := PackedVector2Array()
 		var poly_uvs := PackedVector2Array()
 		var poly_cols := PackedColorArray()
-		var tint := Color(1.06, 1.04, 1.02, 1.0).lerp(Color(1.75, 1.62, 1.35, 1.0), clampf(flash, 0.0, 1.0))
+		var tint := Color(1.06, 1.04, 1.02, 1.0).lerp(Color(1.32, 1.22, 1.10), clampf(flash + pose.w * 2, 0.0, 1.0))
 		for k in range(SEG):
 			var a := float(k) * TAU / float(SEG)
 			var ca := cos(a)
@@ -240,8 +271,8 @@ static func draw_board_medallion_guardian(
 			var expand_top := 1.24 if sa < 0.0 else 0.96
 			var px := p.x + ca * (rx - 1.5) * (1.06 if sa < 0.0 else 0.97)
 			var py := base_y + sa * (ry * 0.82 - 1.5) * expand_top
-			var point := Vector2(px, py)
-			var uv := Vector2(face.x, face.y) + (point - face_center) * uv_scale
+			var point := Vector2(px, py) + Vector2(pose.x * 0.70, -lift) * maxf(0, -sa)
+			var uv := Vector2(face.x, face.y) + (point - face_center).rotated(-pose.z) * uv_scale
 			poly_pts.append(point)
 			poly_uvs.append(uv.clamp(Vector2.ZERO, Vector2.ONE))
 			poly_cols.append(tint)
@@ -504,21 +535,50 @@ static func _fade_band(ci: CanvasItem, center: Vector2, width: float, height: fl
 static func draw_fade_rule(ci: CanvasItem, center: Vector2, width: float, col: Color) -> void:
 	_fade_band(ci, center, width, 1.5, col)
 
+static func _oct_bevel_poly(rect: Rect2, cut: float) -> PackedVector2Array:
+	var c := minf(cut, minf(rect.size.x, rect.size.y) * 0.28)
+	return PackedVector2Array([
+		Vector2(rect.position.x + c, rect.position.y),
+		Vector2(rect.end.x - c, rect.position.y),
+		Vector2(rect.end.x, rect.position.y + c),
+		Vector2(rect.end.x, rect.end.y - c),
+		Vector2(rect.end.x - c, rect.end.y),
+		Vector2(rect.position.x + c, rect.end.y),
+		Vector2(rect.position.x, rect.end.y - c),
+		Vector2(rect.position.x, rect.position.y + c),
+		Vector2(rect.position.x + c, rect.position.y),
+	])
+
 static func draw_ui_panel(ci: CanvasItem, rect: Rect2, fill: Color, rim: Color, alpha: float = 1.0, elevated: bool = true) -> void:
 	var a := clampf(alpha, 0.0, 1.0)
 	if a <= 0.001:
 		return
-	var cut := minf(18.0, rect.size.y * 0.12)
+	var cut := minf(16.0, minf(rect.size.x, rect.size.y) * 0.14)
 	if elevated:
-		var shade := Rect2(rect.position + Vector2.DOWN * 5.0, rect.size)
-		_bevel_fill(ci, shade.grow(3.0), Color(CardData.COL_INK, 0.10 * a), Color(CardData.COL_INK, 0.48 * a), cut)
-	var light := fill.lerp(CardData.COL_BRASS_DARK, 0.22 if elevated else 0.12)
-	var dark := fill.lerp(CardData.COL_INK, 0.28)
+		var shade := Rect2(rect.position + Vector2.DOWN * 6.0, rect.size)
+		_bevel_fill(ci, shade.grow(3.5), Color(CardData.COL_INK, 0.14 * a), Color(CardData.COL_INK, 0.58 * a), cut + 1.0)
+	var light := fill.lerp(CardData.COL_BRASS_DARK, 0.24 if elevated else 0.14)
+	var dark := fill.lerp(CardData.COL_INK, 0.32)
 	_bevel_fill(ci, rect, Color(light, fill.a * a), Color(dark, fill.a * a), cut)
+	# 八角切角双线哥特黄铜浮雕外框 + 内缩细金框（彻底告别光板素盒！）
+	var outer_pts := _oct_bevel_poly(rect, cut)
+	ci.draw_polyline(outer_pts, Color(rim.r, rim.g, rim.b, rim.a * a * (0.82 if elevated else 0.56)), 1.6 if elevated else 1.2, true)
+	if rect.size.x >= 96.0 and rect.size.y >= 64.0:
+		var inner_pts := _oct_bevel_poly(rect.grow(-4.5), maxf(4.0, cut - 3.0))
+		ci.draw_polyline(inner_pts, Color(rim.r, rim.g, rim.b, rim.a * a * (0.30 if elevated else 0.20)), 1.0, true)
 	var top := Vector2(rect.get_center().x, rect.position.y + 1.0)
-	draw_fade_rule(ci, top, rect.size.x, Color(rim, rim.a * a * 0.72))
+	draw_fade_rule(ci, top, rect.size.x * 0.78, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, a * (0.58 if elevated else 0.34)))
 	if elevated:
-		draw_fade_rule(ci, Vector2(top.x, rect.end.y - 1.0), rect.size.x, Color(rim, rim.a * a * 0.38))
+		draw_fade_rule(ci, Vector2(top.x, rect.end.y - 1.0), rect.size.x * 0.68, Color(rim.r, rim.g, rim.b, rim.a * a * 0.42))
+		# 顶部中轴精致微星钻 + 四角斜切星钉
+		draw_diamond(ci, Vector2(top.x, rect.position.y), 3.6, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, a * 0.85))
+		for cp: Vector2 in [
+			Vector2(rect.position.x + cut * 0.5, rect.position.y + cut * 0.5),
+			Vector2(rect.end.x - cut * 0.5, rect.position.y + cut * 0.5),
+			Vector2(rect.position.x + cut * 0.5, rect.end.y - cut * 0.5),
+			Vector2(rect.end.x - cut * 0.5, rect.end.y - cut * 0.5),
+		]:
+			draw_diamond(ci, cp, 2.2, Color(rim.r, rim.g, rim.b, a * 0.72))
 
 static func draw_ui_section_label(ci: CanvasItem, font: Font, rect: Rect2, title: String, kicker: String = "") -> void:
 	var label_rect := Rect2(rect.position.x, rect.position.y, rect.size.x, 28.0)
@@ -530,20 +590,28 @@ static func draw_ui_section_label(ci: CanvasItem, font: Font, rect: Rect2, title
 		draw_text_fit(ci, font, Vector2(label_rect.end.x - kicker_w * 0.5, label_rect.get_center().y), kicker, kicker_w - 8.0, 12, CardData.COL_UI_MUTED, 10, 0.4)
 
 static func draw_brass_frame(ci: CanvasItem, rect: Rect2, thickness: float = 3.0, col: Color = CardData.COL_BRASS, show_diamonds: bool = true) -> void:
-	ci.draw_rect(rect, col, false, thickness)
-	var inner := rect.grow(-4.0)
-	ci.draw_rect(inner, Color(col.r, col.g, col.b, 0.42), false, 1.2)
+	var cut := minf(12.0, minf(rect.size.x, rect.size.y) * 0.10)
+	var outer := _oct_bevel_poly(rect, cut)
+	var inner := _oct_bevel_poly(rect.grow(-4.5), maxf(4.0, cut - 3.0))
+	ci.draw_polyline(outer, col, thickness, true)
+	ci.draw_polyline(inner, Color(col.r, col.g, col.b, 0.48), 1.2, true)
 	if not show_diamonds:
 		return
 	var corners := [
-		rect.position,
-		Vector2(rect.end.x, rect.position.y),
-		Vector2(rect.position.x, rect.end.y),
-		rect.end,
+		Vector2(rect.position.x + cut * 0.45, rect.position.y + cut * 0.45),
+		Vector2(rect.end.x - cut * 0.45, rect.position.y + cut * 0.45),
+		Vector2(rect.position.x + cut * 0.45, rect.end.y - cut * 0.45),
+		Vector2(rect.end.x - cut * 0.45, rect.end.y - cut * 0.45),
 	]
 	for p: Vector2 in corners:
-		draw_diamond(ci, p, 5.5, col)
-		draw_diamond(ci, p, 2.5, CardData.COL_BRASS_LIGHT)
+		draw_diamond(ci, p, 5.2, col)
+		draw_diamond(ci, p, 2.4, CardData.COL_GOLD_BRIGHT)
+	# 顶底中点精巧菱星冠饰
+	var cx := rect.get_center().x
+	draw_diamond(ci, Vector2(cx, rect.position.y), 4.6, col)
+	draw_diamond(ci, Vector2(cx, rect.position.y), 2.2, CardData.COL_GOLD_BRIGHT)
+	draw_diamond(ci, Vector2(cx, rect.end.y), 4.2, col)
+	draw_diamond(ci, Vector2(cx, rect.end.y), 2.0, CardData.COL_GOLD_BRIGHT)
 
 static func draw_diamond(ci: CanvasItem, center: Vector2, r: float, col: Color) -> void:
 	var pts := PackedVector2Array([
@@ -970,18 +1038,26 @@ static func draw_enemy(ci: CanvasItem, center: Vector2, kind: String, hp_ratio: 
 		elif kind == "acolyte":
 			var ap := 0.5 + 0.5 * sin(wobble * 2.2)
 			ci.draw_arc(p, sz * 0.38, 0.0, TAU, 24, Color(CardData.COL_WAX_LIGHT.r, CardData.COL_WAX_LIGHT.g, CardData.COL_WAX_LIGHT.b, 0.36 * ap), 2.2)
-		if frozen:
-			ci.draw_arc(center + Vector2(0, sz * 0.24), sz * 0.34, 0.0, TAU, 24, Color(CardData.COL_ICE.r, CardData.COL_ICE.g, CardData.COL_ICE.b, 0.75), 2.6)
-		if poisoned:
-			var pp := 0.65 + 0.35 * sin(wobble * 2.4)
-			ci.draw_arc(center + Vector2(0, sz * 0.24), sz * 0.37, 0.0, TAU, 24, Color(CardData.COL_POISON.r, CardData.COL_POISON.g, CardData.COL_POISON.b, 0.80 * pp), 2.4)
-			for pb in range(3):
-				var bt := fmod(wobble * 0.35 + float(pb) * 0.33, 1.0)
-				var bx := p.x + sin(wobble * 1.3 + float(pb) * 2.1) * (sz * 0.24)
-				var by := p.y + sz * 0.16 - bt * (sz * 0.56)
-				ci.draw_circle(Vector2(bx, by), (3.4 - bt * 1.6) * scale_mult, Color(0.56, 0.96, 0.52, sin(bt * PI) * 0.82))
-		if rooted:
-			ci.draw_arc(center + Vector2(0, sz * 0.24), sz * 0.40, 0.0, TAU, 24, Color(CardData.COL_WAX_LIGHT.r, CardData.COL_WAX_LIGHT.g, CardData.COL_WAX_LIGHT.b, 0.85), 3.0)
+		# Status badges carry the text. Keep the corresponding marks on the ground.
+		if frozen or poisoned or rooted:
+			var foot := center + Vector2.DOWN * sz * 0.21
+			if frozen:
+				for side: float in [-1.0, 1.0]:
+					var at := foot + Vector2.RIGHT * sz * side * 0.18
+					var tip := at + Vector2(side * 0.085, -0.15) * sz
+					ci.draw_polygon(PackedVector2Array([at - Vector2(6, 0), tip, at + Vector2(6, 0)]),
+						PackedColorArray([Color(CardData.COL_ICE, 0.10), Color.WHITE, Color(CardData.COL_ICE, 0.68)]))
+					ci.draw_line(at, tip, Color(CardData.COL_ICE, 0.93), 1.3, true)
+			if poisoned:
+				for pb in range(3):
+					var bt := fposmod(wobble * 0.35 + float(pb) / 3.0, 1.0)
+					var bx := p.x + sin(wobble * 1.3 + float(pb) * 2.1) * (sz * 0.24)
+					var by := p.y + sz * 0.16 - bt * (sz * 0.56)
+					ci.draw_circle(Vector2(bx, by), (3.4 - bt * 1.6) * scale_mult, Color(CardData.COL_POISON.lightened(0.35), sin(bt * PI) * 0.82), true, -1, true)
+			if rooted:
+				for side: float in [-1.0, 1.0]:
+					var thorn := foot + Vector2(side * sz * 0.26, -4)
+					ci.draw_polyline(PackedVector2Array([foot, thorn, thorn + Vector2(-side * 7, -13)]), CardData.COL_WAX_LIGHT, 2.4, true)
 		if vuln:
 			draw_diamond(ci, p + Vector2(0, -sz * 0.46), 7.5, CardData.COL_GOLD_BRIGHT)
 		var draw_sz := sz * hit_sc

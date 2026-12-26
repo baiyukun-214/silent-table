@@ -1555,7 +1555,7 @@ func _update_battle(delta: float) -> void:
 		u["recoil"] = aim_dir * 8.0
 		var dmg := float(data["dmg"]) * _unit_dmg_mult(u)
 		var col: Color = data.get("accent", data.get("color", CardData.COL_GOLD_FX))
-		var muzzle := u_pos + Vector2(0, -18.0)
+		var muzzle := TarotRenderer.guardian_muzzle(u_pos, target.pos, u_star)
 		var uid_fx: String = str(u["id"])
 		# 规则仍然即刻结算，只让在途投射物保留这一击之前的显示状态。
 		var before := {"hp": target.hp, "freeze": target.freeze, "poison_t": target.poison_t, "flash": target.flash}
@@ -1579,19 +1579,22 @@ func _update_battle(delta: float) -> void:
 				"wolf":
 					vfx.add_projectile(muzzle, target.pos, CardData.COL_ICE, 0.11, 7.0 * w_boost, "ice", target, before)
 				"scorpion", "plague_hydra":
-					vfx.add_projectile(muzzle, target.pos, CardData.COL_POISON, 0.12, 7.0 * w_boost, "venom", target, before)
+					var venom := "twin" if uid_fx == "plague_hydra" else "venom"
+					vfx.add_projectile(muzzle, target.pos, CardData.COL_POISON, 0.12, 7.0 * w_boost, venom, target, before)
 				"owl", "stag", "prophet":
-					vfx.add_projectile(muzzle, target.pos, col, 0.11, 6.8 * w_boost, "feather", target, before)
+					var style := "feather" if uid_fx == "owl" else ("star" if uid_fx == "prophet" else "leaf")
+					var tint := CardData.COL_STORM if uid_fx == "prophet" else col
+					vfx.add_projectile(muzzle, target.pos, tint, 0.11, 6.8 * w_boost, style, target, before)
 				"knight", "gargoyle", "colossus":
-					vfx.add_blade_arc(muzzle, aim_dir.angle(), (74.0 if uid_fx == "colossus" else 58.0) * w_boost, col, 0.26, 1.55)
-					vfx.add_quake_slam(target["pos"], maxf(48.0, aoe * CELL_W * 0.85) * w_boost, col, 0.38)
+					vfx.add_melee_strike(uid_fx, muzzle, target.pos, col, w_boost, aoe * CELL_W)
 				"obsidian_seraph":
-					vfx.add_blade_arc(muzzle, aim_dir.angle(), 80.0 * w_boost, CardData.COL_WAX_LIGHT, 0.28, 1.75)
-					vfx.add_beam(muzzle, target["pos"], CardData.COL_GOLD_BRIGHT, 0.24, 4.2 * w_boost, true)
+					vfx.add_cinder_slash(muzzle, target.pos, w_boost)
+					vfx.add_beam(muzzle, target.pos, CardData.COL_AMBER, 0.19, 3.5 * w_boost, true)
 				_:
 					if chain_hits > 0:
-						vfx.add_beam(muzzle, target["pos"], col, 0.24, 3.6 * w_boost, true)
-						vfx.add_ring(target["pos"], 6.0, (44.0 if aoe > 0.0 else 36.0) * w_boost, col, 0.24, 2.6 * w_boost)
+						vfx.add_beam(muzzle, target.pos, col, 0.21, 3.4 * w_boost, true)
+						if uid_fx == "storm_eagle":
+							vfx.add_frost_burst(target.pos, 39.0 * w_boost, 0.26, aim_dir)
 						vfx.add_sparks(target["pos"], col, 7 + (u_star - 1) * 3, 70.0, 210.0, 0.26)
 					else:
 						vfx.add_projectile(muzzle, target["pos"], col, 0.12, 6.5 * w_boost, "orb", target, before)
@@ -1613,8 +1616,8 @@ func _update_battle(delta: float) -> void:
 		var ab := float(data.get("armor_break", 0.0))
 		if ab > 1.0:
 			target["vuln"] = maxf(float(target["vuln"]), ab)
-			if vfx != null:
-				vfx.add_ring(target["pos"], 8.0, 44.0, CardData.COL_BRASS_LIGHT, 0.24, 2.6)
+			if vfx != null and uid_fx not in ["gargoyle", "obsidian_seraph"]:
+				vfx.add_sparks(target.pos, CardData.COL_BRASS_LIGHT, 5, 68, 160, 0.22)
 
 		if chain_hits > 0:
 			var prev_pos: Vector2 = target["pos"]
@@ -1800,7 +1803,7 @@ func _cast_unit_ultimate(cell: Vector2i, u: Dictionary, target: Dictionary, u_po
 			skill_name = "奥义 · 黑曜终焉剑"
 			skill_col = CardData.COL_WAX_LIGHT
 			if vfx != null:
-				vfx.add_blade_arc(t_pos, -PI * 0.5, 138.0 * boost, CardData.COL_WAX_LIGHT, 0.40, 2.6)
+				vfx.add_cinder_slash(u_pos, t_pos, boost, true)
 				vfx.add_sparks(t_pos, CardData.COL_AMBER, 14, 95.0, 240.0, 0.32)
 				vfx.add_beam(Vector2(t_pos.x, ROW_YS[0] - 32.0), t_pos, CardData.COL_WAX_LIGHT, 0.38, 6.2, true)
 			_add_shake(0.28, 10.0)
@@ -1889,7 +1892,8 @@ func _trigger_trap(cell: Vector2i, trigger_enemy: Dictionary, source_pos := Vect
 				if not tgt.is_empty():
 					_damage_enemy(tgt, 52.0 * mult, true, str(u.get("id", "prophet")))
 					if vfx != null:
-						vfx.add_beam(_cell_center(key) + Vector2(0, -20), tgt["pos"], CardData.COL_GOLD_BRIGHT, 0.26, 3.6, true)
+						u["recoil"] = _cell_center(key).direction_to(tgt.pos) * 8.0
+						vfx.add_beam(TarotRenderer.guardian_muzzle(_cell_center(key), tgt.pos, _unit_star(u)), tgt.pos, CardData.COL_GOLD_BRIGHT, 0.26, 3.6, true)
 
 	# 秘银沙漏：首张盖卡双发
 	var times := 1
@@ -3915,12 +3919,12 @@ func _relic_card_rect(idx: int, total: int) -> Rect2:
 	return Rect2(start_x + float(idx) * (cw + gap), 472.0, cw, ch)
 
 func _pick_card_rect(idx: int, total: int) -> Rect2:
-	var cw := 206.0
-	var ch := 302.0
-	var gap := 12.0
+	var cw := 184.0
+	var ch := 274.0
+	var gap := 24.0
 	var total_w := float(total) * cw + float(maxi(0, total - 1)) * gap
 	var start_x := (VIEW_W - total_w) * 0.5
-	var y := 464.0 - (16.0 if idx == hover_pick_idx else 0.0)
+	var y := 476.0 - (16.0 if idx == hover_pick_idx else 0.0)
 	return Rect2(start_x + float(idx) * (cw + gap), y, cw, ch)
 
 func _add_shake(duration: float, strength: float) -> void:
@@ -4690,6 +4694,14 @@ func _draw_grid() -> void:
 					var u_stats: Dictionary = _card_def(draw_uid) if showing_prev else _unit_stats(u)
 					var ac: Color = u_stats.get("accent", u_stats.get("color", CardData.COL_GOLD_FX))
 					var rec: Vector2 = u.get("recoil", Vector2.ZERO)
+					# Only anticipate a shot if an enemy is in range. Never reserve a target.
+					var windup := Vector2.ZERO
+					var cd := float(u.get("cd", 0.0))
+					if phase == Phase.BATTLE and not showing_prev and cd > 0.0 and cd < 0.12:
+						var aim := _find_target(cc, float(u_stats["range"]) * CELL_H)
+						if not aim.is_empty():
+							var t := 1.0 - cd / 0.12
+							windup = cc.direction_to(aim.pos) * smoothstep(0.0, 0.68, t) * (1.0 - smoothstep(0.68, 1.0, t))
 					var st := float(u.get("spawn_t", 0.0))
 					var smax := maxf(0.01, float(u.get("spawn_max", 0.30)))
 					var uname := str(_card_def(draw_uid).get("name", draw_uid)) if showing_prev else _unit_display_name(u)
@@ -4700,10 +4712,10 @@ func _draw_grid() -> void:
 						var su := clampf(1.0 - st / smax, 0.0, 1.0)
 						var settle := pow(1.0 - smoothstep(0.0, 0.52, su), 2.0)
 						draw_set_transform(_frame_shake + cc + Vector2(0, 3 * settle), 0.0, Vector2(1.0 + 0.045 * settle, 1.0 - 0.075 * settle))
-						TarotRenderer.draw_board_medallion_guardian(self, font, Vector2.ZERO, row_ratio, draw_uid, u_star, float(u.get("kick", 0.0)), float(u.get("flash", 0.0)), global_time, rec, ac, mp_cur, mp_max, eq_weapons, uname)
+						TarotRenderer.draw_board_medallion_guardian(self, font, Vector2.ZERO, row_ratio, draw_uid, u_star, float(u.get("kick", 0.0)), float(u.get("flash", 0.0)), global_time, rec, ac, mp_cur, mp_max, eq_weapons, uname, windup)
 						draw_set_transform(_frame_shake, 0.0, Vector2.ONE)
 					else:
-						TarotRenderer.draw_board_medallion_guardian(self, font, cc, row_ratio, draw_uid, u_star, float(u.get("kick", 0.0)), float(u.get("flash", 0.0)), global_time, rec, ac, mp_cur, mp_max, eq_weapons, uname)
+						TarotRenderer.draw_board_medallion_guardian(self, font, cc, row_ratio, draw_uid, u_star, float(u.get("kick", 0.0)), float(u.get("flash", 0.0)), global_time, rec, ac, mp_cur, mp_max, eq_weapons, uname, windup)
 
 	# 选中连环引信悬停空格时，绘制四邻引爆金线预览
 	if sel_cid == "chain_fuse" and hover_cell.x >= 0 and not grid_traps.has(hover_cell):
@@ -5722,18 +5734,26 @@ func _draw_codex_overlay() -> void:
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 func _draw_card_pick_overlay() -> void:
-	draw_rect(Rect2(0, 0, VIEW_W, VIEW_H), Color(0.02, 0.018, 0.015, 0.86), true)
-	TarotRenderer.draw_ui_panel(self, Rect2(28.0, 286.0, VIEW_W - 56.0, 786.0), CardData.COL_UI_SURFACE, CardData.COL_BRASS_DARK, 0.97, true)
-	_txt_center(Vector2(VIEW_W * 0.5, 324.0), "选择奖励", 32, CardData.COL_UI_PRIMARY)
-	_txt_fit(Vector2(VIEW_W * 0.5, 364.0), "三选一加入牌库 · 下波优先抽到", 520.0, 16, CardData.COL_UI_TEXT, 13)
+	draw_rect(Rect2(0, 0, VIEW_W, VIEW_H), Color(0.018, 0.015, 0.012, 0.86), true)
+	var panel_r := Rect2(26.0, 276.0, VIEW_W - 52.0, 796.0)
+	TarotRenderer.draw_ui_panel(self, panel_r, Color(0.095, 0.075, 0.056, 0.98), CardData.COL_GOLD_FX, 0.98, true)
+	TarotRenderer.draw_wax_seal(self, Vector2(VIEW_W * 0.5, panel_r.position.y), 16.0)
+	_txt_center(Vector2(VIEW_W * 0.5, 326.0), "战 后 择 牌", 30, CardData.COL_GOLD_BRIGHT)
+	_draw_engraved_divider(156.0, VIEW_W - 156.0, 354.0, 0.62, true)
+	_txt_fit(Vector2(VIEW_W * 0.5, 382.0), "三选一纳入牌库 · 下波优先抽到", 520.0, 15, CardData.COL_IVORY_LIGHT, 13)
 	for i in range(card_choices.size()):
 		var cid := card_choices[i]
 		var rect := _pick_card_rect(i, card_choices.size())
 		var anim: Dictionary = card_pick_anim[i] if i < card_pick_anim.size() else {"flip_t": 1.0, "sheen_t": 0.0}
 		var ft := float(anim.get("flip_t", 1.0))
 		var st := float(anim.get("sheen_t", 0.0))
-		_draw_card_transformed(cid, rect.get_center(), 0.0, rect.size.x / HAND_CARD_W, ft, st, i == hover_pick_idx, 1.0, false, false, false, true, CardData.COL_GOLD_BRIGHT)
-		var base_rect := Rect2(rect.position.x, 464.0, rect.size.x, rect.size.y)
+		var is_h := (i == hover_pick_idx)
+		# 每张奖励卡下方独立立体柔影与选中暖金光晕，拉清三张牌的独立珍宝感
+		draw_rect(Rect2(rect.position + Vector2(0.0, 10.0), rect.size), Color(0.0, 0.0, 0.0, 0.54), true)
+		if is_h:
+			_soft_pool(rect.get_center(), rect.size * 1.45, Color(CardData.COL_GOLD_BRIGHT, 0.22))
+		_draw_card_transformed(cid, rect.get_center(), 0.0, rect.size.x / HAND_CARD_W, ft, st, is_h, 1.0, false, false, false, true, CardData.COL_GOLD_BRIGHT)
+		var base_rect := Rect2(rect.position.x, 476.0, rect.size.x, rect.size.y)
 		if ft >= 0.5:
 			var sub := ""
 			match cid:
@@ -5757,10 +5777,12 @@ func _draw_card_pick_overlay() -> void:
 				"soul_harvest": sub = "全屏 85 伤·斩杀回灵"
 				"trap_echo": sub = "2 空格自动埋下暗牌"
 				_: sub = str(_card_def(cid).get("short", ""))
-			TarotRenderer.draw_text_fit(self, font, Vector2(base_rect.get_center().x, base_rect.end.y + 34.0), sub, rect.size.x - 10.0, 14, CardData.COL_UI_PRIMARY if i == hover_pick_idx else CardData.COL_UI_TEXT, 11, 0.7)
+			var sub_r := Rect2(base_rect.position.x + 2.0, base_rect.end.y + 18.0, base_rect.size.x - 4.0, 28.0)
+			TarotRenderer.draw_sleek_pill(self, sub_r, Color(0.055, 0.042, 0.032, 0.88), Color(CardData.COL_GOLD_BRIGHT if is_h else CardData.COL_BRASS, 0.65), 0.96)
+			TarotRenderer.draw_text_fit(self, font, sub_r.get_center(), sub, sub_r.size.x - 14.0, 13, CardData.COL_GOLD_BRIGHT if is_h else CardData.COL_IVORY_LIGHT, 10, 0.7)
 
 	var skip_hover := BTN_CARD_SKIP.has_point(hover_pos)
-	TarotRenderer.draw_ornate_button(self, BTN_CARD_SKIP, font, "跳过并 +1 灵气（当前 %d）" % mana, 19, "gold" if skip_hover else "slate", true)
+	TarotRenderer.draw_ornate_button(self, BTN_CARD_SKIP, font, "跳过并 +1 灵气（当前 %d）" % mana, 18, "gold" if skip_hover else "bronze", true)
 
 func _draw_relic_pick_overlay() -> void:
 	draw_rect(Rect2(0, 0, VIEW_W, VIEW_H), Color(CardData.COL_INK, 0.56))
@@ -6369,11 +6391,11 @@ func _draw_prologue_overlay() -> void:
 		draw_texture_rect(dealer_tex, port_r, false)
 	TarotRenderer.draw_brass_frame(self, port_r, 3.0, CardData.COL_GOLD_FX, true)
 
-	# 底部庄家羊皮暗绒雕花对白匣
+	# 底部庄家黑曜石羊皮双线雕花对白匣
 	var box_r := Rect2(54.0, 774.0, VIEW_W - 108.0, 290.0)
-	TarotRenderer.draw_ornate_panel(self, box_r, Color(0.14, 0.105, 0.068, 0.96), Color(0.052, 0.038, 0.026, 0.98), CardData.COL_GOLD_FX, true)
-	TarotRenderer.draw_inscription_banner(self, Rect2(228.0, 754.0, 264.0, 38.0), Color(1.08, 1.0, 0.9, 1.0), 1.0)
-	_txt_center(Vector2(VIEW_W * 0.5, 773.0), "缄 默 庄 家", 18, CardData.COL_GOLD_BRIGHT)
+	TarotRenderer.draw_ui_panel(self, box_r, Color(0.11, 0.082, 0.056, 0.96), CardData.COL_GOLD_FX, 0.98, true)
+	TarotRenderer.draw_inscription_banner(self, Rect2(222.0, 752.0, 276.0, 40.0), Color(1.08, 1.0, 0.9, 1.0), 1.0)
+	_txt_center(Vector2(VIEW_W * 0.5, 772.0), "缄 默 庄 家", 18, CardData.COL_GOLD_BRIGHT)
 
 	var p_lines := _current_prologue_lines()
 	var full_line := p_lines[clampi(prologue_step, 0, p_lines.size() - 1)]
@@ -6465,11 +6487,19 @@ func _draw_pact_pick_overlay() -> void:
 		_txt_center(Vector2(x, rect.end.y - 76), pk["tag"], 18, CardData.COL_UI_PRIMARY)
 		_txt_center(Vector2(x, rect.end.y - 49), pk["opening"], 17, CardData.COL_UI_TEXT)
 		var rdata: Dictionary = CardData.RELICS[str(pk["relic"])]
-		var mark := Vector2(x, rect.end.y + 72)
-		_soft_pool(mark, Vector2(296, 210), Color(CardData.COL_INK, 0.95))
-		TarotRenderer.draw_relic_icon(self, mark - Vector2(0, 23), 28, rdata["symbol"], true)
-		_txt_center(mark + Vector2(0, 27), rdata["name"], 21, CardData.COL_UI_PRIMARY)
-		_txt_fit(mark + Vector2(0, 56), rdata["short"], rect.size.x, 19, CardData.COL_UI_TEXT, 16)
+		var mark := Vector2(x, rect.end.y + 82)
+		# 垂直鎏金连接线 + 星钻接头，将契约大卡与随赠赐福法器连为一体
+		draw_line(Vector2(x, frect.end.y - 2.0), Vector2(x, mark.y - 46.0), Color(CardData.COL_GOLD_FX.r, CardData.COL_GOLD_FX.g, CardData.COL_GOLD_FX.b, 0.78 if is_hov else 0.52), 1.6)
+		TarotRenderer.draw_diamond(self, Vector2(x, frect.end.y + 1.0), 3.6, CardData.COL_GOLD_BRIGHT)
+		# 哥特八角黑金小圣坛底座承托赐福法器（告别裸漂在桌布上）
+		var ped_r := Rect2(rect.position.x + 2.0, mark.y - 44.0, rect.size.x - 4.0, 118.0)
+		TarotRenderer.draw_ui_panel(self, ped_r, Color(0.08, 0.062, 0.046, 0.90), CardData.COL_GOLD_BRIGHT if is_hov else CardData.COL_BRASS, 0.96, is_hov)
+		var r_icon_c := Vector2(x, mark.y - 20.0)
+		draw_circle(r_icon_c, 32.0, Color(CardData.COL_GOLD_FX.r, CardData.COL_GOLD_FX.g, CardData.COL_GOLD_FX.b, 0.18 if is_hov else 0.10))
+		draw_arc(r_icon_c, 30.0, 0.0, TAU, 28, Color(CardData.COL_GOLD_BRIGHT if is_hov else CardData.COL_BRASS_LIGHT, 0.72), 1.3)
+		TarotRenderer.draw_relic_icon(self, r_icon_c, 26, rdata["symbol"], true)
+		_txt_center(Vector2(x, mark.y + 24.0), rdata["name"], 19, CardData.COL_GOLD_BRIGHT if is_hov else CardData.COL_UI_PRIMARY)
+		_txt_fit(Vector2(x, mark.y + 52.0), rdata["short"], ped_r.size.x - 16.0, 15, CardData.COL_IVORY_LIGHT, 12)
 
 func _archive_tab_rect(idx: int) -> Rect2:
 	var tw := 124.0
