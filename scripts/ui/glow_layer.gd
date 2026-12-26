@@ -1,9 +1,6 @@
 extends Node2D
 
-## 独立 Additive（加法混合）真辉光渲染层
-## 专门承载闪电链、炼金召唤阵、融合圣光柱、暗牌连锁电流与星尘火花的高饱和发光辉晕，
-## 彻底告别普通 Alpha 混合造成的“灰白粉笔圆圈”质感。
-
+## 局部加法光晕。纸牌与法术印记只在底层画一次。
 var owner_main: Node2D = null
 
 func _ready() -> void:
@@ -26,6 +23,3 @@ func _draw() -> void:
 	var vfx_ref = owner_main.get("vfx")
 	if vfx_ref != null and vfx_ref.has_method("draw_additive_glow"):
 		vfx_ref.draw_additive_glow(self)
-	var gfx_ref = owner_main.get("grimoire_fx")
-	if gfx_ref != null and gfx_ref.has_method("draw_spell_rituals"):
-		gfx_ref.draw_spell_rituals(self)

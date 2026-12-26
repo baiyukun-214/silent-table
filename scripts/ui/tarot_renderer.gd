@@ -1446,37 +1446,42 @@ static func _draw_live_guardian_mesh(ci: CanvasItem, tex: Texture2D, source_rect
 	)
 
 # 敌方妖物：纯黑墨蚀刻剪影 + 无底座 + 动态压迫光环 + 状态环（支持重甲石魔/焚咒侍从/影魅分身/终局魔王 + 中毒/冰冻/定身/易伤）
-static func draw_enemy(ci: CanvasItem, center: Vector2, kind: String, hp_ratio: float, flash: float, wobble: float, frozen: bool, scale_mult: float = 1.0, rooted: bool = false, vuln: bool = false, poisoned: bool = false, draw_health: bool = true) -> void:
-	var is_boss := (kind == "boss" or kind == "boss_final")
+static func enemy_scale(e: Dictionary) -> float:
+	var depth := clampf((float(e.pos.y) - VfxEngine.BOARD_TOP) / (VfxEngine.BOARD_BOTTOM - VfxEngine.BOARD_TOP), 0.0, 1.0)
+	return lerpf(0.90, 1.15, depth) * float(e.get("scale_extra", 1.0))
+
+static func enemy_size(kind: String) -> float:
+	match kind:
+		"boss_final": return 184.0
+		"boss": return 164.0
+		"golem": return 122.0
+		"acolyte": return 110.0
+		"wraith": return 104.0
+	return 108.0
+
+static func enemy_bob(kind: String, wobble: float) -> Vector2:
 	var sway_x := sin(wobble) * (5.5 if (kind == "raven" or kind == "wraith") else (1.8 if kind == "golem" else 3.2))
 	var hop_y := sin(wobble * 1.1) * -6.0 if kind == "wraith" else absf(cos(wobble * 1.4)) * (-7.0 if kind == "hound" else (-2.5 if kind == "golem" else -4.5))
-	var p := center + Vector2(sway_x, hop_y)
+	return Vector2(sway_x, hop_y)
+
+static func draw_enemy(ci: CanvasItem, center: Vector2, kind: String, hp_ratio: float, flash: float, wobble: float, frozen: bool, scale_mult: float = 1.0, rooted: bool = false, vuln: bool = false, poisoned: bool = false, draw_health: bool = true, pose := Vector4.ZERO) -> void:
+	var is_boss := kind in ["boss", "boss_final"]
+	var p := center + enemy_bob(kind, wobble)
 	var tex := get_tex("res://assets/enemies/%s.png" % kind)
 	if tex != null:
-		var base_sz := 108.0
-		match kind:
-			"boss_final":
-				base_sz = 184.0
-			"boss":
-				base_sz = 164.0
-			"golem":
-				base_sz = 122.0
-			"acolyte":
-				base_sz = 110.0
-			"wraith":
-				base_sz = 104.0
-		var sz := base_sz * scale_mult
-		var hit_sc := 1.0 + flash * 0.052
-		ci.draw_circle(center + Vector2(0, sz * 0.28), sz * 0.30, Color(0, 0, 0, 0.46))
+		var sz := enemy_size(kind) * scale_mult
+		flash = maxf(flash * 0.42, pose.w)
+		var hit_sc := 1.0 + flash * 0.016
+		var shadow := Vector2(sz * 0.39, sz * 0.127)
+		ci.draw_texture_rect(VfxTextures.soft_glow(), Rect2(center + Vector2.DOWN * sz * 0.31 - shadow, shadow * 2), false, Color(CardData.COL_INK, 0.90))
 		if is_boss:
 			var foot := center + Vector2.DOWN * sz * 0.26
 			var spread := Vector2(sz * 0.60, sz * 0.24)
 			ci.draw_texture_rect(VfxTextures.soft_glow(), Rect2(foot - spread, spread * 2), false, Color(CardData.COL_WAX_LIGHT, 0.49))
-		elif kind == "golem":
-			ci.draw_arc(center + Vector2(0, sz * 0.24), sz * 0.36, 0.0, TAU, 24, Color(CardData.COL_BRASS.r, CardData.COL_BRASS.g, CardData.COL_BRASS.b, 0.55), 2.6)
-		elif kind == "acolyte":
-			var ap := 0.5 + 0.5 * sin(wobble * 2.2)
-			ci.draw_arc(p, sz * 0.38, 0.0, TAU, 24, Color(CardData.COL_WAX_LIGHT.r, CardData.COL_WAX_LIGHT.g, CardData.COL_WAX_LIGHT.b, 0.36 * ap), 2.2)
+		elif kind == "acolyte" or kind == "golem":
+			var aura := Vector2(sz * 0.38, sz * 0.16)
+			var tone := CardData.COL_AMBER if kind == "golem" else CardData.COL_WAX_LIGHT
+			ci.draw_texture_rect(VfxTextures.soft_glow(), Rect2(center + Vector2.DOWN * sz * 0.25 - aura, aura * 2.0), false, Color(tone, 0.32))
 		# Status badges carry the text. Keep the corresponding marks on the ground.
 		if frozen or poisoned or rooted:
 			var foot := center + Vector2.DOWN * sz * 0.21
@@ -1508,7 +1513,16 @@ static func draw_enemy(ci: CanvasItem, center: Vector2, kind: String, hp_ratio: 
 			tint = tint.lerp(Color(0.70, 1.06, 0.72, tint.a), 0.30)
 		if flash > 0.02:
 			tint = tint.lerp(Color(1.45, 1.29, 1.15, tint.a), clampf(flash, 0.0, 1.0))
-		ci.draw_texture_rect(tex, rect, false, tint)
+		if pose == Vector4.ZERO:
+			ci.draw_texture_rect(tex, rect, false, tint)
+		else:
+			var pivot := p + Vector2.DOWN * sz * 0.27
+			var pts := PackedVector2Array()
+			var uvs := PackedVector2Array([Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN])
+			for uv: Vector2 in uvs:
+				var point := rect.position + uv * draw_sz
+				pts.append(pivot + (point - pivot).rotated(pose.z) + Vector2(pose.x, pose.y))
+			ci.draw_polygon(pts, PackedColorArray([tint]), uvs, tex)
 		if not draw_health:
 			return
 		var bw_tex := (92.0 if is_boss else (64.0 if kind == "golem" else 56.0)) * scale_mult

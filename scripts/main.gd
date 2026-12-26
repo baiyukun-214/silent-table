@@ -345,6 +345,7 @@ func _ready() -> void:
 	board_clip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	board_clip.clip_contents = true
 	add_child(board_clip)
+	vfx.foes.setup(board_clip)
 	_combat_art = Node2D.new()
 	_combat_art.z_index = 3
 	_combat_art.position = -board_clip.position
@@ -1384,7 +1385,15 @@ func _update_relic_trigger_fx(delta: float) -> void:
 		if float(fx.get("t", 0.0)) <= 0.0:
 			relic_trigger_fx.remove_at(i)
 
+func _closing_wave() -> bool:
+	return phase == Phase.BATTLE and spawn_queue.is_empty() and enemies.is_empty()
+
 func _update_battle(delta: float) -> void:
+	# Only visual time advances during the last impact. No extra attacks or draws.
+	if _closing_wave():
+		if not vfx.foes.finishing():
+			_finish_wave()
+		return
 	wave_timer += delta
 
 	# 刷怪（沿微透视列中心进入，Boss/终局魔王降临带全屏血裂警报与震屏）
@@ -1466,7 +1475,7 @@ func _update_battle(delta: float) -> void:
 			if p_tick >= 0.50:
 				p_tick -= 0.50
 				var pdmg := float(e.get("poison_dps", 16.0)) * 0.50
-				_damage_enemy(e, pdmg, false, str(e.get("poison_source_id", "poison")))
+				_damage_enemy(e, pdmg, false, str(e.get("poison_source_id", "poison")), Vector2.INF, true)
 				if vfx != null:
 					vfx.add_sparks(e["pos"] + Vector2(0, -14.0), CardData.COL_POISON, 3, 24.0, 68.0, 0.24)
 			e["poison_tick"] = p_tick
@@ -1505,7 +1514,7 @@ func _update_battle(delta: float) -> void:
 			if b_tick >= 0.85:
 				b_tick -= 0.85
 				var thorn_dmg := maxf(18.0, float(_unit_stats(knight).get("dmg", 24.0)) * 0.65) * _unit_dmg_mult(knight)
-				_damage_enemy(e, thorn_dmg, false, str(knight.get("id", "knight")))
+				_damage_enemy(e, thorn_dmg, false, str(knight.get("id", "knight")), _cell_center(cell))
 				if vfx != null:
 					vfx.add_sparks(e["pos"] + Vector2(0, 8.0), CardData.COL_BRASS_LIGHT, 4, 45.0, 125.0, 0.20)
 			e["block_tick"] = b_tick
@@ -1569,7 +1578,7 @@ func _update_battle(delta: float) -> void:
 		var uid_fx: String = str(u["id"])
 		# 规则仍然即刻结算，只让在途投射物保留这一击之前的显示状态。
 		var before := {"hp": target.hp, "freeze": target.freeze, "poison_t": target.poison_t, "flash": target.flash}
-		_damage_enemy(target, dmg, false, uid_fx)
+		_damage_enemy(target, dmg, false, uid_fx, muzzle)
 		var chain_hits: int = int(data.get("chain_hits", 0))
 		if sfx != null:
 			var atk_elem := "default"
@@ -1639,7 +1648,7 @@ func _update_battle(delta: float) -> void:
 				hit_list.append(nxt)
 				if ab > 1.0:
 					nxt["vuln"] = maxf(float(nxt["vuln"]), ab)
-				_damage_enemy(nxt, dmg * 0.72, false, uid_fx)
+				_damage_enemy(nxt, dmg * 0.72, false, uid_fx, prev_pos)
 				if vfx != null:
 					vfx.add_beam(prev_pos, nxt["pos"], CardData.COL_GOLD_FX, 0.24, 3.0, true)
 					vfx.add_sparks(nxt["pos"], CardData.COL_GOLD_BRIGHT, 6, 70.0, 180.0, 0.24)
@@ -1648,7 +1657,7 @@ func _update_battle(delta: float) -> void:
 		if aoe > 0.0:
 			for other: Dictionary in enemies:
 				if other != target and not bool(other["dead"]) and other["pos"].distance_to(target["pos"]) <= aoe * CELL_W:
-					_damage_enemy(other, dmg * 0.65, false, uid_fx)
+					_damage_enemy(other, dmg * 0.65, false, uid_fx, target.pos)
 
 		# 英雄技能蓄能：满格自动施放专属奥义技
 		var max_mp := 2 if u_star >= 3 else (3 if u_star >= 2 else 4)
@@ -1663,7 +1672,7 @@ func _update_battle(delta: float) -> void:
 			enemies.remove_at(i)
 
 	# 波次结束判定
-	if phase == Phase.BATTLE and spawn_queue.is_empty() and enemies.is_empty():
+	if _closing_wave() and not vfx.foes.finishing():
 		_finish_wave()
 
 func _cast_unit_ultimate(cell: Vector2i, u: Dictionary, target: Dictionary, u_pos: Vector2, base_dmg: float, u_star: int) -> void:
@@ -1684,7 +1693,7 @@ func _cast_unit_ultimate(cell: Vector2i, u: Dictionary, target: Dictionary, u_po
 				vfx.add_frost_burst(t_pos, 118.0 * boost, 0.56)
 			for e: Dictionary in enemies:
 				if not bool(e["dead"]) and e["pos"].distance_to(t_pos) <= 125.0 * boost:
-					_damage_enemy(e, base_dmg * 1.85, true, uid)
+					_damage_enemy(e, base_dmg * 1.85, true, uid, u_pos)
 					if not bool(e.get("slow_immune", false)):
 						e["freeze"] = maxf(float(e["freeze"]), 3.2)
 		"eagle":
@@ -1696,7 +1705,7 @@ func _cast_unit_ultimate(cell: Vector2i, u: Dictionary, target: Dictionary, u_po
 				if nxt.is_empty():
 					break
 				struck.append(nxt)
-				_damage_enemy(nxt, base_dmg * 1.75, true, uid)
+				_damage_enemy(nxt, base_dmg * 1.75, true, uid, u_pos)
 				if vfx != null:
 					vfx.add_beam(Vector2(nxt["pos"].x, ROW_YS[0] - 24.0), nxt["pos"], CardData.COL_GOLD_BRIGHT, 0.34, 4.6, true)
 					vfx.add_sparks(nxt["pos"], CardData.COL_GOLD_BRIGHT, 12, 90.0, 240.0, 0.32)
@@ -1709,7 +1718,7 @@ func _cast_unit_ultimate(cell: Vector2i, u: Dictionary, target: Dictionary, u_po
 			_add_shake(0.18, 6.0)
 			for e: Dictionary in enemies:
 				if not bool(e["dead"]) and e["pos"].distance_to(t_pos) <= 125.0 * boost:
-					_damage_enemy(e, base_dmg * 1.9, true, uid)
+					_damage_enemy(e, base_dmg * 1.9, true, uid, u_pos)
 					e["root"] = maxf(float(e["root"]), 1.6)
 		"owl":
 			skill_name = "奥义 · 星羽齐射"
@@ -1720,7 +1729,7 @@ func _cast_unit_ultimate(cell: Vector2i, u: Dictionary, target: Dictionary, u_po
 			for e: Dictionary in enemies:
 				if not bool(e["dead"]) and hits < 4:
 					hits += 1
-					_damage_enemy(e, base_dmg * 1.65, true, uid)
+					_damage_enemy(e, base_dmg * 1.65, true, uid, u_pos)
 					if vfx != null:
 						vfx.add_projectile(u_pos + Vector2(0, -16.0), e["pos"], skill_col, 0.16, 8.0, "feather")
 		"stag":
@@ -1732,7 +1741,7 @@ func _cast_unit_ultimate(cell: Vector2i, u: Dictionary, target: Dictionary, u_po
 				vfx.add_arcane_nova(u_pos, 108.0 * boost, skill_col, 0.54)
 			for e: Dictionary in enemies:
 				if not bool(e["dead"]) and e["pos"].distance_to(t_pos) <= 115.0:
-					_damage_enemy(e, base_dmg * 1.45, true, uid)
+					_damage_enemy(e, base_dmg * 1.45, true, uid, u_pos)
 		"scorpion":
 			skill_name = "奥义 · 蚀骨毒雾"
 			skill_col = CardData.COL_POISON
@@ -1740,7 +1749,7 @@ func _cast_unit_ultimate(cell: Vector2i, u: Dictionary, target: Dictionary, u_po
 				vfx.add_venom_cloud(t_pos, 126.0 * boost, 0.95)
 			for e: Dictionary in enemies:
 				if not bool(e["dead"]) and e["pos"].distance_to(t_pos) <= 130.0 * boost:
-					_damage_enemy(e, base_dmg * 1.55, true, uid)
+					_damage_enemy(e, base_dmg * 1.55, true, uid, u_pos)
 					e["poison_t"] = maxf(float(e.get("poison_t", 0.0)), 4.5)
 					e["poison_dps"] = maxf(float(e.get("poison_dps", 0.0)), base_dmg * 0.55)
 					e["poison_source_id"] = uid
@@ -1754,7 +1763,7 @@ func _cast_unit_ultimate(cell: Vector2i, u: Dictionary, target: Dictionary, u_po
 			for e: Dictionary in enemies:
 				if not bool(e["dead"]) and e["pos"].distance_to(t_pos) <= 132.0 * boost:
 					e["vuln"] = maxf(float(e["vuln"]), 1.45)
-					_damage_enemy(e, base_dmg * 2.05, true, uid)
+					_damage_enemy(e, base_dmg * 2.05, true, uid, u_pos)
 		"storm_eagle":
 			skill_name = "奥义 · 冰雷天罚"
 			skill_col = CardData.COL_ICE
@@ -1766,7 +1775,7 @@ func _cast_unit_ultimate(cell: Vector2i, u: Dictionary, target: Dictionary, u_po
 				if nxt2.is_empty():
 					break
 				struck2.append(nxt2)
-				_damage_enemy(nxt2, base_dmg * 1.95, true, uid)
+				_damage_enemy(nxt2, base_dmg * 1.95, true, uid, u_pos)
 				if not bool(nxt2.get("slow_immune", false)):
 					nxt2["freeze"] = maxf(float(nxt2["freeze"]), 3.0)
 				if vfx != null:
@@ -1782,7 +1791,7 @@ func _cast_unit_ultimate(cell: Vector2i, u: Dictionary, target: Dictionary, u_po
 			_add_shake(0.26, 9.0)
 			for e: Dictionary in enemies:
 				if not bool(e["dead"]) and e["pos"].distance_to(t_pos) <= 155.0 * boost:
-					_damage_enemy(e, base_dmg * 2.25, true, uid)
+					_damage_enemy(e, base_dmg * 2.25, true, uid, u_pos)
 					e["root"] = maxf(float(e["root"]), 2.0)
 		"prophet":
 			skill_name = "奥义 · 星界预言"
@@ -1794,7 +1803,7 @@ func _cast_unit_ultimate(cell: Vector2i, u: Dictionary, target: Dictionary, u_po
 			for e: Dictionary in enemies:
 				if not bool(e["dead"]) and hits2 < 5:
 					hits2 += 1
-					_damage_enemy(e, base_dmg * 1.85, true, uid)
+					_damage_enemy(e, base_dmg * 1.85, true, uid, u_pos)
 					if vfx != null:
 						vfx.add_projectile(u_pos + Vector2(0, -18.0), e["pos"], skill_col, 0.16, 8.8, "feather")
 		"plague_hydra":
@@ -1804,7 +1813,7 @@ func _cast_unit_ultimate(cell: Vector2i, u: Dictionary, target: Dictionary, u_po
 				vfx.add_venom_cloud(t_pos, 129.0 * boost, 0.63)
 			for e: Dictionary in enemies:
 				if not bool(e["dead"]) and e["pos"].distance_to(t_pos) <= 158.0 * boost:
-					_damage_enemy(e, base_dmg * 2.0, true, uid)
+					_damage_enemy(e, base_dmg * 2.0, true, uid, u_pos)
 					e["poison_t"] = maxf(float(e.get("poison_t", 0.0)), 5.5)
 					e["poison_dps"] = maxf(float(e.get("poison_dps", 0.0)), base_dmg * 0.75)
 					e["poison_source_id"] = uid
@@ -1820,10 +1829,10 @@ func _cast_unit_ultimate(cell: Vector2i, u: Dictionary, target: Dictionary, u_po
 			for e: Dictionary in enemies:
 				if not bool(e["dead"]) and e["pos"].distance_to(t_pos) <= 155.0 * boost:
 					e["vuln"] = maxf(float(e["vuln"]), 1.55)
-					_damage_enemy(e, base_dmg * 2.45, true, uid)
+					_damage_enemy(e, base_dmg * 2.45, true, uid, u_pos)
 		_:
 			skill_name = "奥义爆发"
-			_damage_enemy(target, base_dmg * 1.8, true, uid)
+			_damage_enemy(target, base_dmg * 1.8, true, uid, u_pos)
 
 	var codex: Dictionary = CharacterCodex.get_dossier(uid)
 	var ult_title := str(codex.get("ult_name", "")) if not codex.is_empty() else ""
@@ -1900,7 +1909,7 @@ func _trigger_trap(cell: Vector2i, trigger_enemy: Dictionary, source_pos := Vect
 			for _b in range(extra_bolts):
 				var tgt := _find_target(_cell_center(key), 999.0)
 				if not tgt.is_empty():
-					_damage_enemy(tgt, 52.0 * mult, true, str(u.get("id", "prophet")))
+					_damage_enemy(tgt, 52.0 * mult, true, str(u.get("id", "prophet")), _unit_visual_anchor(key))
 					if vfx != null:
 						u["recoil"] = _cell_center(key).direction_to(tgt.pos) * 8.0
 						vfx.add_beam(_unit_visual_anchor(key), tgt.pos, CardData.COL_GOLD_BRIGHT, 0.26, 3.6, true)
@@ -1919,7 +1928,7 @@ func _trigger_trap(cell: Vector2i, trigger_enemy: Dictionary, source_pos := Vect
 					if not bool(e["dead"]) and e["pos"].distance_to(c_pos) <= CELL_W * trap_rad_cells:
 						e["root"] = 2.0
 						e["vuln"] = 1.35
-						_damage_enemy(e, base_dmg * mult, true, base_tid)
+						_damage_enemy(e, base_dmg * mult, true, base_tid, c_pos)
 			"eclipse_mirror":
 				for e: Dictionary in enemies:
 					if not bool(e["dead"]) and e["pos"].distance_to(c_pos) <= CELL_W * trap_rad_cells:
@@ -1930,13 +1939,13 @@ func _trigger_trap(cell: Vector2i, trigger_enemy: Dictionary, source_pos := Vect
 						e["pos"] = Vector2(_lane_x(int(e["col"]), ny), ny)
 						if is_boss_e:
 							e["vuln"] = maxf(float(e["vuln"]), 1.25)
-						_damage_enemy(e, base_dmg * mult, true, base_tid)
+						_damage_enemy(e, base_dmg * mult, true, base_tid, c_pos)
 						if vfx != null:
 							vfx.add_beam(c_pos, e["pos"], CardData.COL_WAX_LIGHT, 0.28, 3.8, true)
 			"chain_fuse":
 				for e: Dictionary in enemies:
 					if not bool(e["dead"]) and e["pos"].distance_to(c_pos) <= CELL_W * trap_rad_cells:
-						_damage_enemy(e, base_dmg * mult, true, base_tid)
+						_damage_enemy(e, base_dmg * mult, true, base_tid, c_pos)
 				var dirs := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
 				for d: Vector2i in dirs:
 					var nc := cell + d
@@ -1946,7 +1955,7 @@ func _trigger_trap(cell: Vector2i, trigger_enemy: Dictionary, source_pos := Vect
 				var chalice_kills := 0
 				for e: Dictionary in enemies:
 					if not bool(e["dead"]) and e["pos"].distance_to(c_pos) <= CELL_W * trap_rad_cells:
-						_damage_enemy(e, base_dmg * mult, true, base_tid)
+						_damage_enemy(e, base_dmg * mult, true, base_tid, c_pos)
 						if bool(e["dead"]):
 							chalice_kills += 1
 				if chalice_kills > 0:
@@ -1956,7 +1965,7 @@ func _trigger_trap(cell: Vector2i, trigger_enemy: Dictionary, source_pos := Vect
 			"blood_altar":
 				for e: Dictionary in enemies:
 					if not bool(e["dead"]) and e["pos"].distance_to(c_pos) <= CELL_W * trap_rad_cells:
-						_damage_enemy(e, base_dmg * mult, true, base_tid)
+						_damage_enemy(e, base_dmg * mult, true, base_tid, c_pos)
 				hp = mini(MAX_HP, hp + (200 if CardData.is_upgraded_id(tid) else 150))
 				_add_floater(c_pos + Vector2(0, -68), "+%d 道心" % (200 if CardData.is_upgraded_id(tid) else 150), CardData.COL_WAX_LIGHT, 21)
 			"time_snare":
@@ -1968,12 +1977,12 @@ func _trigger_trap(cell: Vector2i, trigger_enemy: Dictionary, source_pos := Vect
 						if not bool(e.get("slow_immune", false)):
 							e["freeze"] = maxf(float(e["freeze"]), 3.2 if CardData.is_upgraded_id(tid) else 2.6)
 						e["vuln"] = maxf(float(e["vuln"]), 1.25)
-						_damage_enemy(e, base_dmg * mult, true, base_tid)
+						_damage_enemy(e, base_dmg * mult, true, base_tid, c_pos)
 			"mirror_curse":
 				for e: Dictionary in enemies:
 					if not bool(e["dead"]) and e["pos"].distance_to(c_pos) <= CELL_W * trap_rad_cells:
 						var pct_dmg := minf(420.0, float(e["hp"]) * (0.28 if CardData.is_upgraded_id(tid) else 0.22) * mult)
-						_damage_enemy(e, maxf(base_dmg * mult, pct_dmg), true, base_tid)
+						_damage_enemy(e, maxf(base_dmg * mult, pct_dmg), true, base_tid, c_pos)
 						if vfx != null:
 							vfx.add_beam(c_pos, e["pos"], CardData.COL_WAX_LIGHT, 0.26, 3.6, true)
 
@@ -1987,7 +1996,7 @@ func _trigger_trap(cell: Vector2i, trigger_enemy: Dictionary, source_pos := Vect
 					vfx.add_beam(Vector2(e["pos"].x, ROW_YS[0] - 40.0), e["pos"], CardData.COL_GOLD_BRIGHT, 0.34, 4.5, true)
 					vfx.add_ring(e["pos"], 8.0, 52.0, CardData.COL_GOLD_BRIGHT, 0.30, 3.2)
 
-func _damage_enemy(e: Dictionary, raw_dmg: float, from_trap: bool, source_id: String = "") -> void:
+func _damage_enemy(e: Dictionary, raw_dmg: float, from_trap: bool, source_id: String = "", origin := Vector2.INF, periodic := false) -> void:
 	if bool(e["dead"]):
 		return
 	var dmg := raw_dmg * float(e["vuln"])
@@ -1995,8 +2004,11 @@ func _damage_enemy(e: Dictionary, raw_dmg: float, from_trap: bool, source_id: St
 	damage_by_guard[source] = float(damage_by_guard.get(source, 0.0)) + maxf(0.0, dmg)
 	var previous_hp := float(e["hp"])
 	e["hp"] = float(e["hp"]) - dmg
-	e["flash"] = 1.0
+	if not periodic:
+		e["flash"] = 1.0
 	var damage_kind := "execute" if float(e["hp"]) <= 0.0 else ("chain" if from_trap else ("crit" if float(e.get("vuln", 1.0)) > 1.05 or dmg >= 60.0 else "normal"))
+	if vfx != null and (not periodic or damage_kind == "execute"):
+		vfx.foes.impact(e, origin, source, damage_kind != "normal", damage_kind == "execute")
 	if from_trap or dmg >= 36.0:
 		_add_damage_floater(e, dmg, damage_kind)
 	if damage_kind == "execute":
@@ -2106,7 +2118,7 @@ func _take_core_damage(amount: int) -> void:
 			for e: Dictionary in enemies:
 				e["dead"] = true
 				if vfx != null:
-					vfx.add_death_burst(e["pos"], e["kind"] == "boss")
+					vfx.foes.impact(e, GRID_RECT.get_center(), "bell", true, true)
 			if vfx != null:
 				vfx.add_ring(Vector2(VIEW_W * 0.5, VIEW_H * 0.5), 24.0, 360.0, CardData.COL_GOLD_BRIGHT, 0.45, 5.6)
 			_show_toast("黑金金钟发动！免死并震退全屏妖物")
@@ -2377,6 +2389,8 @@ func _consume_hand_card(idx: int) -> Vector2:
 	return origin
 
 func _try_play_card(idx: int, cell: Vector2i) -> void:
+	if _closing_wave():
+		return
 	if idx < 0 or idx >= hand.size():
 		_last_play_origin = Vector2.ZERO
 		_last_play_from_drag = false
@@ -2817,6 +2831,8 @@ func _step_hand_scroll(dir: int) -> void:
 
 # ── Input ────────────────────────────────────────────────────────────────────
 func _input(event: InputEvent) -> void:
+	if _closing_wave() and not menu_open and not codex_open and inspect_card_id.is_empty() and event.is_pressed():
+		return
 	# Native touches are normalized below. Some desktop/mobile backends still
 	# queue an emulated mouse event even when the project setting is disabled,
 	# so discard that duplicate before it can open and immediately close a card.
@@ -3132,7 +3148,7 @@ func _input(event: InputEvent) -> void:
 				if idx < hand.size():
 					var is_spell := int(_card_def(hand[idx])["type"]) == CardData.CardType.SPELL
 					if was_drag and not was_cancelled:
-						var cell := _pick_board_cell(event.position)
+						var cell := _pick_board_cell(event.position, idx)
 						if cell.x >= 0:
 							_last_play_origin = drag_pos
 							_last_play_from_drag = true
@@ -3216,7 +3232,7 @@ func _update_hover(pos: Vector2) -> void:
 		hover_hand_idx = -1
 		hover_relic_idx = -1
 		return
-	hover_cell = _pick_board_cell(pos)
+	hover_cell = _pick_board_cell(pos, drag_hand_idx if drag_hand_idx >= 0 else selected_hand_idx)
 	hover_hand_idx = _pick_hand_card_at(pos)
 	hover_relic_idx = _relic_at(pos)
 
@@ -3744,7 +3760,7 @@ func _handle_click(pos: Vector2) -> void:
 
 	# 战斗中的暗牌整格都是主动引爆热区。优先于手牌选中状态处理，避免玩家
 	# 选中下一张牌后点击场上盖卡却被误判为再次出牌。
-	var direct_battle_cell := _pick_board_cell(pos)
+	var direct_battle_cell := _pos_to_cell(pos)
 	if phase == Phase.BATTLE and direct_battle_cell.x >= 0 and grid_traps.has(direct_battle_cell):
 		_trigger_trap(direct_battle_cell, {})
 		_show_toast("主动发动盖卡！")
@@ -3758,7 +3774,7 @@ func _handle_click(pos: Vector2) -> void:
 			return
 
 	if selected_hand_idx >= 0:
-		var cell := _pick_board_cell(pos)
+		var cell := _pick_board_cell(pos, selected_hand_idx)
 		if cell.x >= 0:
 			_try_play_card(selected_hand_idx, cell)
 			return
@@ -3920,7 +3936,13 @@ func _unit_visual_anchor(cell: Vector2i) -> Vector2:
 	return m.get("chest_anchor", _cell_center(cell))
 
 # 棋盘交互拾取：优先按底行到顶行检测角色上半身包围盒，再回退到底层透视格
-func _pick_board_cell(pos: Vector2) -> Vector2i:
+func _pick_board_cell(pos: Vector2, hand_idx: int = -1) -> Vector2i:
+	var ground := _pos_to_cell(pos)
+	# A tall figure may extend over the tile above it. Traps always use the floor.
+	if hand_idx >= 0 and hand_idx < hand.size() and int(_card_def(hand[hand_idx]).type) == CardData.CardType.TRAP:
+		return ground
+	if ground.x >= 0 and _cell_center(ground).distance_to(pos) <= 26.0:
+		return ground
 	for r in range(ROWS - 1, -1, -1):
 		for c in range(COLS):
 			var cell := Vector2i(c, r)
@@ -3933,7 +3955,7 @@ func _pick_board_cell(pos: Vector2) -> Vector2i:
 			var body_rect: Rect2 = m.get("body_rect", Rect2())
 			if body_rect.grow(4.0).has_point(pos):
 				return cell
-	return _pos_to_cell(pos)
+	return ground
 
 func _hand_card_rect(idx: int) -> Rect2:
 	if idx < 0 or idx >= hand.size():
@@ -4169,6 +4191,7 @@ func _draw() -> void:
 	# Keep the battle HUD out of title, hub and archive surfaces. It used to be
 	# painted underneath every modal, which made dense text compete with cards.
 	var effects_visible := show_battle_surface and not menu_open and not codex_open and codex_open_t <= 0.01 and inspect_card_id.is_empty()
+	vfx.foes.sync(effects_visible, shake_off - VfxShaderLayerScript.FX_BOARD.position)
 	_combat_art.visible = effects_visible
 	_combat_ink.visible = effects_visible
 	_vfx_shader_layer.sync_from_vfx(vfx if effects_visible else null, shake_off, global_time)
@@ -4662,7 +4685,7 @@ func _draw_grid() -> void:
 				elif sel_type == CardData.CardType.WEAPON:
 					valid = grid_units.has(cell) and (grid_units[cell].get("weapons", []) as Array).size() < CardData.MAX_EQUIP_WEAPONS
 				if valid:
-					var is_hover_drop := hover_cell == cell or (is_dragging and _pick_board_cell(drag_pos) == cell)
+					var is_hover_drop := hover_cell == cell or (is_dragging and _pick_board_cell(drag_pos, drag_hand_idx) == cell)
 					var drop_a := 0.28 if is_hover_drop else 0.085
 					var drop_col := CardData.COL_POISON if sel_type == CardData.CardType.WEAPON else CardData.COL_GOLD_FX
 					draw_colored_polygon(quad, Color(drop_col.r, drop_col.g, drop_col.b, drop_a))
@@ -4799,11 +4822,10 @@ func _draw_grid() -> void:
 	enemies.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["pos"].y) < float(b["pos"].y))
 	for e: Dictionary in enemies:
 		if not bool(e["dead"]):
-			var ty := clampf((float(e["pos"].y) - ROW_YS[0]) / (ROW_YS[ROWS] - ROW_YS[0]), 0.0, 1.0)
-			var sc := lerpf(0.90, 1.15, ty) * float(e.get("scale_extra", 1.0))
+			var sc := TarotRenderer.enemy_scale(e)
 			var pending := vfx.pending_visual(e)
 			TarotRenderer.draw_enemy(self, e.pos, e.kind, e.hp / e.max_hp, pending.get("flash", e.flash), e.wobble,
-				pending.get("freeze", e.freeze) > 0, sc, e.root > 0, e.vuln > 1.05, pending.get("poison_t", e.poison_t) > 0, false)
+				pending.get("freeze", e.freeze) > 0, sc, e.root > 0, e.vuln > 1.05, pending.get("poison_t", e.poison_t) > 0, false, vfx.foes.pose(e))
 
 	# 备战阶段：提前标出下一波来袭列，辅助玩家布阵
 	if phase == Phase.PREP and not wave_preview_lanes.is_empty():
@@ -5085,7 +5107,7 @@ func _draw_fusion_tethers() -> void:
 	var idx := drag_hand_idx if is_dragging else selected_hand_idx
 	if idx < 0 or idx >= hand.size() or drag_cancel_active:
 		return
-	var cell := _pick_board_cell(drag_pos) if is_dragging else hover_cell
+	var cell := _pick_board_cell(drag_pos, drag_hand_idx) if is_dragging else hover_cell
 	if not grid_units.has(cell):
 		return
 	for target in _get_board_fusion_targets(hand[idx]):
@@ -5300,7 +5322,7 @@ func _draw_drag_ghost() -> void:
 	if grimoire_fx != null:
 		grimoire_fx.draw_drag_trail(self)
 
-	var aim_cell := _pick_board_cell(drag_pos)
+	var aim_cell := _pick_board_cell(drag_pos, drag_hand_idx)
 	if aim_cell.x < 0:
 		aim_cell = hover_cell
 	var use_aim_arc := (not drag_cancel_active) and (
@@ -5522,37 +5544,43 @@ func _draw_board_effects() -> void:
 # 血条、状态、伤害按此顺序排布，统一位于扭曲及光效之上。
 func _draw_enemy_meters(occupied: Array[Rect2]) -> void:
 	for e: Dictionary in enemies:
-		if e.dead:
-			continue
-		var boss: bool = e.kind in ["boss", "boss_final"]
-		var at: Vector2 = e.pos + _frame_shake
-		var pending := vfx.pending_visual(e)
-		var badges := []
-		if e.kind == "golem" or boss:
-			badges.append("甲")
-		if pending.get("freeze", e.freeze) > 0:
-			badges.append("冰")
-		if e.root > 0:
-			badges.append("定")
-		if pending.get("poison_t", e.poison_t) > 0:
-			badges.append("毒")
-		if e.vuln > 1.05:
-			badges.append("伤")
-		var is_golem: bool = e.kind == "golem"
-		var w := 88.0 if boss else (62.0 if is_golem else 54.0)
-		var h := 9.5 if boss else (8.5 if is_golem else 7.5)
-		var y := minf(at.y + (58 if boss else 35), VfxEngine.BOARD_BOTTOM - (38 if badges else 12))
-		var slot := Rect2(roundf(at.x - w * 0.5), roundf(y), w, h)
-		var max_hp_f := maxf(1.0, float(e.max_hp))
-		var cur_r := clampf(float(pending.get("hp", e.hp)) / max_hp_f, 0.0, 1.0)
-		var tr_r := clampf(float(e.get("hp_trail", e.hp)) / max_hp_f, cur_r, 1.0)
-		var tier := 2 if boss else (1 if is_golem else 0)
-		TarotRenderer.draw_enemy_hp_bar(_combat_ink, slot, cur_r, tr_r, tier, float(pending.get("flash", e.flash)))
-		occupied.append(slot.grow_individual(6.0, 4.0, 6.0, 4.0))
-		if badges:
-			TarotRenderer.draw_enemy_status_badges(_combat_ink, font, at, badges, y + h + 6.0, 3)
-			var span := 27.0 * mini(3, badges.size())
-			occupied.append(Rect2(at.x - span * 0.5, y + h + 5.0, span, 27))
+		if not e.dead:
+			_draw_one_enemy_meter(e, vfx.pending_visual(e), occupied)
+	# A lethal projectile has already retired its gameplay target. Keep its last
+	# health reading visible until the sprite is struck, just like a normal hit.
+	for shot: Dictionary in vfx.projectiles:
+		if shot.terminal:
+			_draw_one_enemy_meter(shot.target, shot.before, occupied)
+
+func _draw_one_enemy_meter(e: Dictionary, pending: Dictionary, occupied: Array[Rect2]) -> void:
+	var boss: bool = e.kind in ["boss", "boss_final"]
+	var at: Vector2 = e.pos + _frame_shake
+	var badges := []
+	if e.kind == "golem" or boss:
+		badges.append("甲")
+	if pending.get("freeze", e.freeze) > 0:
+		badges.append("冰")
+	if e.root > 0:
+		badges.append("定")
+	if pending.get("poison_t", e.poison_t) > 0:
+		badges.append("毒")
+	if e.vuln > 1.05:
+		badges.append("伤")
+	var is_golem: bool = e.kind == "golem"
+	var w := 88.0 if boss else (62.0 if is_golem else 54.0)
+	var h := 9.5 if boss else (8.5 if is_golem else 7.5)
+	var y := minf(at.y + (58 if boss else 35), VfxEngine.BOARD_BOTTOM - (38 if badges else 12))
+	var slot := Rect2(roundf(at.x - w * 0.5), roundf(y), w, h)
+	var max_hp_f := maxf(1.0, float(e.max_hp))
+	var cur_r := clampf(float(pending.get("hp", e.hp)) / max_hp_f, 0.0, 1.0)
+	var tr_r := clampf(float(e.get("hp_trail", e.hp)) / max_hp_f, cur_r, 1.0)
+	var tier := 2 if boss else (1 if is_golem else 0)
+	TarotRenderer.draw_enemy_hp_bar(_combat_ink, slot, cur_r, tr_r, tier, float(pending.get("flash", e.flash)))
+	occupied.append(slot.grow_individual(6.0, 4.0, 6.0, 4.0))
+	if badges:
+		TarotRenderer.draw_enemy_status_badges(_combat_ink, font, at, badges, y + h + 6.0, 3)
+		var span := 27.0 * mini(3, badges.size())
+		occupied.append(Rect2(at.x - span * 0.5, y + h + 5.0, span, 27))
 
 # The refraction pass must never sample the damage text or the fusion portrait.
 func _draw_combat_ink() -> void:

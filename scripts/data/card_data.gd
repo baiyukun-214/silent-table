@@ -730,7 +730,7 @@ static func get_wave_enemies(wave: int) -> Array[Dictionary]:
 		var boss_speed := 35.0
 		var boss_dmg := 650
 		var boss_title := "深渊妖王降临"
-		var boss_sub := "第 %d 波守关统领 · 击破可获上古法器" % wave
+		var boss_sub := "第 %d 波守关统领 · 击败可获赐福" % wave
 		match wave:
 			5:
 				boss_base_hp = 560.0
@@ -742,7 +742,7 @@ static func get_wave_enemies(wave: int) -> Array[Dictionary]:
 				boss_speed = 37.0
 				boss_dmg = 1000
 				boss_title = "终局魔王 · 蚀日先驱"
-				boss_sub = "裂隙召唤猎犬 · 击破解锁高阶法器"
+				boss_sub = "裂隙召唤猎犬 · 击败可获赐福"
 			10:
 				boss_base_hp = 860.0
 				boss_speed = 35.0
@@ -925,9 +925,9 @@ const STORY_EVENTS: Array[Dictionary] = [
 	{
 		"id": "forbidden_scales",
 		"title": "禁忌天平",
-		"desc": "庄家在桌心摆下古铜天平，左盘压着一枚散发寒意的上古法器，右盘空无一物。",
+		"desc": "庄家在桌心摆下古铜天平，左盘压着一枚封存赐福的铜印，右盘空无一物。",
 		"choices": [
-			{"id": "bet_relic", "label": "押上 600 道心豪赌", "sub": "直接夺取 1 件随机未拥有上古法器！"},
+			{"id": "bet_relic", "label": "押上 600 道心豪赌", "sub": "随机获得一道尚未拥有的赐福"},
 			{"id": "trade_dust", "label": "以筹码换取星屑", "sub": "获得 140 星屑，并立即灵气 +3"},
 			{"id": "decline_bet", "label": "拒绝赌约 · 稳健补牌", "sub": "获得「融合契约」与「秘典抽牌」入库"},
 		],

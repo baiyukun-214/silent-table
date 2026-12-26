@@ -255,31 +255,18 @@ func draw_spell_rituals(ci: CanvasItem) -> void:
 		var u := clampf(float(sr["t"]) / maxf(0.01, float(sr["dur"])), 0.0, 1.0)
 		var pos: Vector2 = sr["pos"]
 		var col: Color = sr["col"]
-		var open_e := 1.0 - pow(1.0 - clampf(u / 0.32, 0.0, 1.0), 3.0)
-		var fade := 1.0 - clampf((u - 0.55) / 0.45, 0.0, 1.0)
-		var r := lerpf(34.0, 168.0, open_e) + u * 26.0
-		# 中心圣光脉冲
-		ci.draw_circle(pos, r * 0.72, Color(col.r, col.g, col.b, 0.14 * fade))
-		# 双层旋转浑天仪外环与内环
-		ci.draw_arc(pos, r, 0.0, TAU, 48, Color(col.r, col.g, col.b, 0.85 * fade), 3.2)
-		ci.draw_arc(pos, r * 0.82, 0.0, TAU, 44, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, 0.72 * fade), 1.8)
-		ci.draw_arc(pos, r * 0.54, 0.0, TAU, 36, Color(col.r, col.g, col.b, 0.62 * fade), 1.5)
-		# 12 宫放射星芒与刻度点
-		var rot := u * 2.2
-		for k in range(12):
-			var a := rot + float(k) * (TAU / 12.0)
-			var dir := Vector2(cos(a), sin(a))
-			ci.draw_line(pos + dir * (r * 0.54), pos + dir * (r * (1.14 if k % 3 == 0 else 0.96)), Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, (0.76 if k % 3 == 0 else 0.42) * fade), 2.2 if k % 3 == 0 else 1.2)
-			if k % 2 == 0:
-				TarotRenderer.draw_diamond(ci, pos + dir * r, 4.2 * fade, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, fade))
-		# 旋转六芒星
-		for layer in range(2):
-			var off := -rot * 1.3 + float(layer) * (PI / 3.0)
-			var tri := PackedVector2Array()
-			for m in range(4):
-				var ma := off + float(m) * (TAU / 3.0)
-				tri.append(pos + Vector2(cos(ma), sin(ma)) * (r * 0.80))
-			ci.draw_polyline(tri, Color(col.r, col.g, col.b, 0.70 * fade), 2.0)
+		var progress := 1.0 - pow(1.0 - u, 3.0)
+		var life := smoothstep(0.08, 0.30, u) * (1.0 - smoothstep(0.40, 0.96, u))
+		var light := Vector2(224, 164)
+		ci.draw_texture_rect(VfxTextures.soft_glow(), Rect2(pos - light * 0.5, light), false, Color(col, 0.33 * life))
+		# 两侧书页般的细金箔，从牌心展开，留出牌面与上下相邻格。
+		for side in [-1, 1]:
+			for i in range(4):
+				var tip := pos + Vector2(side * (54 + progress * (48 - i * 8)), (i - 1.5) * 29 * progress)
+				var base := pos + Vector2(side * 34, (i - 1.5) * 8)
+				var edge := base.lerp(tip, 0.64) + Vector2.UP * 4
+				ci.draw_colored_polygon(PackedVector2Array([base, tip, edge]), Color(CardData.COL_UI_PRIMARY, 0.77 * life))
+				TarotRenderer.draw_diamond(ci, tip + Vector2(side * 7, 0), 2.5, Color(col, life))
 
 # ── 5. 契约流派悬停星盘光环 ──────────────────────────────────────────────────
 func draw_pact_aura(ci: CanvasItem, center: Vector2, pact_id: String, time_sec: float, hovered: bool) -> void:

@@ -1,6 +1,8 @@
 class_name SilentTableCardShowcase
 extends RefCounted
 
+const BoardFigures = preload("res://scripts/ui/figure_cache.gd")
+
 ## Shared resource and portrait helpers for the card inspector, world hub and
 ## end-screen MVP showcase. Keeping the cache work here lets main.gd focus on
 ## phase state and input while preserving the existing visual nodes.
@@ -59,7 +61,7 @@ static func prewarm_resources() -> void:
 	for resource_path: String in warm_paths:
 		ResourceLoader.load(resource_path, "", ResourceLoader.CACHE_MODE_REUSE)
 	# 预热棋盘守卫抠图站台缓存（1★/2★ 基础立绘），避免首次出牌掉帧
-	FigureCache.prewarm_all(false)
+	BoardFigures.prewarm_all(false)
 
 static func portrait_source_rect(texture: Texture2D) -> Rect2:
 	# Several painted portraits include intentional transparent breathing room.
