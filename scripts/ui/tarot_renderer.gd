@@ -589,18 +589,19 @@ static func draw_wax_seal(ci: CanvasItem, center: Vector2, radius: float) -> voi
 	ci.draw_circle(center - Vector2(radius * 0.22, radius * 0.22), radius * 0.16, Color(1, 0.78, 0.72, 0.25))
 
 # 暗纹盖卡卡背（优先使用正式 PNG 贴图）
-static func draw_card_back(ci: CanvasItem, rect: Rect2, glow: float = 0.0) -> void:
+static func draw_card_back(ci: CanvasItem, rect: Rect2, glow: float = 0.0, alpha: float = 1.0) -> void:
 	var narrow := rect.size.x < 14.0
 	var shadow_r := rect if narrow else rect.grow(2.0)
 	shadow_r.position += Vector2(0, 3)
-	ci.draw_rect(shadow_r, Color(0, 0, 0, 0.48), true)
+	ci.draw_rect(shadow_r, Color(0, 0, 0, 0.48 * alpha), true)
 	var tex := get_tex("res://assets/ui/card_back.png")
 	if tex != null:
 		var tint := Color.WHITE.lerp(Color(1.16, 1.08, 0.92, 1.0), clampf(glow, 0.0, 1.0))
+		tint.a = alpha
 		ci.draw_texture_rect(tex, rect, false, tint)
 		if glow > 0.05 and rect.size.x > 6.0:
 			var bc := CardData.COL_BRASS.lerp(CardData.COL_GOLD_FX, clampf(glow, 0.0, 1.0))
-			ci.draw_rect(rect, Color(bc.r, bc.g, bc.b, 0.50 + glow * 0.35), false, 1.6)
+			ci.draw_rect(rect, Color(bc.r, bc.g, bc.b, (0.50 + glow * 0.35) * alpha), false, 1.6)
 		return
 	ci.draw_rect(rect, Color("1A1815"), true)
 	var border_col := CardData.COL_BRASS.lerp(CardData.COL_GOLD_FX, clampf(glow, 0.0, 1.0))
@@ -938,7 +939,7 @@ static func _draw_live_guardian_mesh(ci: CanvasItem, tex: Texture2D, source_rect
 	)
 
 # 敌方妖物：纯黑墨蚀刻剪影 + 无底座 + 动态压迫光环 + 状态环（支持重甲石魔/焚咒侍从/影魅分身/终局魔王 + 中毒/冰冻/定身/易伤）
-static func draw_enemy(ci: CanvasItem, center: Vector2, kind: String, hp_ratio: float, flash: float, wobble: float, frozen: bool, scale_mult: float = 1.0, rooted: bool = false, vuln: bool = false, poisoned: bool = false) -> void:
+static func draw_enemy(ci: CanvasItem, center: Vector2, kind: String, hp_ratio: float, flash: float, wobble: float, frozen: bool, scale_mult: float = 1.0, rooted: bool = false, vuln: bool = false, poisoned: bool = false, draw_health: bool = true) -> void:
 	var is_boss := (kind == "boss" or kind == "boss_final")
 	var sway_x := sin(wobble) * (5.5 if (kind == "raven" or kind == "wraith") else (1.8 if kind == "golem" else 3.2))
 	var hop_y := sin(wobble * 1.1) * -6.0 if kind == "wraith" else absf(cos(wobble * 1.4)) * (-7.0 if kind == "hound" else (-2.5 if kind == "golem" else -4.5))
@@ -958,19 +959,12 @@ static func draw_enemy(ci: CanvasItem, center: Vector2, kind: String, hp_ratio: 
 			"wraith":
 				base_sz = 104.0
 		var sz := base_sz * scale_mult
-		var hit_sc := 1.0 + flash * 0.14
+		var hit_sc := 1.0 + flash * 0.052
 		ci.draw_circle(center + Vector2(0, sz * 0.28), sz * 0.30, Color(0, 0, 0, 0.46))
-		if kind == "boss_final":
-			var bp := 0.6 + 0.4 * sin(wobble * 1.6)
-			ci.draw_arc(p, 74.0 * scale_mult, 0.0, TAU, 40, Color(CardData.COL_WAX_LIGHT.r, CardData.COL_WAX_LIGHT.g, CardData.COL_WAX_LIGHT.b, 0.36 * bp), 7.5)
-			ci.draw_arc(p, 68.0 * scale_mult, 0.0, TAU, 40, Color(CardData.COL_GOLD_FX.r, CardData.COL_GOLD_FX.g, CardData.COL_GOLD_FX.b, 0.78 * bp), 2.4)
-			for k in range(4):
-				var ang := wobble * 0.6 + float(k) * (PI * 0.5)
-				draw_diamond(ci, p + Vector2(cos(ang), sin(ang)) * (68.0 * scale_mult), 5.0, CardData.COL_GOLD_BRIGHT)
-		elif kind == "boss":
-			var bp := 0.6 + 0.4 * sin(wobble * 1.5)
-			ci.draw_arc(p, 64.0 * scale_mult, 0.0, TAU, 36, Color(CardData.COL_WAX_LIGHT.r, CardData.COL_WAX_LIGHT.g, CardData.COL_WAX_LIGHT.b, 0.35 * bp), 6.5)
-			ci.draw_arc(p, 60.0 * scale_mult, 0.0, TAU, 36, Color(CardData.COL_WAX_LIGHT.r, CardData.COL_WAX_LIGHT.g, CardData.COL_WAX_LIGHT.b, 0.85 * bp), 2.4)
+		if is_boss:
+			var foot := center + Vector2.DOWN * sz * 0.26
+			var spread := Vector2(sz * 0.60, sz * 0.24)
+			ci.draw_texture_rect(VfxTextures.soft_glow(), Rect2(foot - spread, spread * 2), false, Color(CardData.COL_WAX_LIGHT, 0.49))
 		elif kind == "golem":
 			ci.draw_arc(center + Vector2(0, sz * 0.24), sz * 0.36, 0.0, TAU, 24, Color(CardData.COL_BRASS.r, CardData.COL_BRASS.g, CardData.COL_BRASS.b, 0.55), 2.6)
 		elif kind == "acolyte":
@@ -998,14 +992,15 @@ static func draw_enemy(ci: CanvasItem, center: Vector2, kind: String, hp_ratio: 
 		if poisoned:
 			tint = tint.lerp(Color(0.70, 1.06, 0.72, tint.a), 0.30)
 		if flash > 0.02:
-			tint = tint.lerp(Color(1.9, 1.75, 1.5, tint.a), clampf(flash, 0.0, 1.0))
+			tint = tint.lerp(Color(1.45, 1.29, 1.15, tint.a), clampf(flash, 0.0, 1.0))
 		ci.draw_texture_rect(tex, rect, false, tint)
-		var bw_tex := (96.0 if kind == "boss_final" else (84.0 if kind == "boss" else (64.0 if kind == "golem" else 56.0))) * scale_mult
-		var bh_tex := 9.0 if is_boss else 6.5
+		if not draw_health:
+			return
+		var bw_tex := (92.0 if is_boss else (64.0 if kind == "golem" else 56.0)) * scale_mult
+		var bh_tex := 10.0 if is_boss else (9.0 if kind == "golem" else 8.0)
 		var by_tex := p.y + (68.0 if kind == "boss_final" else (60.0 if kind == "boss" else (46.0 if kind == "golem" else 41.0))) * scale_mult
-		ci.draw_rect(Rect2(p.x - bw_tex * 0.5 - 1.5, by_tex - 1.5, bw_tex + 3.0, bh_tex + 3.0), Color(0.03, 0.02, 0.02, 0.92), true)
-		var fill_tex := CardData.COL_WAX_LIGHT if is_boss else (CardData.COL_BRASS_LIGHT if kind == "golem" else CardData.COL_GOLD_FX)
-		ci.draw_rect(Rect2(p.x - bw_tex * 0.5, by_tex, bw_tex * clampf(hp_ratio, 0.0, 1.0), bh_tex), fill_tex, true)
+		var tier_tex := 2 if is_boss else (1 if kind == "golem" else 0)
+		draw_enemy_hp_bar(ci, Rect2(p.x - bw_tex * 0.5, by_tex, bw_tex, bh_tex), hp_ratio, -1.0, tier_tex, flash)
 		return
 	var ink := CardData.COL_INK.lerp(CardData.COL_IVORY_LIGHT, clampf(flash, 0.0, 1.0))
 	if frozen:
@@ -1045,12 +1040,11 @@ static func draw_enemy(ci: CanvasItem, center: Vector2, kind: String, hp_ratio: 
 			ci.draw_circle(p + Vector2(-6, -10), 2.8, eye)
 			ci.draw_circle(p + Vector2(6, -10), 2.8, eye)
 
-	# 简洁血条
-	var bw := 58.0 if kind == "boss" else 42.0
+	if not draw_health:
+		return
+	var bw := 66.0 if kind == "boss" else 48.0
 	var by := p.y + (34.0 if kind == "boss" else 23.0)
-	ci.draw_rect(Rect2(p.x - bw * 0.5, by, bw, 5.0), Color(0, 0, 0, 0.72), true)
-	var fill_col := CardData.COL_WAX_LIGHT if kind == "boss" else CardData.COL_BRASS_LIGHT
-	ci.draw_rect(Rect2(p.x - bw * 0.5, by, bw * clampf(hp_ratio, 0.0, 1.0), 5.0), fill_col, true)
+	draw_enemy_hp_bar(ci, Rect2(p.x - bw * 0.5, by, bw, 9.0 if kind == "boss" else 7.5), hp_ratio, -1.0, 2 if kind == "boss" else 0, flash)
 
 # 敌人血条旁的高对比机制徽章。徽章采用短词和色彩双重编码，移动端无需放大即可读懂。
 static func draw_enemy_status_badges(ci: CanvasItem, font: Font, center: Vector2, statuses: Array, y: float = -1.0, max_badges: int = 4) -> void:
@@ -1097,8 +1091,8 @@ static func draw_lightning(ci: CanvasItem, a: Vector2, b: Vector2, col: Color, w
 		var t := float(i) / float(steps)
 		var pt := a.lerp(b, t)
 		if i < steps:
-			pt += perp * rng.randf_range(-16.0, 16.0)
-		ci.draw_line(prev, pt, Color(col.r, col.g, col.b, 0.35), width * 2.4)
+			pt += perp * rng.randf_range(-1.0, 1.0) * clampf(a.distance_to(b) * 0.055, 1.0, 10.0)
+		ci.draw_line(prev, pt, Color(col, col.a * 0.24), width * 2.2)
 		ci.draw_line(prev, pt, col, width)
 		prev = pt
 
@@ -1299,51 +1293,270 @@ static func draw_ornate_button(ci: CanvasItem, rect: Rect2, font: Font, label: S
 		c.x += 13.0
 	draw_text_fit(ci, font, c, label, available, glyph_size, ink, 13, 1.2)
 
-# Narrow, engraved ruby gauge. Numbers sit above the liquid to stay legible at low HP.
-static func draw_vitality_meter(ci: CanvasItem, rect: Rect2, ratio: float) -> void:
-	var left := Vector2(rect.position.x, rect.get_center().y)
-	var right := left + Vector2.RIGHT * rect.size.x
-	var r := rect.size.y * 0.5
-	ci.draw_line(left, right, CardData.COL_INK, rect.size.y + 4, true)
-	ci.draw_line(left, right, CardData.COL_BRASS, rect.size.y, true)
-	ci.draw_line(left, right, CardData.COL_INK, rect.size.y - 2, true)
-	var filled := left.lerp(right, clampf(ratio, 0, 1))
-	if filled.x > left.x:
-		ci.draw_line(left, filled, CardData.COL_WAX, rect.size.y - 4, true)
-		ci.draw_line(left - Vector2(0, 2), filled - Vector2(0, 2), CardData.COL_WAX_LIGHT, 4, true)
-		ci.draw_line(left - Vector2(0, 4), filled - Vector2(0, 4), Color(CardData.COL_UI_PRIMARY, 0.55), 1, true)
-		ci.draw_line(filled - Vector2(1, 4), filled + Vector2(-1, 4), CardData.COL_UI_PRIMARY, 1.5, true)
-	for end in [left, right]:
-		draw_diamond(ci, end, r + 4, CardData.COL_BRASS_DARK)
-		draw_diamond(ci, end, r + 2, CardData.COL_BRASS_LIGHT)
-		draw_diamond(ci, end, r, CardData.COL_UI_SURFACE_ALT)
-		draw_diamond(ci, end, r * 0.6, CardData.COL_WAX_LIGHT)
-		draw_diamond(ci, end - Vector2(1, 1), 1.6, CardData.COL_UI_PRIMARY)
+# 哥特尖尾切角槽多边形工具（两端锋利矛尖收尾，彻底告别生硬直方块）
+static func _spear_bar_poly(rect: Rect2, tip: float) -> PackedVector2Array:
+	var cy := rect.get_center().y
+	var t := minf(tip, rect.size.x * 0.35)
+	return PackedVector2Array([
+		Vector2(rect.position.x, cy),
+		Vector2(rect.position.x + t, rect.position.y),
+		Vector2(rect.end.x - t, rect.position.y),
+		Vector2(rect.end.x, cy),
+		Vector2(rect.end.x - t, rect.end.y),
+		Vector2(rect.position.x + t, rect.end.y),
+	])
 
-static func draw_ornate_hp_bar(ci: CanvasItem, font: Font, rect: Rect2, hp: int, max_hp: int, label: String = "道心") -> void:
+static func _draw_bar_poly(ci: CanvasItem, pts: PackedVector2Array, col: Color) -> void:
+	var cols := PackedColorArray()
+	cols.resize(pts.size())
+	for i in range(pts.size()):
+		cols[i] = col
+	ci.draw_polygon(pts, cols)
+
+# 场上敌怪三阶哥特雕花血条（tier: 0=普通小怪, 1=重甲石魔, 2=妖王/终局魔王）
+static func draw_enemy_hp_bar(ci: CanvasItem, rect: Rect2, ratio: float, trail_ratio: float = -1.0, tier: int = 0, flash: float = 0.0) -> void:
+	var r_val := clampf(ratio, 0.0, 1.0)
+	var tr_val := clampf(trail_ratio, r_val, 1.0) if trail_ratio >= 0.0 else r_val
+	var tip := rect.size.y * 0.58
+	var cy := rect.get_center().y
+
+	# 1. 立体深影与黑曜石尖尾底槽
+	var outer := rect.grow_individual(tip * 0.55, 1.8, tip * 0.55, 1.8)
+	var sh_pts := _spear_bar_poly(Rect2(outer.position + Vector2(0.0, 1.8), outer.size), tip + 1.0)
+	_draw_bar_poly(ci, sh_pts, Color(0.0, 0.0, 0.0, 0.68))
+	var outer_pts := _spear_bar_poly(outer, tip + 1.0)
+	_draw_bar_poly(ci, outer_pts, Color(0.055, 0.042, 0.036, 0.96))
+
+	# 2. 内腔深暗底槽
+	var inner := rect.grow_individual(0.0, -0.5, 0.0, -0.5)
+	var inner_pts := _spear_bar_poly(inner, tip * 0.72)
+	_draw_bar_poly(ci, inner_pts, Color(0.028, 0.018, 0.018, 0.96))
+
+	# 3. 延迟扣血炽白/暖金残影条（打击感核心）
+	var fill_x0 := inner.position.x + 1.5
+	var fill_w := maxf(0.0, inner.size.x - 3.0)
+	var fill_y0 := inner.position.y + 0.8
+	var fill_h := maxf(2.0, inner.size.y - 1.6)
+	if tr_val > r_val + 0.005:
+		var tw := fill_w * tr_val
+		var t_col := Color(1.0, 0.88, 0.56, 0.92) if tier >= 2 else Color(0.98, 0.90, 0.72, 0.88)
+		ci.draw_rect(Rect2(fill_x0, fill_y0, tw, fill_h), t_col, true)
+
+	# 4. 立体多层渐变血液柱 + 顶部玻璃反光条 + 末端流光锋线
+	var fw := fill_w * r_val
+	if fw >= 1.0:
+		var c_top := Color(0.95, 0.28, 0.24, 1.0) if tier == 2 else (Color(0.88, 0.66, 0.34, 1.0) if tier == 1 else Color(0.86, 0.24, 0.20, 1.0))
+		var c_bot := Color(0.42, 0.05, 0.06, 1.0) if tier == 2 else (Color(0.40, 0.24, 0.08, 1.0) if tier == 1 else Color(0.36, 0.05, 0.06, 1.0))
+		if flash > 0.05:
+			var f_a := clampf(flash, 0.0, 1.0) * 0.55
+			c_top = c_top.lerp(Color(1.0, 0.96, 0.86, 1.0), f_a)
+		var f_rect := Rect2(fill_x0, fill_y0, fw, fill_h)
+		ci.draw_polygon(
+			PackedVector2Array([f_rect.position, Vector2(f_rect.end.x, f_rect.position.y), f_rect.end, Vector2(f_rect.position.x, f_rect.end.y)]),
+			PackedColorArray([c_top, c_top, c_bot, c_bot])
+		)
+		# 顶部细玻璃反光高光
+		ci.draw_rect(Rect2(fill_x0, fill_y0, fw, maxf(1.2, fill_h * 0.32)), Color(1.0, 0.90, 0.78, 0.42), true)
+		if r_val < 0.995:
+			ci.draw_line(Vector2(fill_x0 + fw, fill_y0), Vector2(fill_x0 + fw, fill_y0 + fill_h), Color(1.0, 0.95, 0.82, 0.88), 1.4)
+
+	# 5. 分段刻痕（重甲中央刻度，Boss 50% 黄金狂暴刻痕）
+	if tier >= 1:
+		var mid_x := fill_x0 + fill_w * 0.5
+		ci.draw_line(Vector2(mid_x, fill_y0), Vector2(mid_x, fill_y0 + fill_h), Color(0.04, 0.02, 0.02, 0.75), 1.4)
+		if tier >= 2:
+			draw_diamond(ci, Vector2(mid_x, rect.position.y - 0.8), 2.4, CardData.COL_GOLD_BRIGHT if r_val > 0.5 else CardData.COL_WAX_LIGHT)
+
+	# 6. 哥特黄铜/古银浮雕外框线 + 两端尖矛金钉
+	var rim_col := CardData.COL_GOLD_BRIGHT if tier >= 2 else (Color(0.84, 0.86, 0.92, 0.94) if tier == 1 else CardData.COL_BRASS_LIGHT)
+	if flash > 0.08:
+		rim_col = rim_col.lerp(Color(1.0, 0.98, 0.92, 1.0), clampf(flash, 0.0, 1.0) * 0.7)
+	ci.draw_polyline(outer_pts + PackedVector2Array([outer_pts[0]]), rim_col, 1.5 if tier >= 2 else 1.2, true)
+	draw_diamond(ci, Vector2(outer.position.x, cy), 3.4 if tier >= 2 else 2.2, rim_col)
+	draw_diamond(ci, Vector2(outer.end.x, cy), 3.4 if tier >= 2 else 2.2, rim_col)
+	if tier >= 2:
+		# 妖王左侧红宝石菱冠微章
+		draw_diamond(ci, Vector2(outer.position.x, cy), 2.0, CardData.COL_WAX_LIGHT)
+
+# 玩家「道心」炼金圣血刻度管（含四段 25% 黄铜刻痕、左侧红宝石心钻、延迟扣血残影与低血危急脉动）
+static func draw_vitality_meter(ci: CanvasItem, rect: Rect2, ratio: float, trail_ratio: float = -1.0, time_sec: float = 0.0) -> void:
+	var r_val := clampf(ratio, 0.0, 1.0)
+	var tr_val := clampf(trail_ratio, r_val, 1.0) if trail_ratio >= 0.0 else r_val
+	var low_hp := r_val <= 0.35
+	var pulse := 0.5 + 0.5 * sin(time_sec * 6.5) if low_hp else 0.0
+	var bar_r := Rect2(rect.position.x + 8.0, rect.position.y - 1.0, rect.size.x - 10.0, rect.size.y + 2.0)
+	var tip := bar_r.size.y * 0.52
+	var cy := bar_r.get_center().y
+
+	# 1. 立体深投影 + 黑曜石雕花尖尾外槽
+	var outer := bar_r.grow_individual(3.0, 2.5, 5.0, 2.5)
+	_draw_bar_poly(ci, _spear_bar_poly(Rect2(outer.position + Vector2(0.0, 2.5), outer.size), tip + 2.0), Color(0.0, 0.0, 0.0, 0.65))
+	var outer_pts := _spear_bar_poly(outer, tip + 2.0)
+	_draw_bar_poly(ci, outer_pts, Color(0.075, 0.056, 0.042, 0.98))
+
+	# 2. 内腔深暗炼金玻璃槽
+	var slot := bar_r.grow_individual(-2.0, -1.0, -3.0, -1.0)
+	_draw_bar_poly(ci, _spear_bar_poly(slot, tip * 0.65), Color(0.025, 0.015, 0.015, 0.98))
+
+	# 3. 延迟扣血炽金残影 + 三层立体圣血液柱
+	var fx := slot.position.x + 2.0
+	var fw_max := maxf(0.0, slot.size.x - 4.0)
+	var fy := slot.position.y + 1.0
+	var fh := maxf(3.0, slot.size.y - 2.0)
+	if tr_val > r_val + 0.004:
+		ci.draw_rect(Rect2(fx, fy, fw_max * tr_val, fh), Color(1.0, 0.90, 0.60, 0.92), true)
+	var fw := fw_max * r_val
+	if fw >= 1.0:
+		var c_top := Color(0.96, 0.24, 0.22, 1.0).lerp(Color(1.0, 0.42, 0.30, 1.0), pulse * 0.5)
+		var c_mid := Color(0.68, 0.08, 0.11, 1.0)
+		var c_bot := Color(0.32, 0.03, 0.05, 1.0)
+		var f_top := Rect2(fx, fy, fw, fh * 0.52)
+		var f_bot := Rect2(fx, fy + fh * 0.52, fw, fh * 0.48)
+		ci.draw_polygon(
+			PackedVector2Array([f_top.position, Vector2(f_top.end.x, f_top.position.y), f_top.end, Vector2(f_top.position.x, f_top.end.y)]),
+			PackedColorArray([c_top, c_top, c_mid, c_mid])
+		)
+		ci.draw_polygon(
+			PackedVector2Array([f_bot.position, Vector2(f_bot.end.x, f_bot.position.y), f_bot.end, Vector2(f_bot.position.x, f_bot.end.y)]),
+			PackedColorArray([c_mid, c_mid, c_bot, c_bot])
+		)
+		# 炼金玻璃管顶缘高光丝线 & 液面灼亮火花
+		ci.draw_line(Vector2(fx + 1.0, fy + 1.4), Vector2(fx + fw - 1.0, fy + 1.4), Color(1.0, 0.88, 0.80, 0.62), 1.4)
+		if r_val < 0.995:
+			ci.draw_line(Vector2(fx + fw, fy), Vector2(fx + fw, fy + fh), Color(1.0, 0.95, 0.84, 0.95), 2.0)
+			ci.draw_circle(Vector2(fx + fw, fy + fh * 0.5), 2.8, Color(1.0, 0.92, 0.72, 0.55))
+
+	# 4. 25% / 50% / 75% 炼金玻璃黄铜刻度环
+	for k in range(1, 4):
+		var kx := fx + fw_max * (float(k) * 0.25)
+		var is_half := (k == 2)
+		ci.draw_line(Vector2(kx, fy - 0.5), Vector2(kx, fy + fh + 0.5), Color(0.04, 0.02, 0.02, 0.65), 2.0 if is_half else 1.4)
+		ci.draw_line(Vector2(kx, fy), Vector2(kx, fy + (fh * 0.45 if is_half else fh * 0.32)), Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, 0.72), 1.0)
+
+	# 5. 双层古董黄铜浮雕外框（危急低血时叠加呼吸红金边）
+	var rim := CardData.COL_BRASS_LIGHT.lerp(Color(1.0, 0.48, 0.36, 1.0), pulse * 0.65)
+	ci.draw_polyline(outer_pts + PackedVector2Array([outer_pts[0]]), rim, 1.6, true)
+	draw_fade_rule(ci, Vector2(bar_r.get_center().x, outer.position.y), outer.size.x * 0.78, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, 0.45))
+
+	# 6. 左侧哥特绯红圣血心钻纹章 + 右侧鎏金尖矛尾饰
+	var gem_c := Vector2(rect.position.x + 6.0, cy)
+	var gr := rect.size.y * 0.72
+	if low_hp:
+		ci.draw_circle(gem_c, gr + 6.0 + pulse * 3.0, Color(0.95, 0.20, 0.18, 0.22 + pulse * 0.18))
+	draw_diamond(ci, gem_c + Vector2(0.0, 1.5), gr + 3.0, Color(0.0, 0.0, 0.0, 0.62))
+	draw_diamond(ci, gem_c, gr + 2.5, CardData.COL_BRASS_DARK)
+	draw_diamond(ci, gem_c, gr + 1.0, rim)
+	draw_diamond(ci, gem_c, gr - 1.5, Color(0.32, 0.04, 0.05, 1.0))
+	draw_diamond(ci, gem_c, gr - 3.0, Color(0.94, 0.22, 0.20, 1.0).lerp(Color(1.0, 0.56, 0.40, 1.0), pulse * 0.55))
+	draw_diamond(ci, gem_c + Vector2(-1.6, -2.0), 2.2, Color(1.0, 0.92, 0.86, 0.90))
+
+	var tail_c := Vector2(outer.end.x, cy)
+	draw_diamond(ci, tail_c, 5.2, CardData.COL_BRASS_DARK)
+	draw_diamond(ci, tail_c, 3.6, rim)
+	draw_diamond(ci, tail_c, 1.8, CardData.COL_GOLD_BRIGHT)
+
+# 大教堂魔王顶部大血条（上下层级分明 + 50% 半血狂暴金钻刻度 + 延迟扣血炽金残影 + 哥特双翼尖矛框架）
+static func draw_ornate_hp_bar(ci: CanvasItem, font: Font, rect: Rect2, hp: int, max_hp: int, label: String = "道心", trail_ratio: float = -1.0, time_sec: float = 0.0) -> void:
 	var ratio := clampf(float(hp) / maxf(1.0, float(max_hp)), 0.0, 1.0)
-	# 边饰截取黄铜铭牌两端，中段随槽宽延伸，较长的妖王血条也不会横向拉扁雕花。
-	var brass := get_tex("res://assets/ui/ui_btn_brass.png")
-	var shoulder := minf(26.0, rect.size.y * 0.64)
-	if brass != null:
-		var w := float(brass.get_width())
-		var h := float(brass.get_height())
-		var edge := w * 0.15
-		var dst := rect.grow_individual(6.0, 2.0, 6.0, 2.0)
-		var mid := dst.grow_individual(-shoulder, 0.0, -shoulder, 0.0)
-		ci.draw_texture_rect_region(brass, Rect2(dst.position, Vector2(shoulder, dst.size.y)), Rect2(0, 0, edge, h))
-		ci.draw_texture_rect_region(brass, mid, Rect2(edge, 0, w - 2.0 * edge, h))
-		ci.draw_texture_rect_region(brass, Rect2(mid.end.x, dst.position.y, shoulder, dst.size.y), Rect2(w - edge, 0, edge, h))
-	var slot := rect.grow_individual(-shoulder + 11.0, -3.0, -shoulder + 11.0, -3.0)
-	_bevel_fill(ci, slot, CardData.COL_INK, CardData.COL_UI_SURFACE_ALT, 8.0)
-	var fluid := slot.grow(-2.0)
-	fluid.size.x *= ratio
-	if fluid.size.x >= 1.0:
-		_bevel_fill(ci, fluid, CardData.COL_WAX_LIGHT, CardData.COL_WAX.lerp(CardData.COL_INK, 0.54), 8.0)
-		draw_fade_rule(ci, Vector2(fluid.get_center().x, fluid.position.y + 1.0), fluid.size.x, Color(CardData.COL_UI_TEXT, 0.60))
-		draw_fade_rule(ci, Vector2(fluid.get_center().x, fluid.end.y - 1.0), fluid.size.x, Color(CardData.COL_UI_DANGER, 0.84))
-	var title := "%s  %d / %d" % [label, hp, max_hp]
-	draw_text_fit(ci, font, rect.get_center(), title, slot.size.x - 12.0, 18, CardData.COL_UI_TEXT, 13, 1.4)
+	var tr_val := clampf(trail_ratio, ratio, 1.0) if trail_ratio >= 0.0 else ratio
+	var half_broken := ratio <= 0.5
+	var fury_pulse := 0.5 + 0.5 * sin(time_sec * 6.0) if half_broken else 0.0
+	var cx := rect.get_center().x
+
+	# 1. 上方浮雕铭文行（Boss 真名居左 + 精准血量居右，清朗零糊字！）
+	var hdr_y := rect.position.y - 2.0
+	var hdr_bg := Rect2(rect.position.x + 12.0, hdr_y - 13.0, rect.size.x - 24.0, 22.0)
+	_draw_bar_poly(ci, _spear_bar_poly(hdr_bg, 14.0), Color(0.035, 0.025, 0.02, 0.78))
+	draw_fade_rule(ci, Vector2(cx, hdr_bg.position.y), hdr_bg.size.x * 0.82, Color(CardData.COL_GOLD_FX.r, CardData.COL_GOLD_FX.g, CardData.COL_GOLD_FX.b, 0.45))
+
+	var boss_tag := "✦ " + label + (" · 狂暴" if half_broken else "")
+	var title_col := Color(1.0, 0.62, 0.48, 1.0) if half_broken else CardData.COL_GOLD_BRIGHT
+	var base_l := Vector2(rect.position.x + 28.0, hdr_y + 4.0)
+	ci.draw_string_outline(font, base_l, boss_tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 4, Color(0.02, 0.01, 0.01, 0.98))
+	ci.draw_string(font, base_l, boss_tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, title_col)
+
+	var hp_str := "%d / %d" % [maxi(0, hp), maxi(1, max_hp)]
+	var hw := font.get_string_size(hp_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+	var base_r := Vector2(rect.end.x - 28.0 - hw, hdr_y + 4.0)
+	ci.draw_string_outline(font, base_r, hp_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 4, Color(0.02, 0.01, 0.01, 0.98))
+	ci.draw_string(font, base_r, hp_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, CardData.COL_IVORY_LIGHT)
+
+	# 2. 下方哥特双翼尖矛大血槽
+	var bar_r := Rect2(rect.position.x + 6.0, rect.position.y + 13.0, rect.size.x - 12.0, 20.0)
+	var tip := 11.0
+	var bcy := bar_r.get_center().y
+	var outer := bar_r.grow_individual(8.0, 3.0, 8.0, 3.0)
+	if half_broken:
+		_draw_bar_poly(ci, _spear_bar_poly(outer.grow(3.5), tip + 3.0), Color(0.92, 0.16, 0.14, 0.16 + fury_pulse * 0.14))
+	_draw_bar_poly(ci, _spear_bar_poly(Rect2(outer.position + Vector2(0.0, 3.0), outer.size), tip + 2.0), Color(0.0, 0.0, 0.0, 0.72))
+	var outer_pts := _spear_bar_poly(outer, tip + 2.0)
+	_draw_bar_poly(ci, outer_pts, Color(0.09, 0.064, 0.045, 0.98))
+
+	var slot := bar_r.grow_individual(-2.0, -1.5, -2.0, -1.5)
+	_draw_bar_poly(ci, _spear_bar_poly(slot, tip * 0.70), Color(0.025, 0.014, 0.014, 0.98))
+
+	# 3. 延迟扣血炽金残影 + 三层魔王炼金血浪
+	var fx := slot.position.x + 4.0
+	var fw_max := maxf(0.0, slot.size.x - 8.0)
+	var fy := slot.position.y + 1.5
+	var fh := maxf(4.0, slot.size.y - 3.0)
+	if tr_val > ratio + 0.004:
+		var tw := fw_max * tr_val
+		ci.draw_polygon(
+			PackedVector2Array([Vector2(fx, fy), Vector2(fx + tw, fy), Vector2(fx + tw, fy + fh), Vector2(fx, fy + fh)]),
+			PackedColorArray([Color(1.0, 0.94, 0.72, 0.94), Color(1.0, 0.84, 0.42, 0.94), Color(0.88, 0.56, 0.18, 0.92), Color(0.88, 0.56, 0.18, 0.92)])
+		)
+	var fw := fw_max * ratio
+	if fw >= 1.0:
+		var c_top := Color(0.98, 0.30, 0.24, 1.0) if not half_broken else Color(1.0, 0.22, 0.26, 1.0).lerp(Color(1.0, 0.52, 0.28, 1.0), fury_pulse * 0.45)
+		var c_mid := Color(0.70, 0.08, 0.10, 1.0) if not half_broken else Color(0.58, 0.04, 0.12, 1.0)
+		var c_bot := Color(0.28, 0.02, 0.04, 1.0)
+		var f_top := Rect2(fx, fy, fw, fh * 0.48)
+		var f_bot := Rect2(fx, fy + fh * 0.48, fw, fh * 0.52)
+		ci.draw_polygon(
+			PackedVector2Array([f_top.position, Vector2(f_top.end.x, f_top.position.y), f_top.end, Vector2(f_top.position.x, f_top.end.y)]),
+			PackedColorArray([c_top, c_top, c_mid, c_mid])
+		)
+		ci.draw_polygon(
+			PackedVector2Array([f_bot.position, Vector2(f_bot.end.x, f_bot.position.y), f_bot.end, Vector2(f_bot.position.x, f_bot.end.y)]),
+			PackedColorArray([c_mid, c_mid, c_bot, c_bot])
+		)
+		# 顶部折射玻璃高光 + 血浪末端白金灼烧线
+		ci.draw_line(Vector2(fx + 2.0, fy + 1.8), Vector2(fx + fw - 2.0, fy + 1.8), Color(1.0, 0.92, 0.84, 0.62), 1.6)
+		if ratio < 0.995:
+			ci.draw_line(Vector2(fx + fw, fy - 0.5), Vector2(fx + fw, fy + fh + 0.5), Color(1.0, 0.96, 0.84, 0.96), 2.2)
+			ci.draw_circle(Vector2(fx + fw, bcy), 3.8, Color(1.0, 0.90, 0.62, 0.45))
+
+	# 4. 25% / 50% / 75% 刻度线 + 正中 50% 半血狂暴黄金菱钉！
+	for k in range(1, 4):
+		var kx := fx + fw_max * (float(k) * 0.25)
+		var is_half := (k == 2)
+		ci.draw_line(Vector2(kx, fy - 1.0), Vector2(kx, fy + fh + 1.0), Color(0.03, 0.015, 0.015, 0.78), 2.4 if is_half else 1.4)
+		if is_half:
+			var nail_col := CardData.COL_GOLD_BRIGHT if not half_broken else Color(0.95, 0.34, 0.28, 0.95)
+			draw_diamond(ci, Vector2(kx, outer.position.y), 4.6, CardData.COL_INK)
+			draw_diamond(ci, Vector2(kx, outer.position.y), 3.2, nail_col)
+			draw_diamond(ci, Vector2(kx, outer.end.y), 4.2, CardData.COL_INK)
+			draw_diamond(ci, Vector2(kx, outer.end.y), 2.8, nail_col)
+
+	# 5. 双层雕花鎏金外框 + 左右哥特尖矛翼饰 + 左侧蚀日红宝石冠章
+	var frame_col := CardData.COL_GOLD_BRIGHT if not half_broken else CardData.COL_GOLD_BRIGHT.lerp(Color(1.0, 0.45, 0.34, 1.0), fury_pulse * 0.55)
+	ci.draw_polyline(outer_pts + PackedVector2Array([outer_pts[0]]), frame_col, 2.0, true)
+	var inner_rim := _spear_bar_poly(outer.grow(-2.0), tip)
+	ci.draw_polyline(inner_rim + PackedVector2Array([inner_rim[0]]), Color(frame_col.r, frame_col.g, frame_col.b, 0.36), 1.0, true)
+	# 左右对称尖矛翼饰
+	for side in [-1.0, 1.0]:
+		var ex := outer.position.x if side < 0.0 else outer.end.x
+		var wing := PackedVector2Array([
+			Vector2(ex + side * 12.0, bcy),
+			Vector2(ex - side * 2.0, bcy - 8.5),
+			Vector2(ex - side * 7.0, bcy),
+			Vector2(ex - side * 2.0, bcy + 8.5),
+		])
+		_draw_bar_poly(ci, wing, Color(0.14, 0.10, 0.06, 0.98))
+		ci.draw_polyline(wing + PackedVector2Array([wing[0]]), frame_col, 1.5, true)
+		draw_diamond(ci, Vector2(ex, bcy), 4.2, CardData.COL_WAX_LIGHT if half_broken else CardData.COL_GOLD_BRIGHT)
+		draw_diamond(ci, Vector2(ex, bcy), 2.0, Color(1.0, 0.95, 0.86, 0.95))
 
 static func draw_mana_orb(ci: CanvasItem, font: Font, center: Vector2, r: float, mana_val: int) -> void:
 	# 古铜包边，琥珀内芯。弧形反光留在数字外侧。

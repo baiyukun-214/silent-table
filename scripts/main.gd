@@ -124,6 +124,7 @@ var run_save_timer: float = 0.0
 var suppress_run_save: bool = false
 var wave: int = 1
 var hp: int = MAX_HP
+var hp_display: float = float(MAX_HP)
 var mana: int = 8
 var max_mana_per_wave: int = 6
 
@@ -190,8 +191,20 @@ const PROLOGUE_LINES: Array[String] = [
 	"桌上封印着旧世最后的神兽与禁忌。妖潮若噬尽你的道心，你也会化作石雕，被压进我的牌堆。",
 	"在第一道裂缝撕开前，挑一份属于你的初始契约吧——愿烛火照见你的命数。"
 ]
+const PROLOGUE_WELCOME_LINES: Array[String] = [
+	"钟声响了。推开这扇门的人，都是忘记自己姓名的执牌人。",
+	"钟楼圣殿封印着旧世神兽与禁忌牌局——既可在黑曜石桌前布阵御敌，亦可驾驭神兽驰骋星轨天穹。",
+	"烛火已为你点亮。先步入钟楼圣殿，熟悉你的法典、契约与牌座吧。"
+]
 var prologue_step: int = 0
 var prologue_char_t: float = 0.0
+var prologue_seen: bool = false
+var prologue_return_target: String = "hub"  # "hub" | "pact" | "chronicle"
+var hub_intro_seen: bool = false
+var hub_intro_open: bool = false
+var hub_enter_t: float = 1.0
+const BTN_HUB_INTRO_OK := Rect2(204.0, 1020.0, 312.0, 58.0)
+const HUB_INTRO_RECT := Rect2(52.0, 290.0, 616.0, 704.0)
 var selected_pact_id: String = "storm_oath"
 var archive_tab: int = 0  # 0=守卫, 1=暗牌, 2=术法, 3=法器, 4=融合律令
 var archive_page: int = 0
@@ -284,6 +297,7 @@ var bell_slowmo_elapsed: float = 1.0
 const BELL_SLOWMO_SECONDS := 0.45
 var shake_timer: float = 0.0
 var shake_strength: float = 0.0
+var _shake_duration := 0.0
 var global_time: float = 0.0
 var toast_text: String = ""
 var toast_timer: float = 0.0
@@ -301,6 +315,7 @@ var _atmosphere_rect: ColorRect = null
 var _atmosphere_mat: ShaderMaterial = null
 var _glow_layer: Node2D = null
 var _vfx_shader_layer: VfxShaderLayerScript
+var _combat_art: Node2D
 var _combat_ink: Node2D
 var _glow_active_last: bool = false
 const HUB_SHOWCASE_IDS: Array[String] = ["obsidian_seraph", "prophet", "storm_eagle", "wolf", "owl", "plague_hydra"]
@@ -324,10 +339,21 @@ func _ready() -> void:
 	vfx = VfxEngine.new()
 	grimoire_fx = GrimoireFxScript.new()
 	race_mode = RaceModeScript.new()
+	var board_clip := Control.new()
+	board_clip.position = VfxShaderLayerScript.FX_BOARD.position
+	board_clip.size = VfxShaderLayerScript.FX_BOARD.size
+	board_clip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	board_clip.clip_contents = true
+	add_child(board_clip)
+	_combat_art = Node2D.new()
+	_combat_art.z_index = 3
+	_combat_art.position = -board_clip.position
+	_combat_art.draw.connect(_draw_board_effects)
+	board_clip.add_child(_combat_art)
 	_glow_layer = GlowLayerScript.new() as Node2D
-	if _glow_layer != null:
-		_glow_layer.set("owner_main", self)
-		add_child(_glow_layer)
+	_glow_layer.position = -board_clip.position
+	_glow_layer.set("owner_main", self)
+	board_clip.add_child(_glow_layer)
 	_vfx_shader_layer = VfxShaderLayerScript.new()
 	add_child(_vfx_shader_layer)
 	_combat_ink = Node2D.new()
@@ -454,6 +480,8 @@ func _load_meta_save() -> void:
 		# new saves expose the singular field used by the mobile settings spec.
 		sfx.set_haptics_enabled(bool(data.get("haptic_enabled", data.get("haptics_enabled", true))))
 	interactive_tutorial_done = bool(data.get("interactive_tutorial_done", false))
+	prologue_seen = bool(data.get("prologue_seen", false))
+	hub_intro_seen = bool(data.get("hub_intro_seen", false))
 	battle_speed = 2.0 if float(data.get("battle_speed", 1.0)) >= 1.5 else 1.0
 	discovered_cards.clear()
 	var loaded_cards: Variant = data.get("discovered_cards", [])
@@ -486,6 +514,8 @@ func _save_meta_save() -> void:
 		"haptics_enabled": sfx == null or sfx.is_haptics_enabled(),
 		"haptic_enabled": sfx == null or sfx.is_haptics_enabled(),
 		"interactive_tutorial_done": interactive_tutorial_done,
+		"prologue_seen": prologue_seen,
+		"hub_intro_seen": hub_intro_seen,
 		"battle_speed": battle_speed,
 		"unlocked_notes": unlocked_notes.duplicate(),
 		"discovered_cards": discovered_cards.duplicate(),
@@ -523,6 +553,7 @@ func _start_new_game(pact_id: String = "", clear_save: bool = true) -> void:
 	phase = Phase.PREP
 	wave = 1
 	hp = MAX_HP
+	hp_display = float(MAX_HP)
 	mana = 8
 	max_mana_per_wave = 6
 	stardust = 40
@@ -780,6 +811,7 @@ func _load_run_save() -> bool:
 	phase = saved_phase
 	wave = maxi(1, int(data.get("wave", 1)))
 	hp = int(data.get("hp", MAX_HP))
+	hp_display = float(hp)
 	mana = int(data.get("mana", 8))
 	max_mana_per_wave = int(data.get("max_mana_per_wave", 6))
 	stardust = int(data.get("stardust", 40))
@@ -1151,7 +1183,7 @@ func _process(delta: float) -> void:
 		if phase != Phase.PREP and phase != Phase.BATTLE:
 			mood = 0.25
 		_atmosphere_mat.set_shader_parameter("wave_mood", mood)
-	if _hub_portrait_sprite != null and (phase != Phase.WORLD_HUB or menu_open or inspect_card_id != ""):
+	if _hub_portrait_sprite != null and (phase != Phase.WORLD_HUB or menu_open or inspect_card_id != "" or hub_intro_open):
 		_hub_portrait_sprite.visible = false
 	if _end_mvp_portrait_sprite != null and (phase != Phase.VICTORY and phase != Phase.DEFEAT):
 		_end_mvp_portrait_sprite.visible = false
@@ -1173,6 +1205,11 @@ func _process(delta: float) -> void:
 			_glow_layer.queue_redraw()
 		_glow_active_last = glow_active
 	if phase == Phase.PREP or phase == Phase.BATTLE:
+		if hp_display < float(hp):
+			hp_display = float(hp)
+		elif hp_display > float(hp):
+			hp_display = maxf(float(hp), lerpf(hp_display, float(hp), minf(1.0, delta * 3.8)) - delta * 60.0)
+		_combat_art.queue_redraw()
 		_combat_ink.queue_redraw()
 	if phase == Phase.RACE_MODE and race_mode != null:
 		race_mode.update(delta, sfx)
@@ -1204,6 +1241,9 @@ func _process(delta: float) -> void:
 			archive_scroll_page = float(archive_page)
 	if pact_enter_t < 1.0:
 		pact_enter_t = minf(1.0, pact_enter_t + delta * 2.0)
+	if phase == Phase.WORLD_HUB and hub_enter_t < 1.2:
+		hub_enter_t = minf(1.2, hub_enter_t + delta)
+		queue_redraw()
 	if phase == Phase.PROLOGUE:
 		prologue_char_t += delta * 26.0
 	elif phase == Phase.CHAPTER_CARD:
@@ -1282,9 +1322,8 @@ func _process(delta: float) -> void:
 						sfx.play_fusion()
 				else:
 					if vfx != null:
-						vfx.add_ring(cc + Vector2(0, 12.0), 12.0, 68.0, CardData.COL_IVORY_LIGHT, 0.30, 3.4)
-						vfx.add_sparks(cc + Vector2(0, 10.0), CardData.COL_IVORY, 12, 65.0, 200.0, 0.32)
-					_add_shake(0.08, 3.2)
+						vfx.add_card_slam(cc + Vector2(0, 7), CardData.COL_BRASS_LIGHT)
+					_add_shake(0.075, 2.6)
 					if sfx != null:
 						sfx.play_unit_place()
 		elif float(u.get("spawn_t", 0.0)) > 0.0:
@@ -1300,8 +1339,7 @@ func _process(delta: float) -> void:
 				t["impact_done"] = true
 				var cc := _cell_center(key)
 				if vfx != null:
-					vfx.add_ring(cc, 10.0, 60.0, CardData.COL_WAX_LIGHT, 0.28, 3.2)
-					vfx.add_sparks(cc, CardData.COL_WAX_LIGHT, 10, 60.0, 175.0, 0.28)
+					vfx.add_card_slam(cc, CardData.COL_WAX_LIGHT)
 				if sfx != null:
 					sfx.play_trap_place()
 		elif float(t.get("place_t", 0.0)) > 0.0:
@@ -1322,9 +1360,12 @@ func _process(delta: float) -> void:
 func _pulse_relic(relic_id: String, target: Vector2) -> void:
 	if not relics.has(relic_id):
 		return
+	for link: Dictionary in relic_trigger_fx:
+		if link.id == relic_id:
+			link.target = target
+			link.t = 0.35
+			return
 	relic_trigger_fx.append({"id": relic_id, "target": target, "t": 0.35, "max_t": 0.35})
-	if vfx != null:
-		vfx.add_ring(_relic_slot_center(relics.find(relic_id)), 34.0, 68.0, CardData.COL_GOLD_BRIGHT, 0.24, 2.6)
 
 func _update_relic_trigger_fx(delta: float) -> void:
 	for i in range(relic_trigger_fx.size() - 1, -1, -1):
@@ -1397,6 +1438,13 @@ func _update_battle(delta: float) -> void:
 			continue
 		e["wobble"] = float(e["wobble"]) + delta * (8.5 if e["kind"] == "hound" else (4.2 if e["kind"] == "golem" else 6.8))
 		e["flash"] = maxf(0.0, float(e["flash"]) - delta * 5.5)
+		var cur_ehp := maxf(0.0, float(e["hp"]))
+		var tr_ehp := float(e.get("hp_trail", float(e["max_hp"])))
+		if tr_ehp < cur_ehp:
+			tr_ehp = cur_ehp
+		elif tr_ehp > cur_ehp:
+			tr_ehp = maxf(cur_ehp, lerpf(tr_ehp, cur_ehp, minf(1.0, delta * 3.5)) - float(e["max_hp"]) * delta * 0.12)
+		e["hp_trail"] = tr_ehp
 		e["freeze"] = maxf(0.0, float(e["freeze"]) - delta)
 		e["root"] = maxf(0.0, float(e["root"]) - delta)
 		e["haste_t"] = maxf(0.0, float(e.get("haste_t", 0.0)) - delta)
@@ -1509,6 +1557,8 @@ func _update_battle(delta: float) -> void:
 		var col: Color = data.get("accent", data.get("color", CardData.COL_GOLD_FX))
 		var muzzle := u_pos + Vector2(0, -18.0)
 		var uid_fx: String = str(u["id"])
+		# 规则仍然即刻结算，只让在途投射物保留这一击之前的显示状态。
+		var before := {"hp": target.hp, "freeze": target.freeze, "poison_t": target.poison_t, "flash": target.flash}
 		_damage_enemy(target, dmg, false, uid_fx)
 		var chain_hits: int = int(data.get("chain_hits", 0))
 		if sfx != null:
@@ -1527,41 +1577,30 @@ func _update_battle(delta: float) -> void:
 		if vfx != null:
 			match uid_fx:
 				"wolf":
-					vfx.add_projectile(muzzle, target["pos"], CardData.COL_ICE, 0.13, 7.0 * w_boost, "ice")
-					vfx.add_frost_burst(target["pos"], 44.0 * w_boost, 0.34)
-					vfx.add_sparks(target["pos"], CardData.COL_ICE, 6 + u_star * 2, 65.0, 180.0, 0.24)
+					vfx.add_projectile(muzzle, target.pos, CardData.COL_ICE, 0.11, 7.0 * w_boost, "ice", target, before)
 				"scorpion", "plague_hydra":
-					vfx.add_projectile(muzzle, target["pos"], CardData.COL_POISON, 0.14, 7.0 * w_boost, "venom")
-					vfx.add_venom_cloud(target["pos"], (58.0 if uid_fx == "plague_hydra" else 44.0) * w_boost, 0.56)
-					vfx.add_sparks(target["pos"], CardData.COL_POISON, 6 + u_star * 2, 55.0, 160.0, 0.25)
+					vfx.add_projectile(muzzle, target.pos, CardData.COL_POISON, 0.12, 7.0 * w_boost, "venom", target, before)
 				"owl", "stag", "prophet":
-					vfx.add_projectile(muzzle, target["pos"], col, 0.13, 6.8 * w_boost, "feather")
-					vfx.add_arcane_nova(target["pos"], (52.0 if uid_fx == "prophet" else 40.0) * w_boost, col, 0.36)
-					vfx.add_sparks(target["pos"], CardData.COL_GOLD_BRIGHT, 6 + u_star * 2, 70.0, 190.0, 0.24)
+					vfx.add_projectile(muzzle, target.pos, col, 0.11, 6.8 * w_boost, "feather", target, before)
 				"knight", "gargoyle", "colossus":
 					vfx.add_blade_arc(muzzle, aim_dir.angle(), (74.0 if uid_fx == "colossus" else 58.0) * w_boost, col, 0.26, 1.55)
 					vfx.add_quake_slam(target["pos"], maxf(48.0, aoe * CELL_W * 0.85) * w_boost, col, 0.38)
-					vfx.add_sparks(target["pos"], CardData.COL_GOLD_BRIGHT, 9 + u_star * 3, 90.0, 240.0, 0.30)
 				"obsidian_seraph":
 					vfx.add_blade_arc(muzzle, aim_dir.angle(), 80.0 * w_boost, CardData.COL_WAX_LIGHT, 0.28, 1.75)
 					vfx.add_beam(muzzle, target["pos"], CardData.COL_GOLD_BRIGHT, 0.24, 4.2 * w_boost, true)
-					vfx.add_sparks(target["pos"], CardData.COL_WAX_LIGHT, 10 + u_star * 3, 95.0, 260.0, 0.30)
 				_:
 					if chain_hits > 0:
 						vfx.add_beam(muzzle, target["pos"], col, 0.24, 3.6 * w_boost, true)
 						vfx.add_ring(target["pos"], 6.0, (44.0 if aoe > 0.0 else 36.0) * w_boost, col, 0.24, 2.6 * w_boost)
 						vfx.add_sparks(target["pos"], col, 7 + (u_star - 1) * 3, 70.0, 210.0, 0.26)
 					else:
-						vfx.add_projectile(muzzle, target["pos"], col, 0.14, 6.5 * w_boost, "orb")
-						vfx.add_sparks(target["pos"], col, 5 + (u_star - 1) * 2, 60.0, 170.0, 0.22)
+						vfx.add_projectile(muzzle, target["pos"], col, 0.12, 6.5 * w_boost, "orb", target, before)
 
 		var slow_v := float(data.get("slow", 0.0))
 		if slow_v > 0.0:
 			if not bool(target.get("slow_immune", false)):
 				target["freeze"] = maxf(float(target["freeze"]), 2.2)
 				target["slow_pct"] = maxf(float(target.get("slow_pct", 0.0)), slow_v)
-				if vfx != null:
-					vfx.add_ring(target["pos"], 8.0, 42.0, CardData.COL_ICE, 0.28, 2.8)
 
 		var pdps := float(data.get("poison_dps", 0.0))
 		if pdps > 0.0:
@@ -1570,8 +1609,6 @@ func _update_battle(delta: float) -> void:
 			target["poison_source_id"] = uid_fx
 			if bool(data.get("poison_spread", false)):
 				target["poison_spread"] = true
-			if vfx != null:
-				vfx.add_ring(target["pos"], 6.0, 38.0, CardData.COL_POISON, 0.26, 2.4)
 
 		var ab := float(data.get("armor_break", 0.0))
 		if ab > 1.0:
@@ -1632,7 +1669,6 @@ func _cast_unit_ultimate(cell: Vector2i, u: Dictionary, target: Dictionary, u_po
 			skill_col = CardData.COL_ICE
 			if vfx != null:
 				vfx.add_frost_burst(t_pos, 118.0 * boost, 0.56)
-				vfx.add_sparks(t_pos, CardData.COL_ICE, 16, 80.0, 260.0, 0.42)
 			for e: Dictionary in enemies:
 				if not bool(e["dead"]) and e["pos"].distance_to(t_pos) <= 125.0 * boost:
 					_damage_enemy(e, base_dmg * 1.85, true, uid)
@@ -1710,7 +1746,7 @@ func _cast_unit_ultimate(cell: Vector2i, u: Dictionary, target: Dictionary, u_po
 			skill_name = "奥义 · 冰雷天罚"
 			skill_col = CardData.COL_ICE
 			if vfx != null:
-				vfx.add_frost_burst(t_pos, 134.0 * boost, 0.60)
+				vfx.add_frost_burst(t_pos, 58.0 * boost, 0.37)
 			var struck2: Array = []
 			for _k2 in range(5):
 				var nxt2 := _find_nearest_excluding(t_pos, 380.0, struck2)
@@ -1728,7 +1764,7 @@ func _cast_unit_ultimate(cell: Vector2i, u: Dictionary, target: Dictionary, u_po
 			skill_name = "奥义 · 圣殿天震"
 			skill_col = CardData.COL_GOLD_BRIGHT
 			if vfx != null:
-				vfx.add_quake_slam(t_pos, 152.0 * boost, CardData.COL_GOLD_BRIGHT, 0.62)
+				vfx.add_quake_slam(t_pos, 103.0 * boost, CardData.COL_AMBER, 0.47)
 				vfx.add_blade_arc(u_pos, (t_pos - u_pos).angle(), 110.0 * boost, CardData.COL_GOLD_BRIGHT, 0.36, 2.3)
 			_add_shake(0.26, 9.0)
 			for e: Dictionary in enemies:
@@ -1748,12 +1784,11 @@ func _cast_unit_ultimate(cell: Vector2i, u: Dictionary, target: Dictionary, u_po
 					_damage_enemy(e, base_dmg * 1.85, true, uid)
 					if vfx != null:
 						vfx.add_projectile(u_pos + Vector2(0, -18.0), e["pos"], skill_col, 0.16, 8.8, "feather")
-						vfx.add_arcane_nova(e["pos"], 56.0, skill_col, 0.38)
 		"plague_hydra":
 			skill_name = "奥义 · 深渊双蛇噬"
 			skill_col = CardData.COL_POISON
 			if vfx != null:
-				vfx.add_venom_cloud(t_pos, 155.0 * boost, 1.10)
+				vfx.add_venom_cloud(t_pos, 129.0 * boost, 0.63)
 			for e: Dictionary in enemies:
 				if not bool(e["dead"]) and e["pos"].distance_to(t_pos) <= 158.0 * boost:
 					_damage_enemy(e, base_dmg * 2.0, true, uid)
@@ -1766,7 +1801,7 @@ func _cast_unit_ultimate(cell: Vector2i, u: Dictionary, target: Dictionary, u_po
 			skill_col = CardData.COL_WAX_LIGHT
 			if vfx != null:
 				vfx.add_blade_arc(t_pos, -PI * 0.5, 138.0 * boost, CardData.COL_WAX_LIGHT, 0.40, 2.6)
-				vfx.add_quake_slam(t_pos, 148.0 * boost, CardData.COL_GOLD_BRIGHT, 0.58)
+				vfx.add_sparks(t_pos, CardData.COL_AMBER, 14, 95.0, 240.0, 0.32)
 				vfx.add_beam(Vector2(t_pos.x, ROW_YS[0] - 32.0), t_pos, CardData.COL_WAX_LIGHT, 0.38, 6.2, true)
 			_add_shake(0.28, 10.0)
 			for e: Dictionary in enemies:
@@ -1799,7 +1834,7 @@ func _cast_unit_ultimate(cell: Vector2i, u: Dictionary, target: Dictionary, u_po
 	if skill_name != "" and (vfx == null or vfx.ult_cutins.is_empty()):
 		_add_floater(u_pos + Vector2(0, -52.0), skill_name, skill_col, 34)
 
-func _trigger_trap(cell: Vector2i, trigger_enemy: Dictionary) -> void:
+func _trigger_trap(cell: Vector2i, trigger_enemy: Dictionary, source_pos := Vector2.ZERO) -> void:
 	if not grid_traps.has(cell):
 		return
 	var tr: Dictionary = grid_traps[cell]
@@ -1816,8 +1851,10 @@ func _trigger_trap(cell: Vector2i, trigger_enemy: Dictionary) -> void:
 	var base_dmg := float(data["dmg"])
 	var trap_rad_cells := float(data.get("radius_cells", 1.10))
 	var c_pos := _cell_center(cell)
-	if vfx != null and trigger_chain >= 2 and last_trap_pos != Vector2.ZERO and last_trap_pos.distance_to(c_pos) > 10.0:
-		vfx.add_chain_link(last_trap_pos, c_pos)
+	var parent := source_pos if source_pos != Vector2.ZERO else last_trap_pos
+	var lag := minf(0.135, flip_fx.size() * 0.045)
+	if vfx != null and trigger_chain >= 2 and parent != Vector2.ZERO and parent.distance_to(c_pos) > 10.0:
+		vfx.add_chain_link(parent, c_pos, 0.34)
 	last_trap_pos = c_pos
 
 	for fi in range(floaters.size() - 1, -1, -1):
@@ -1825,17 +1862,13 @@ func _trigger_trap(cell: Vector2i, trigger_enemy: Dictionary) -> void:
 			floaters.remove_at(fi)
 
 	flip_fx.append({
-		"pos": c_pos, "t": 0.62, "max_t": 0.62,
-		"id": tid, "name": data["name"], "roman": data.get("roman", ""), "chain": trigger_chain,
+		"pos": c_pos, "t": 0.44 + lag, "max_t": 0.44,
+		"id": base_tid, "name": data["name"], "roman": data.get("roman", ""), "chain": trigger_chain,
 	})
 	if trigger_chain >= 3:
 		_trigger_hitstop("chain")
 	if vfx != null:
-		vfx.add_ring(c_pos, 18.0, 128.0 + float(mini(trigger_chain, 4)) * 22.0, CardData.COL_GOLD_BRIGHT, 0.44, 4.8)
-		vfx.add_ring(c_pos, 10.0, 88.0, CardData.COL_WAX_LIGHT, 0.34, 3.2)
-		vfx.add_sparks(c_pos, CardData.COL_GOLD_BRIGHT, 16 + mini(trigger_chain * 6, 24), 100.0, 320.0, 0.45)
-		vfx.add_sparks(c_pos, CardData.COL_WAX_LIGHT, 8, 80.0, 220.0, 0.36)
-		vfx.add_decal(c_pos, 46.0, Color(0.28, 0.07, 0.05, 0.42), 1.8)
+		vfx.add_decal(c_pos, 38.0, Color(CardData.COL_WAX, 0.31), 0.68)
 		if trigger_chain >= 2:
 			vfx.add_chain_stamp(trigger_chain, mult)
 	if sfx != null:
@@ -1894,10 +1927,7 @@ func _trigger_trap(cell: Vector2i, trigger_enemy: Dictionary) -> void:
 				for d: Vector2i in dirs:
 					var nc := cell + d
 					if grid_traps.has(nc):
-						if vfx != null:
-							vfx.add_beam(c_pos, _cell_center(nc), CardData.COL_GOLD_BRIGHT, 0.34, 4.4, true)
-							vfx.add_chain_link(c_pos, _cell_center(nc))
-						_trigger_trap(nc, trigger_enemy)
+						_trigger_trap(nc, trigger_enemy, c_pos)
 			"chalice_doom":
 				var chalice_kills := 0
 				for e: Dictionary in enemies:
@@ -2120,13 +2150,13 @@ func _finish_wave() -> void:
 			if relic_choices.size() > 0:
 				pending_card_pick_after_relic = true
 				phase = Phase.RELIC_PICK
-				_show_toast("击败守关妖王！请先选择 1 件法器")
+				_show_toast("妖王已伏，选一道赐福")
 				_save_run_checkpoint()
 				return
 		else:
 			stardust += 120
 			mana += 2
-			_add_floater(Vector2(VIEW_W * 0.5, 420.0), "法器已满 · 转化 +120星屑 +2灵气", CardData.COL_GOLD_BRIGHT, 24)
+			_add_floater(Vector2(VIEW_W * 0.5, 420.0), "赐福已满 · 星屑 +120  灵气 +2", CardData.COL_GOLD_BRIGHT, 24)
 
 	_enter_card_pick("第 %d 波捷报 · 灵气 +%d，请择 1 张牌入库" % [wave, max_mana_per_wave + bonus_mana])
 
@@ -2309,7 +2339,7 @@ func _enqueue_play_fly(cid: String, mode: String, from_pos: Vector2, to_pos: Vec
 	if grimoire_fx != null:
 		if mode == "spell":
 			var sp_col := CardData.COL_WAX_LIGHT if cid == "soul_harvest" or cid == "trap_echo" else (CardData.COL_STORM if cid == "draw_tome" else CardData.COL_GOLD_BRIGHT)
-			grimoire_fx.spawn_spell_ritual(to_pos, sp_col, maxf(0.72, dur + 0.26))
+			grimoire_fx.spawn_spell_ritual(to_pos, sp_col, dur)
 		elif mode == "trap":
 			grimoire_fx.emit_card_dust(from_pos, CardData.COL_WAX_LIGHT, 8, 45.0, 140.0, 0.44)
 		else:
@@ -2397,8 +2427,6 @@ func _try_play_card(idx: int, cell: Vector2i) -> void:
 			selected_hand_idx = -1
 			var fly_dur := 0.16 if from_drag else 0.25
 			_enqueue_play_fly(cid, "fusion" if card_tier >= 2 else "unit", origin, _cell_center(cell), fly_dur)
-			if vfx != null:
-				vfx.add_card_slam(_cell_center(cell), data.get("color", CardData.COL_GOLD_FX))
 			var u_entry := {
 				"id": base_cid, "upgraded": is_up, "weapons": [],
 				"cd": 0.25, "kick": 1.0, "flash": 0.8, "recoil": Vector2.ZERO,
@@ -2494,8 +2522,6 @@ func _try_play_card(idx: int, cell: Vector2i) -> void:
 		selected_hand_idx = -1
 		var fly_dur := 0.19 if from_drag else 0.29
 		_enqueue_play_fly(cid, "trap", origin, _cell_center(cell), fly_dur)
-		if vfx != null:
-			vfx.add_card_slam(_cell_center(cell), CardData.COL_WAX_LIGHT)
 		grid_traps[cell] = {
 			"id": cid, "place_delay": fly_dur * 0.85, "place_t": 0.24, "place_max": 0.24,
 			"impact_done": false,
@@ -2535,7 +2561,6 @@ func _try_play_card(idx: int, cell: Vector2i) -> void:
 				selected_hand_idx = -1
 				_enqueue_play_fly(cid, "spell", origin, Vector2(VIEW_W * 0.5, 580.0), 0.56)
 				_draw_cards(draw_n)
-				_add_floater(Vector2(VIEW_W * 0.5, 520.0), "%s · 立刻抽 %d 张!" % [str(data["name"]), draw_n], CardData.COL_GOLD_BRIGHT, 28)
 				if sfx != null:
 					sfx.play_ui_click()
 				_show_toast("%s：抽取 %d 张" % [str(data["name"]), draw_n])
@@ -2547,7 +2572,6 @@ func _try_play_card(idx: int, cell: Vector2i) -> void:
 				selected_hand_idx = -1
 				_enqueue_play_fly(cid, "spell", origin, Vector2(VIEW_W * 0.5, 580.0), 0.56)
 				chain_bonus_mult += add_m
-				_add_floater(Vector2(VIEW_W * 0.5, 520.0), "%s · 连锁倍率 +%d%%!" % [str(data["name"]), int(roundf(add_m * 100.0))], CardData.COL_GOLD_BRIGHT, 28)
 				if vfx != null:
 					vfx.trigger_flash(CardData.COL_GOLD_FX, 0.20)
 				if sfx != null:
@@ -2571,9 +2595,6 @@ func _try_play_card(idx: int, cell: Vector2i) -> void:
 							harvested += 1
 				if harvested > 0:
 					mana += harvested
-					_add_floater(GRID_RECT.get_center(), "%s · 斩杀回灵 +%d!" % [str(data["name"]), harvested], CardData.COL_GOLD_BRIGHT, 28)
-				else:
-					_add_floater(GRID_RECT.get_center(), "%s · 全屏 %d 伤!" % [str(data["name"]), int(sh_dmg)], CardData.COL_WAX_LIGHT, 28)
 				if vfx != null:
 					vfx.trigger_flash(CardData.COL_WAX_LIGHT, 0.18)
 				if sfx != null:
@@ -2606,7 +2627,6 @@ func _try_play_card(idx: int, cell: Vector2i) -> void:
 					empty_cells.remove_at(pick_i)
 					grid_traps[ec] = {"id": echo_traps[k], "place_delay": 0.14, "place_t": 0.24, "place_max": 0.24, "impact_done": false}
 					placed += 1
-				_add_floater(Vector2(VIEW_W * 0.5, 520.0), "%s · 自动埋设 %d 暗牌!" % [str(data["name"]), placed], CardData.COL_WAX_LIGHT, 28)
 				if sfx != null:
 					sfx.play_trap_place()
 				_show_toast("%s：已在 %d 处自动埋下暗牌" % [str(data["name"]), placed])
@@ -2896,14 +2916,13 @@ func _input(event: InputEvent) -> void:
 				sfx.play_ui_click()
 			return
 		if phase == Phase.TITLE and (event.keycode == KEY_ENTER or event.keycode == KEY_SPACE or event.keycode == KEY_KP_ENTER):
-			# Keep the keyboard shortcut aligned with the primary title action. A
-			# resumable run should reopen its checkpoint directly, while a fresh
-			# profile enters the hub to begin the first run.
+			if transition_director != null and transition_director.has_method("is_busy") and transition_director.is_busy():
+				return
 			if resume_available and _load_run_save():
 				if sfx != null:
 					sfx.play_ui_click()
 			else:
-				_enter_world_hub()
+				_enter_from_title()
 			return
 		if phase == Phase.PROLOGUE and (event.keycode == KEY_ENTER or event.keycode == KEY_SPACE or event.keycode == KEY_KP_ENTER):
 			_advance_prologue()
@@ -3243,6 +3262,8 @@ func _handle_click(pos: Vector2) -> void:
 		return
 
 	if phase == Phase.TITLE:
+		if transition_director != null and transition_director.has_method("is_busy") and transition_director.is_busy():
+			return
 		if _top_safe_rect(BTN_TITLE_MUTE).has_point(pos):
 			if sfx != null:
 				sfx.toggle_mute()
@@ -3255,13 +3276,26 @@ func _handle_click(pos: Vector2) -> void:
 						sfx.play_ui_click()
 					return
 			if BTN_TITLE_CONTINUE.has_point(pos):
-				_enter_prologue()
+				_enter_prologue("pact")
 				return
 			return
-		_enter_world_hub()
+		if sfx != null:
+			sfx.play_title_enter()
+		_enter_from_title()
 		return
 
 	if phase == Phase.WORLD_HUB:
+		if transition_director != null and transition_director.has_method("is_busy") and transition_director.is_busy():
+			return
+		if hub_intro_open:
+			if BTN_HUB_INTRO_OK.has_point(pos) or not HUB_INTRO_RECT.has_point(pos):
+				hub_intro_open = false
+				hub_intro_seen = true
+				if not suppress_run_save:
+					_save_meta_save()
+				if sfx != null:
+					sfx.play_ui_click()
+			return
 		if _top_safe_rect(BTN_HUB_TOP_MENU).has_point(pos):
 			menu_open = true
 			if sfx != null:
@@ -3276,8 +3310,14 @@ func _handle_click(pos: Vector2) -> void:
 			if resume_available and _load_run_save():
 				if sfx != null:
 					sfx.play_ui_click()
+			elif prologue_seen:
+				_transit_to("初 始 契 约", "「择一份旧世誓约，开启牌桌试炼」", func() -> void:
+					phase = Phase.PACT_PICK
+					pact_enter_t = 0.0
+					hover_pick_idx = -1
+				)
 			else:
-				_enter_prologue()
+				_enter_prologue("pact")
 			return
 		if resume_available and BTN_HUB_NEW.has_point(pos):
 			confirm_new_game = not confirm_new_game
@@ -3285,7 +3325,14 @@ func _handle_click(pos: Vector2) -> void:
 				_show_toast("再次点击以清除旧牌局并开启新局")
 			else:
 				_clear_run_save()
-				_enter_prologue()
+				if prologue_seen:
+					_transit_to("初 始 契 约", "「重洗命运牌库，再启钟楼试炼」", func() -> void:
+						phase = Phase.PACT_PICK
+						pact_enter_t = 0.0
+						hover_pick_idx = -1
+					)
+				else:
+					_enter_prologue("pact")
 			return
 		if BTN_HUB_ARCHIVE.has_point(pos):
 			phase = Phase.ARCHIVE
@@ -3340,7 +3387,7 @@ func _handle_click(pos: Vector2) -> void:
 			phase = Phase.WORLD_HUB
 			return
 		if _top_safe_rect(BTN_CHRONICLE_REPLAY).has_point(pos):
-			_enter_prologue()
+			_enter_prologue("chronicle")
 			return
 		if Rect2(76.0, 132.0, 272.0, 50.0).has_point(pos):
 			if chronicle_page != 0:
@@ -3361,12 +3408,10 @@ func _handle_click(pos: Vector2) -> void:
 		return
 
 	if phase == Phase.PROLOGUE:
+		if transition_director != null and transition_director.has_method("is_busy") and transition_director.is_busy():
+			return
 		if _top_safe_rect(BTN_PROLOGUE_SKIP).has_point(pos):
-			phase = Phase.PACT_PICK
-			pact_enter_t = 0.0
-			hover_pick_idx = -1
-			if sfx != null:
-				sfx.play_page_turn(1)
+			_finish_prologue()
 			return
 		_advance_prologue()
 		return
@@ -3449,9 +3494,9 @@ func _handle_click(pos: Vector2) -> void:
 					sfx.play_ui_click()
 				if pending_card_pick_after_relic:
 					pending_card_pick_after_relic = false
-					_enter_card_pick("获得法器【%s】，请择 1 张牌入库" % rname)
+					_enter_card_pick("获得赐福「%s」，选一张牌入库" % rname)
 				else:
-					_advance_to_next_wave("获得法器【%s】，进入第 %d 波" % [rname, wave + 1])
+					_advance_to_next_wave("获得赐福「%s」，进入第 %d 波" % [rname, wave + 1])
 				return
 		return
 
@@ -3879,8 +3924,13 @@ func _pick_card_rect(idx: int, total: int) -> Rect2:
 	return Rect2(start_x + float(idx) * (cw + gap), y, cw, ch)
 
 func _add_shake(duration: float, strength: float) -> void:
-	shake_timer = maxf(shake_timer, duration)
-	shake_strength = maxf(shake_strength, strength)
+	# 连续小命中不延长大幅震动。用当前剩余振幅交接，避免继承上次妖王的震幅。
+	var amplitude := minf(6.5, strength * 0.54)
+	if shake_timer > 0.0 and amplitude <= shake_strength * shake_timer / _shake_duration:
+		return
+	_shake_duration = minf(0.21, duration)
+	shake_timer = _shake_duration
+	shake_strength = amplitude
 
 func _trigger_hitstop(kind: String) -> void:
 	# One entry point keeps combat punctuation legible and prevents a chain of
@@ -3967,11 +4017,8 @@ func _add_floater(pos: Vector2, text: String, col: Color, size: int) -> void:
 
 func _add_damage_floater(enemy: Dictionary, damage: float, damage_kind: String) -> void:
 	var enemy_pos: Vector2 = enemy.get("pos", Vector2.ZERO)
-	var fallback_key := "%s_%d_%d" % [str(enemy.get("kind", "enemy")), int(roundf(enemy_pos.x)), int(roundf(enemy_pos.y))]
-	var enemy_key := str(enemy.get("fx_uid", fallback_key))
-	var key := enemy_key + ":" + damage_kind
 	for f: Dictionary in floaters:
-		if str(f.get("damage_key", "")) == key and float(f.get("age", 1.0)) <= 0.15:
+		if is_same(f.get("enemy"), enemy) and f.get("damage_kind") == damage_kind and float(f.get("age", 1.0)) <= 0.15:
 			var total := float(f.get("damage_total", 0.0)) + damage
 			f["damage_total"] = total
 			f["text"] = str(int(roundf(total)))
@@ -3979,21 +4026,38 @@ func _add_damage_floater(enemy: Dictionary, damage: float, damage_kind: String) 
 			f["max_t"] = maxf(float(f.get("max_t", 0.0)), 0.78)
 			f["age"] = 0.0
 			return
+	# 新的一击到来时，让上一笔迅速退场，防止反复占用相邻敌人的空间。
+	for old: Dictionary in floaters:
+		if is_same(old.get("enemy"), enemy):
+			old.t = minf(old.t, 0.12)
 	var tint := CardData.COL_UI_DANGER if damage_kind == "chain" or damage_kind == "execute" else (CardData.COL_GOLD_BRIGHT if damage_kind == "crit" else CardData.COL_IVORY_LIGHT)
 	var size := 28 if damage_kind == "execute" else (24 if damage_kind == "chain" else (23 if damage_kind == "crit" else 20))
 	_add_floater(enemy["pos"] + Vector2(rng.randf_range(-28, 28), rng.randf_range(-34, -20)), str(int(roundf(damage))), tint, size)
 	if not floaters.is_empty():
-		floaters[-1]["damage_key"] = key
+		floaters[-1]["enemy"] = enemy
+		floaters[-1]["pos"] = enemy_pos + Vector2.UP * 36
+		floaters[-1]["vx"] *= 0.22
+		floaters[-1]["vy"] = -76.0
+		floaters[-1]["grav"] = 78.0
 		floaters[-1]["damage_kind"] = damage_kind
 		floaters[-1]["damage_total"] = damage
 
 func _update_fx(delta: float) -> void:
 	for i in range(flip_fx.size() - 1, -1, -1):
-		flip_fx[i]["t"] = float(flip_fx[i]["t"]) - delta
+		var remaining := float(flip_fx[i]["t"])
+		flip_fx[i]["t"] = remaining - delta
+		# 折到最窄一帧时破蜡，后继暗牌逐张起势。
+		var edge := float(flip_fx[i]["max_t"]) * 0.80
+		if remaining > edge and remaining - delta <= edge and vfx != null:
+			var pos: Vector2 = flip_fx[i]["pos"]
+			vfx.add_dissolve_burst(pos, 56.0, CardData.COL_GOLD_BRIGHT, CardData.COL_WAX_LIGHT, 0.25)
+			vfx.add_sparks(pos, CardData.COL_BRASS_LIGHT, 9, 100.0, 245.0, 0.29)
 		if float(flip_fx[i]["t"]) <= 0.0:
 			flip_fx.remove_at(i)
 	for i in range(floaters.size() - 1, -1, -1):
 		var f: Dictionary = floaters[i]
+		if f.has("enemy") and f.age == 0.0 and not vfx.pending_visual(f.enemy).is_empty():
+			continue
 		f["t"] = float(f["t"]) - delta
 		var age := float(f.get("age", 0.0)) + delta
 		f["age"] = age
@@ -4031,7 +4095,9 @@ func _draw() -> void:
 	_wordmark.visible = phase == Phase.TITLE and not menu_open
 	var shake_off := Vector2.ZERO
 	if shake_timer > 0.0:
-		shake_off = Vector2(rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0)) * shake_strength
+		var elapsed := _shake_duration - shake_timer
+		var envelope := pow(shake_timer / maxf(0.001, _shake_duration), 2.0)
+		shake_off = Vector2(0.54 * sin(93.0 * elapsed), cos(110.0 * elapsed)) * shake_strength * envelope
 	_frame_shake = shake_off
 	draw_set_transform(shake_off, 0.0, Vector2.ONE)
 
@@ -4053,6 +4119,7 @@ func _draw() -> void:
 	# Keep the battle HUD out of title, hub and archive surfaces. It used to be
 	# painted underneath every modal, which made dense text compete with cards.
 	var effects_visible := show_battle_surface and not menu_open and not codex_open and codex_open_t <= 0.01 and inspect_card_id.is_empty()
+	_combat_art.visible = effects_visible
 	_combat_ink.visible = effects_visible
 	_vfx_shader_layer.sync_from_vfx(vfx if effects_visible else null, shake_off, global_time)
 	if show_battle_surface:
@@ -4061,7 +4128,6 @@ func _draw() -> void:
 		if grimoire_fx != null:
 			grimoire_fx.draw_spell_rituals(self)
 		_draw_play_fly_fx()
-		_draw_fx()
 		# Cut travelling VFX at the painted rail. Health and notices never inherit camera shake.
 		draw_set_transform(Vector2.ZERO)
 		_draw_battle_header()
@@ -4153,10 +4219,13 @@ func _draw_world_hub_overlay() -> void:
 	var bob := sin(global_time * 1.26) * 2.8
 	_soft_pool(Vector2(360, 306), Vector2(566, 646), Color(CardData.COL_UI_PRIMARY, 0.37))
 	_soft_pool(Vector2(360, 502), Vector2(520, 112), Color(CardData.COL_INK, 0.70))
-	if _hub_portrait_sprite != null and show_tex != null and not menu_open and inspect_card_id == "":
-		var hub_rect := Rect2(200, 74 + bob, 320, 456)
+	var hub_a := clampf(hub_enter_t / 0.42, 0.0, 1.0)
+	var btn_u := clampf((hub_enter_t - 0.16) / 0.48, 0.0, 1.0)
+	var btn_dy := (1.0 - (1.0 - pow(1.0 - btn_u, 3.0))) * 22.0
+	if _hub_portrait_sprite != null and show_tex != null and not menu_open and inspect_card_id == "" and not hub_intro_open:
+		var hub_rect := Rect2(200, 74 + bob + (1.0 - hub_a) * 14.0, 320, 456)
 		CardShowcase.configure_portrait_sprite(_hub_portrait_sprite, show_tex, hub_rect, _hub_shader_mat, global_time, CardData.COL_GOLD_BRIGHT, true)
-		_hub_portrait_sprite.modulate = Color.WHITE
+		_hub_portrait_sprite.modulate = Color(1.0, 1.0, 1.0, hub_a)
 		_hub_portrait_sprite.visible = true
 	elif _hub_portrait_sprite != null:
 		_hub_portrait_sprite.visible = false
@@ -4169,27 +4238,74 @@ func _draw_world_hub_overlay() -> void:
 	TarotRenderer.draw_tool_icon(self, _top_safe_rect(BTN_HUB_TOP_MENU), "gear")
 	_draw_audio_icon(BTN_HUB_TOP_MUTE)
 
-	# 角色铭牌与神秘学低语
+	# 角色铭牌与神秘学低语（随入殿转场优雅渐显）
 	var show_name := "%s · %s" % [str(show_codex.get("true_name", "")), str(show_codex.get("title", ""))] if not show_codex.is_empty() else "钟楼圣殿 · 主厅"
 	var show_quote := str(show_codex.get("deploy_line", "牌桌已为你留座，执牌人。")) if not show_codex.is_empty() else "牌桌已为你留座，执牌人。"
-	_txt_fit(Vector2(360, 557), show_name, 540, 27, CardData.COL_UI_PRIMARY, 18)
-	_txt_fit(Vector2(360, 598), show_quote, 550, 18, CardData.COL_UI_TEXT, 14)
+	_txt_fit(Vector2(360, 557 + btn_dy * 0.4), show_name, 540, 27, Color(CardData.COL_UI_PRIMARY.r, CardData.COL_UI_PRIMARY.g, CardData.COL_UI_PRIMARY.b, hub_a), 18)
+	_txt_fit(Vector2(360, 598 + btn_dy * 0.4), show_quote, 550, 18, Color(CardData.COL_UI_TEXT.r, CardData.COL_UI_TEXT.g, CardData.COL_UI_TEXT.b, hub_a), 14)
 
 	var table_label := "继续牌局 · 第 %d 波" % resume_wave if resume_available else "入 座 开 局"
-	TarotRenderer.draw_ornate_button(self, BTN_HUB_TABLE, font, table_label, 25, "crimson", true, 0.52 + 0.28 * sin(global_time * 3.0))
+	var off_btn := Vector2(0.0, btn_dy)
+	TarotRenderer.draw_ornate_button(self, Rect2(BTN_HUB_TABLE.position + off_btn, BTN_HUB_TABLE.size), font, table_label, 25, "crimson", true, 0.52 + 0.28 * sin(global_time * 3.0))
 	if resume_available:
-		TarotRenderer.draw_ornate_button(self, BTN_HUB_NEW, font, "开启新牌局", 16, "slate", true)
+		TarotRenderer.draw_ornate_button(self, Rect2(BTN_HUB_NEW.position + off_btn, BTN_HUB_NEW.size), font, "开启新牌局", 16, "slate", true)
 
-	TarotRenderer.draw_ornate_button(self, BTN_HUB_ARCHIVE, font, "《缄默法典》", 19, "gold", true)
-	TarotRenderer.draw_ornate_button(self, BTN_HUB_CHRONICLE, font, "《钟楼纪事》", 19, "gold", true)
-	TarotRenderer.draw_ornate_button(self, BTN_HUB_PACT, font, "初始契约", 18, "slate", true)
-	TarotRenderer.draw_ornate_button(self, BTN_HUB_MENU, font, "系统菜单", 18, "slate", true)
-	TarotRenderer.draw_ornate_button(self, BTN_HUB_RACE, font, "星轨竞速", 20, "gold", true, 0.36 + 0.24 * sin(global_time * 2.6 + 1.1))
+	TarotRenderer.draw_ornate_button(self, Rect2(BTN_HUB_ARCHIVE.position + off_btn, BTN_HUB_ARCHIVE.size), font, "《缄默法典》", 19, "gold", true)
+	TarotRenderer.draw_ornate_button(self, Rect2(BTN_HUB_CHRONICLE.position + off_btn, BTN_HUB_CHRONICLE.size), font, "《钟楼纪事》", 19, "gold", true)
+	TarotRenderer.draw_ornate_button(self, Rect2(BTN_HUB_PACT.position + off_btn, BTN_HUB_PACT.size), font, "初始契约", 18, "slate", true)
+	TarotRenderer.draw_ornate_button(self, Rect2(BTN_HUB_MENU.position + off_btn, BTN_HUB_MENU.size), font, "系统菜单", 18, "slate", true)
+	TarotRenderer.draw_ornate_button(self, Rect2(BTN_HUB_RACE.position + off_btn, BTN_HUB_RACE.size), font, "星轨竞速", 20, "gold", true, 0.36 + 0.24 * sin(global_time * 2.6 + 1.1))
 	if race_matches > 0:
 		var badge_txt := "✦ %d胜 / %d战" % [race_wins, race_matches] if race_wins > 0 else "✦ %d战" % race_matches
-		var br := Rect2(BTN_HUB_RACE.end.x - 108.0, BTN_HUB_RACE.position.y - 12.0, 102.0, 22.0)
+		var br := Rect2(BTN_HUB_RACE.end.x - 108.0, BTN_HUB_RACE.position.y - 12.0 + btn_dy, 102.0, 22.0)
 		TarotRenderer.draw_sleek_pill(self, br, Color(0.22, 0.08, 0.05, 0.94), CardData.COL_GOLD_BRIGHT, 1.0)
 		TarotRenderer.draw_text_fit(self, font, br.get_center(), badge_txt, br.size.x - 12.0, 11, CardData.COL_GOLD_BRIGHT, 9, 0.8)
+
+	if hub_intro_open:
+		_draw_hub_intro_modal()
+
+func _draw_hub_intro_modal() -> void:
+	draw_rect(Rect2(0.0, 0.0, VIEW_W, VIEW_H), Color(0.015, 0.011, 0.009, 0.78), true)
+	var box := HUB_INTRO_RECT
+	var mtex := TarotRenderer.get_tex("res://assets/ui/modal_bg.png")
+	if mtex != null:
+		# 3-Slice 竖向等比绘制青石红蜡石碑（顶部红蜡火漆印 100% 正圆零拉伸！）
+		var tw := float(mtex.get_width())
+		var th := float(mtex.get_height())
+		var s := box.size.x / maxf(1.0, tw)
+		var src_top_h := 196.0
+		var src_bot_h := 160.0
+		var src_mid_h := th - src_top_h - src_bot_h
+		var dst_top_h := src_top_h * s
+		var dst_bot_h := src_bot_h * s
+		var dst_mid_h := maxf(0.0, box.size.y - dst_top_h - dst_bot_h)
+		draw_texture_rect_region(mtex, Rect2(box.position.x, box.position.y, box.size.x, dst_top_h), Rect2(0.0, 0.0, tw, src_top_h))
+		var cut_h := minf(src_mid_h, dst_mid_h / s)
+		draw_texture_rect_region(mtex, Rect2(box.position.x, box.position.y + dst_top_h, box.size.x, dst_mid_h), Rect2(0.0, src_top_h + (src_mid_h - cut_h) * 0.5, tw, cut_h))
+		draw_texture_rect_region(mtex, Rect2(box.position.x, box.end.y - dst_bot_h, box.size.x, dst_bot_h), Rect2(0.0, th - src_bot_h, tw, src_bot_h))
+	else:
+		TarotRenderer.draw_ornate_panel(self, box, Color(0.14, 0.11, 0.075, 0.98), Color(0.05, 0.038, 0.028, 0.99), CardData.COL_GOLD_FX, true)
+
+	var cx := VIEW_W * 0.5
+	_txt_center(Vector2(cx, box.position.y + 150.0), "钟 楼 圣 殿 · 入 殿 导 览", 25, CardData.COL_GOLD_BRIGHT)
+	_draw_engraved_divider(box.position.x + 112.0, box.end.x - 112.0, box.position.y + 178.0, 0.62, true)
+	_txt_fit(Vector2(cx, box.position.y + 206.0), "执牌人，这里是你的圣殿中枢，可随时前往三处试炼：", box.size.x - 168.0, 15, CardData.COL_IVORY_LIGHT, 12)
+
+	var entries: Array[Array] = [
+		["⚔  入座开局 · 主线牌桌", "缔结初始契约，召唤神兽、升星融合并埋设暗牌抵御十波妖潮。"],
+		["✦  星轨竞速 · 三轮赛马", "上/中/下三档座驾田忌博弈，以 1~13 牌型与秘仪冲刺苍穹星门。"],
+		["❖  缄默法典 & 钟楼纪事", "随时翻阅全部守卫图鉴、融合配方，或重温序章与庄家手记。"],
+	]
+	var in_l := box.position.x + 106.0
+	var in_w := box.size.x - 212.0
+	for i in range(entries.size()):
+		var ey := box.position.y + 244.0 + float(i) * 116.0
+		TarotRenderer.draw_text_fit(self, font, Vector2(cx, ey + 18.0), str(entries[i][0]), in_w - 16.0, 19, CardData.COL_GOLD_BRIGHT, 14, 1.0)
+		_draw_wrapped_lines(cx, ey + 50.0, str(entries[i][1]), 22, 24.0, 15, CardData.COL_IVORY_LIGHT)
+		if i < entries.size() - 1:
+			_draw_engraved_divider(in_l + 24.0, in_l + in_w - 24.0, ey + 96.0, 0.42, false)
+
+	TarotRenderer.draw_ornate_button(self, BTN_HUB_INTRO_OK, font, "知 晓 · 步 入 圣 殿", 20, "crimson", true, 0.58 + 0.30 * sin(global_time * 3.8))
 
 
 func _draw_chronicle_overlay() -> void:
@@ -4294,7 +4410,7 @@ func _draw_relic_bar() -> void:
 	if count > 1:
 		for side in [-1, 1]:
 			TarotRenderer.draw_fade_rule(self, label + Vector2(73 * side, 0), 76, Color(CardData.COL_BRASS_LIGHT, 0.74))
-		_txt_center(label, "法 器", 18, CardData.COL_UI_PRIMARY)
+		_txt_center(label, "赐 福", 18, CardData.COL_UI_PRIMARY)
 	_draw_relic_resonance_links()
 	for i in range(count):
 		var rc := _relic_slot_center(i)
@@ -4312,7 +4428,7 @@ func _draw_relic_bar() -> void:
 			draw_line(rc + Vector2(-14, 14), rc + Vector2(14, -14), CardData.COL_UI_MUTED, 2.4, true)
 		var ink := CardData.COL_GOLD_BRIGHT if active else CardData.COL_UI_TEXT
 		if count == 1:
-			var title := "法器 · " + str(data["name"])
+			var title := "赐福 · " + str(data["name"])
 			var benefit := str(data["short"])
 			if spent:
 				benefit = "下波恢复" if rid == "hourglass" else "本局已用"
@@ -4344,7 +4460,7 @@ func _draw_relic_resonance_links() -> void:
 		var control := start.lerp(target, 0.5) + Vector2(0.0, -38.0)
 		var p0 := start.lerp(control, 0.0).lerp(control.lerp(target, 0.0), 0.0)
 		var p1 := start.lerp(control, 0.18).lerp(control.lerp(target, 0.18), 0.18)
-		var fade := remain * (0.72 + 0.28 * sin(global_time * 18.0))
+		var fade := 0.78 * remain * remain
 		draw_line(p0, p1, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, fade * 0.88), 4.0)
 		for seg in range(1, 6):
 			var u0 := float(seg) / 6.0
@@ -4363,7 +4479,7 @@ func _draw_status_strip() -> void:
 		_soft_pool(meter.get_center(), Vector2(248, 74), Color(CardData.COL_UI_DANGER, 0.30 + 0.10 * sin(global_time * 4.0)))
 	_txt_center(Vector2(76, y - 6), "道心", 21, CardData.COL_UI_PRIMARY)
 	_txt_fit(Vector2(188, y - 6), "%d / %d" % [hp, MAX_HP], 150, 22, CardData.COL_UI_TEXT, 16)
-	TarotRenderer.draw_vitality_meter(self, meter, float(hp) / MAX_HP)
+	TarotRenderer.draw_vitality_meter(self, meter, float(hp) / MAX_HP, hp_display / MAX_HP, global_time)
 	TarotRenderer.draw_mana_orb(self, font, Vector2(68, y + 82), 26, mana)
 	_txt_center(Vector2(122, y + 82), "灵气", 19, CardData.COL_UI_TEXT)
 	TarotRenderer.draw_icon_star(self, Vector2(184, y + 82), 12, CardData.COL_UI_PRIMARY)
@@ -4378,7 +4494,9 @@ func _boss_title() -> String:
 func _draw_info_banner() -> void:
 	var boss := _find_active_boss()
 	if not boss.is_empty():
-		TarotRenderer.draw_ornate_hp_bar(self, font, BOSS_BAR, ceili(boss["hp"]), int(boss["max_hp"]), _boss_title())
+		var b_max := maxf(1.0, float(boss["max_hp"]))
+		var b_trail := float(boss.get("hp_trail", boss["hp"])) / b_max
+		TarotRenderer.draw_ornate_hp_bar(self, font, BOSS_BAR, ceili(boss["hp"]), int(boss["max_hp"]), _boss_title(), b_trail, global_time)
 		return
 	if vfx != null and (not vfx.ult_cutins.is_empty() or not vfx.banners.is_empty()):
 		return
@@ -4557,7 +4675,7 @@ func _draw_grid() -> void:
 					var p_scale := 1.0
 					if pt > 0.0:
 						var pu := 1.0 - pt / pmax
-						p_scale = 1.0 + sin(pu * PI) * 0.14 * (1.0 - pu)
+						p_scale = 1.0 + 0.06 * pow(1.0 - pu, 3.0)
 					var pulse_t := 0.35 + sin(global_time * 4.2 + float(r + c)) * 0.25 + (0.45 if pt > 0.0 else 0.0)
 					var cell_q := _cell_quad(cell, 4.0)
 					TarotRenderer.draw_perspective_trap_tile(self, cell_q, pulse_t, str(tdata.get("trigger", "step")), phase == Phase.BATTLE, global_time, p_scale)
@@ -4567,7 +4685,7 @@ func _draw_grid() -> void:
 				var s_del := float(u.get("spawn_delay", 0.0))
 				var showing_prev := (s_del > 0.0 and u.has("prev_id"))
 				var draw_uid: String = str(u.get("prev_id", "")) if showing_prev else (str(u["id"]) + ("+" if bool(u.get("upgraded", false)) else ""))
-				if draw_uid != "":
+				if draw_uid != "" and (s_del <= 0.0 or showing_prev):
 					var u_star := 1 if showing_prev else _unit_star(u)
 					var u_stats: Dictionary = _card_def(draw_uid) if showing_prev else _unit_stats(u)
 					var ac: Color = u_stats.get("accent", u_stats.get("color", CardData.COL_GOLD_FX))
@@ -4580,11 +4698,8 @@ func _draw_grid() -> void:
 					var eq_weapons: Array = [] if showing_prev else u.get("weapons", [])
 					if s_del <= 0.0 and st > 0.0:
 						var su := clampf(1.0 - st / smax, 0.0, 1.0)
-						var drop_y := -32.0 * pow(maxf(0.0, 1.0 - su * 2.4), 2.0)
-						var sq_wave := sin(clampf((su - 0.18) / 0.82, 0.0, 1.0) * PI * 1.4) * exp(-su * 3.0)
-						var sx := 1.0 + sq_wave * 0.18
-						var sy := 1.0 - sq_wave * 0.14
-						draw_set_transform(_frame_shake + cc + Vector2(0.0, drop_y), 0.0, Vector2(sx, sy))
+						var settle := pow(1.0 - smoothstep(0.0, 0.52, su), 2.0)
+						draw_set_transform(_frame_shake + cc + Vector2(0, 3 * settle), 0.0, Vector2(1.0 + 0.045 * settle, 1.0 - 0.075 * settle))
 						TarotRenderer.draw_board_medallion_guardian(self, font, Vector2.ZERO, row_ratio, draw_uid, u_star, float(u.get("kick", 0.0)), float(u.get("flash", 0.0)), global_time, rec, ac, mp_cur, mp_max, eq_weapons, uname)
 						draw_set_transform(_frame_shake, 0.0, Vector2.ONE)
 					else:
@@ -4608,27 +4723,9 @@ func _draw_grid() -> void:
 		if not bool(e["dead"]):
 			var ty := clampf((float(e["pos"].y) - ROW_YS[0]) / (ROW_YS[ROWS] - ROW_YS[0]), 0.0, 1.0)
 			var sc := lerpf(0.90, 1.15, ty) * float(e.get("scale_extra", 1.0))
-			TarotRenderer.draw_enemy(
-				self, e["pos"], e["kind"],
-				float(e["hp"]) / float(e["max_hp"]),
-				float(e["flash"]), float(e["wobble"]),
-				float(e["freeze"]) > 0.0, sc,
-				float(e["root"]) > 0.0, float(e["vuln"]) > 1.05,
-				float(e.get("poison_t", 0.0)) > 0.0
-			)
-			var enemy_badges: Array = []
-			if e["kind"] == "golem" or e["kind"] == "boss" or e["kind"] == "boss_final":
-				enemy_badges.append("甲")
-			if float(e["freeze"]) > 0.0:
-				enemy_badges.append("冰")
-			if float(e["root"]) > 0.0:
-				enemy_badges.append("定")
-			if float(e.get("poison_t", 0.0)) > 0.0:
-				enemy_badges.append("毒")
-			if float(e["vuln"]) > 1.05:
-				enemy_badges.append("伤")
-			var badge_y := float(e["pos"].y) + (84.0 if (e["kind"] == "boss" or e["kind"] == "boss_final") else 50.0)
-			TarotRenderer.draw_enemy_status_badges(self, font, e["pos"], enemy_badges, badge_y)
+			var pending := vfx.pending_visual(e)
+			TarotRenderer.draw_enemy(self, e.pos, e.kind, e.hp / e.max_hp, pending.get("flash", e.flash), e.wobble,
+				pending.get("freeze", e.freeze) > 0, sc, e.root > 0, e.vuln > 1.05, pending.get("poison_t", e.poison_t) > 0, false)
 
 	# 备战阶段：提前标出下一波来袭列，辅助玩家布阵
 	if phase == Phase.PREP and not wave_preview_lanes.is_empty():
@@ -4775,7 +4872,7 @@ func _draw_card_transformed(cid: String, center: Vector2, rot: float, scale_val:
 	var draw_center := center + Vector2(cursor_tilt.x * 3.0, lift_y + cursor_tilt.y * 2.0)
 	draw_set_transform(_frame_shake + draw_center, rot + tilt_rot, Vector2(draw_sx, draw_sy))
 	if flip_t < 0.5:
-		TarotRenderer.draw_card_back(self, local_rect, 0.60 + flip_sin * 0.35)
+		TarotRenderer.draw_card_back(self, local_rect, 0.60 + flip_sin * 0.35, alpha)
 	else:
 		_draw_card_visual(cid, local_rect, is_sel or ptr_hovered, alpha, compact, can_fuse_board, can_fuse_hand, affordable)
 		TarotRenderer.draw_card_holo_foil(self, local_rect, cursor_tilt, global_time + float(abs(cid.hash()) % 11) * 0.37, CardData.is_upgraded_id(cid), ptr_hovered or is_sel, alpha)
@@ -4843,7 +4940,7 @@ func _get_card_radar_badges(cid: String) -> Array[String]:
 	if relics.has("chalice") and cid in ["blood_altar", "knight", "gargoyle"]:
 		synergy = true
 	if synergy:
-		badges.append("法器协同")
+		badges.append("赐福协同")
 	return badges
 
 func _draw_card_radar_badges(rect: Rect2, cid: String, alpha: float) -> void:
@@ -4868,19 +4965,16 @@ func _draw_play_fly_fx() -> void:
 			var e := 1.0 - pow(1.0 - u, 2.4)
 			var mid_p := (from_p + to_p) * 0.5 + Vector2(0.0, -78.0 if mode == "fusion" else -58.0)
 			var cur := from_p.lerp(mid_p, e).lerp(mid_p.lerp(to_p, e), e)
-			var tail := from_p.lerp(mid_p, maxf(0.0, e - 0.24)).lerp(mid_p.lerp(to_p, maxf(0.0, e - 0.24)), maxf(0.0, e - 0.24))
-			var trail_col := CardData.COL_GOLD_BRIGHT if mode == "fusion" else CardData.COL_IVORY_LIGHT
-			draw_line(tail, cur, Color(trail_col.r, trail_col.g, trail_col.b, 0.36 * (1.0 - u * 0.4)), 18.0 if mode == "fusion" else 12.0)
-			draw_line(tail, cur, Color(trail_col.r, trail_col.g, trail_col.b, 0.78 * (1.0 - u * 0.4)), 6.0 if mode == "fusion" else 4.0)
+			# 让纸牌收进目标格，近距离松手不再凭空画一截粗线。
 			var sc := lerpf(0.92, 0.36, e)
-			var rot := lerpf(0.0, 0.52 if mode == "fusion" else 0.28, e)
+			var rot := clampf((from_p.x - to_p.x) * 0.001, -0.18, 0.18) * (1.0 - e)
 			var alpha := 1.0 - clampf((u - 0.72) / 0.28, 0.0, 1.0)
 			_draw_card_transformed(cid, cur, rot, sc, 1.0, 0.85 if mode == "fusion" else 0.35, true, alpha, true, mode == "fusion", false, true)
 		elif mode == "trap":
 			var e := 1.0 - pow(1.0 - u, 2.2)
 			var mid_p := (from_p + to_p) * 0.5 + Vector2(0.0, -56.0)
 			var cur := from_p.lerp(mid_p, e).lerp(mid_p.lerp(to_p, e), e)
-			var sc := lerpf(0.90, 0.62, e)
+			var sc := lerpf(0.90, 0.46, e)
 			# 正面 -> 卡背 3D 横压扣牌翻转（flip_t 从 1.0 翻向 0.0）
 			var flip_back := 1.0 - clampf((u - 0.16) / 0.52, 0.0, 1.0)
 			var alpha := 1.0 - clampf((u - 0.82) / 0.18, 0.0, 1.0)
@@ -4889,11 +4983,10 @@ func _draw_play_fly_fx() -> void:
 			var enter := clampf(u / 0.34, 0.0, 1.0)
 			var e := 1.0 - pow(1.0 - enter, 3.0)
 			var cur := from_p.lerp(to_p, e) + Vector2(0.0, -maxf(0.0, u - 0.55) * 40.0)
-			var sc := lerpf(0.86, 1.18, e) * (1.0 + maxf(0.0, u - 0.55) * 0.32)
-			var fade := 1.0 - clampf((u - 0.58) / 0.42, 0.0, 1.0)
-			draw_arc(cur, 58.0 + u * 88.0, 0.0, TAU, 36, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, 0.65 * fade), 2.8)
-			draw_arc(cur, 34.0 + u * 62.0, 0.0, TAU, 28, Color(CardData.COL_GOLD_FX.r, CardData.COL_GOLD_FX.g, CardData.COL_GOLD_FX.b, 0.45 * fade), 1.8)
-			_draw_card_transformed(cid, cur, 0.0, sc, 1.0, fade * 0.75, true, fade, false, false, false, true)
+			var sc := lerpf(1.18, 0.76, e) * (1.0 - 0.45 * smoothstep(0.48, 0.92, u))
+			var fade := 1.0 - smoothstep(0.46, 0.84, u)
+			if fade > 0.01:
+				_draw_card_transformed(cid, cur, 0.0, sc, 1.0, 0.0, false, fade, true, false, false, true)
 
 func _draw_deck_in_fx() -> void:
 	for dx: Dictionary in deck_in_fx:
@@ -5306,61 +5399,93 @@ func _draw_floater_capsule(center: Vector2, text: String, size: int, alpha: floa
 	var rr := Rect2(center.x - w * 0.5, center.y - h * 0.5, w, h)
 	TarotRenderer.draw_sleek_pill(_combat_ink, rr, Color(0.11, 0.055, 0.020, 0.88), Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, 0.68), alpha)
 
-# Stack numbers that would otherwise collapse into one line near the spawn row.
+# 尽量靠近受击者。出生点多人重叠时先用两侧留白，不能排成长串跨到下一行。
 func _place_damage_label(point: Vector2, half_size: Vector2, occupied: Array[Rect2]) -> Vector2:
-	var box := Rect2(point - half_size, half_size * 2.0)
-	# One monotone pass per collision. A previous box cannot be hit twice.
-	for attempt in range(occupied.size() + 1):
-		var next_y := box.position.y
+	var size := half_size * 2
+	var box := Rect2(point - half_size, size)
+	for offset: Vector2 in [Vector2.ZERO, Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT,
+			Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1), Vector2(0, -2), Vector2(0, 2)]:
+		box.position = point - half_size + offset * size
+		if box.position.y < VfxEngine.BOARD_TOP - 12 or box.end.y > VfxEngine.BOARD_BOTTOM or box.position.x < 4 or box.end.x > VIEW_W - 4:
+			continue
+		var free := true
 		for other: Rect2 in occupied:
 			if box.intersects(other):
-				next_y = maxf(next_y, other.end.y)
-		if next_y == box.position.y:
-			break
-		box.position.y = next_y
-	if box.end.y > GRID_RECT.end.y:
-		box.position.y = GRID_RECT.end.y - box.size.y
-	occupied.append(box)
-	return box.get_center()
+				free = false
+				break
+		if free:
+			occupied.append(box)
+			return box.get_center()
+	return Vector2.INF
 
-func _draw_fx() -> void:
-	# 翻牌 3D 立体反转动画（八角法阵 + 鎏金厚卡边 + 破光十字剑芒 + 金属扫光）
+func _draw_board_effects() -> void:
+	var ci := _combat_art
+	ci.draw_set_transform(_frame_shake)
+	vfx.draw_combat_fx(ci, font, VIEW_W, VIEW_H, top_safe_lift, false)
 	for fx: Dictionary in flip_fx:
-		var prog := clampf(1.0 - float(fx["t"]) / float(fx["max_t"]), 0.0, 1.0)
-		var fpos: Vector2 = fx["pos"]
-		var chain_lv: int = int(fx.get("chain", 1))
-		var fade := 1.0 - clampf((prog - 0.58) / 0.42, 0.0, 1.0)
-		var flip_t := clampf((prog - 0.06) / 0.42, 0.0, 1.0)
-		var flip_sin := sin(flip_t * PI)
-		var base_w := 92.0 * (1.0 + mini(chain_lv - 1, 2) * 0.08)
-		var base_h := 138.0 * (1.0 + mini(chain_lv - 1, 2) * 0.08)
-		var lift := sin(minf(prog * 1.6, 1.0) * PI * 0.5) * 20.0 + flip_sin * 16.0
-		var c_draw := fpos + Vector2(0, -lift)
-		var wave_r := 32.0 + prog * 94.0
-		draw_arc(fpos, wave_r, 0.0, TAU, 48, Color(CardData.COL_UI_PRIMARY, 0.52 * (1.0 - prog)), 2.0, true)
-		var sx := maxf(0.05, absf(cos(flip_t * PI)))
-		var w := base_w * sx
-		var h := base_h * (1.0 + flip_sin * 0.10)
-		var card_r := Rect2(c_draw.x - w * 0.5, c_draw.y - h * 0.5, w, h)
-		if flip_t < 0.5:
-			TarotRenderer.draw_card_back(self, card_r, 0.70 + flip_sin * 0.30)
+		var u := clampf(1.0 - float(fx["t"]) / float(fx["max_t"]), 0.0, 1.0)
+		var pos: Vector2 = fx["pos"]
+		var turn := smoothstep(0.0, 0.40, u)
+		var lift := smoothstep(0.0, 0.34, u)
+		var fade := 1.0 - smoothstep(0.59, 1.0, u)
+		var raised := pos + Vector2.UP * (lift * 12 + u * u * 8)
+		raised.y = clampf(raised.y, VfxEngine.BOARD_TOP + 34 + 25 * lift, VfxEngine.BOARD_BOTTOM - 34 - 25 * lift)
+		var face := Vector2(64 + 13 * lift, 60 + 54 * lift) * (0.88 + 0.12 * fade)
+		face.x *= maxf(0.035, absf(cos(turn * PI)))
+		var r := Rect2(raised - face * 0.5, face)
+		if turn < 0.5:
+			TarotRenderer.draw_card_back(ci, r)
 		else:
-			TarotRenderer.draw_trap_card_face(self, card_r, str(fx.get("id", "")), str(fx.get("roman", "")), str(fx.get("name", "")), font, fade, chain_lv)
-		if flip_t > 0.34 and flip_t < 0.66:
-			var edge_a := 1.0 - absf(flip_t - 0.5) / 0.16
-			draw_rect(Rect2(c_draw.x - 3.0, c_draw.y - h * 0.5, 6.0, h), Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, edge_a), true)
-			TarotRenderer.draw_flip_flash(self, c_draw, h * (1.0 + mini(chain_lv - 1, 2) * 0.14), edge_a, CardData.COL_GOLD_BRIGHT if chain_lv >= 2 else CardData.COL_WAX_LIGHT)
+			TarotRenderer.draw_trap_card_face(ci, r, fx["id"], fx["roman"], fx["name"], font, fade, fx["chain"])
+		var edge := 1.0 - smoothstep(0.0, 0.22, absf(turn - 0.5))
+		if edge > 0.01:
+			ci.draw_line(raised - Vector2(0, face.y * 0.5), raised + Vector2(0, face.y * 0.5), Color(CardData.COL_UI_PRIMARY, edge), 2.0, true)
 
-	# 高质感战斗特效层（光柱/震荡波/多层闪电/弹道/火花/闪屏/连锁印记/横幅）
-	if vfx != null:
-		vfx.draw_combat_fx(self, font, VIEW_W, VIEW_H, top_safe_lift, false)
+# 血条、状态、伤害按此顺序排布，统一位于扭曲及光效之上。
+func _draw_enemy_meters(occupied: Array[Rect2]) -> void:
+	for e: Dictionary in enemies:
+		if e.dead:
+			continue
+		var boss: bool = e.kind in ["boss", "boss_final"]
+		var at: Vector2 = e.pos + _frame_shake
+		var pending := vfx.pending_visual(e)
+		var badges := []
+		if e.kind == "golem" or boss:
+			badges.append("甲")
+		if pending.get("freeze", e.freeze) > 0:
+			badges.append("冰")
+		if e.root > 0:
+			badges.append("定")
+		if pending.get("poison_t", e.poison_t) > 0:
+			badges.append("毒")
+		if e.vuln > 1.05:
+			badges.append("伤")
+		var is_golem: bool = e.kind == "golem"
+		var w := 88.0 if boss else (62.0 if is_golem else 54.0)
+		var h := 9.5 if boss else (8.5 if is_golem else 7.5)
+		var y := minf(at.y + (58 if boss else 35), VfxEngine.BOARD_BOTTOM - (38 if badges else 12))
+		var slot := Rect2(roundf(at.x - w * 0.5), roundf(y), w, h)
+		var max_hp_f := maxf(1.0, float(e.max_hp))
+		var cur_r := clampf(float(pending.get("hp", e.hp)) / max_hp_f, 0.0, 1.0)
+		var tr_r := clampf(float(e.get("hp_trail", e.hp)) / max_hp_f, cur_r, 1.0)
+		var tier := 2 if boss else (1 if is_golem else 0)
+		TarotRenderer.draw_enemy_hp_bar(_combat_ink, slot, cur_r, tr_r, tier, float(pending.get("flash", e.flash)))
+		occupied.append(slot.grow_individual(6.0, 4.0, 6.0, 4.0))
+		if badges:
+			TarotRenderer.draw_enemy_status_badges(_combat_ink, font, at, badges, y + h + 6.0, 3)
+			var span := 27.0 * mini(3, badges.size())
+			occupied.append(Rect2(at.x - span * 0.5, y + h + 5.0, span, 27))
 
 # The refraction pass must never sample the damage text or the fusion portrait.
 func _draw_combat_ink() -> void:
-	vfx.draw_combat_notices(_combat_ink, font, VIEW_W)
+	vfx.draw_combat_notices(_combat_ink, font, VIEW_W, phase == Phase.BATTLE)
 	var occupied: Array[Rect2] = []
-	for f: Dictionary in floaters:
-		var alpha := clampf(float(f["t"]) / 0.30, 0.0, 1.0)
+	_draw_enemy_meters(occupied)
+	for i in range(floaters.size() - 1, -1, -1):
+		var f := floaters[i]
+		if f.has("enemy") and f.age == 0.0 and not vfx.pending_visual(f.enemy).is_empty():
+			continue
+		var alpha := clampf(float(f["t"]) / 0.28, 0.0, 1.0)
 		var col: Color = f["col"]
 		var size := int(f["size"])
 		var is_num := bool(f.get("is_num", false))
@@ -5373,7 +5498,9 @@ func _draw_combat_ink() -> void:
 		fpos.x = clampf(fpos.x, half_width, VIEW_W - half_width)
 		fpos.y = maxf(fpos.y, 346.0 + size * 0.6)
 		if is_num:
-			fpos = _place_damage_label(fpos, Vector2(half_width - 6, (size + 9.0) * 0.5), occupied)
+			fpos = _place_damage_label(fpos, Vector2(half_width - 8, (size + 5.0) * 0.5), occupied)
+			if not fpos.is_finite():
+				continue
 		_combat_ink.draw_set_transform(fpos, 0.0, Vector2(pop_scale, pop_scale))
 		if is_num:
 			var dmg_v := absi(int(str(f["text"]).to_int()))
@@ -5638,9 +5765,9 @@ func _draw_card_pick_overlay() -> void:
 func _draw_relic_pick_overlay() -> void:
 	draw_rect(Rect2(0, 0, VIEW_W, VIEW_H), Color(CardData.COL_INK, 0.56))
 	_soft_pool(Vector2(360, 375), Vector2(650, 240), Color(CardData.COL_INK, 0.88))
-	_txt_center(Vector2(360, 335), "选 择 法 器", 38, CardData.COL_UI_PRIMARY)
+	_txt_center(Vector2(360, 335), "契 约 赐 福", 38, CardData.COL_UI_PRIMARY)
 	TarotRenderer.draw_fade_rule(self, Vector2(360, 371), 402, CardData.COL_BRASS_LIGHT)
-	_txt_center(Vector2(360, 405), "选取一件，本局自动生效", 20, CardData.COL_UI_TEXT)
+	_txt_center(Vector2(360, 405), "择其一，本局自动生效", 20, CardData.COL_UI_TEXT)
 	for i in range(relic_choices.size()):
 		var data: Dictionary = CardData.RELICS[relic_choices[i]]
 		var rect := _relic_card_rect(i, relic_choices.size())
@@ -5696,7 +5823,7 @@ func _draw_end_overlay() -> void:
 	TarotRenderer.draw_wax_seal(self, Vector2(360, panel.position.y), 14)
 	var cal_tag := " · 蚀日灾厄 %d 阶" % calamity_level if calamity_level > 0 else ""
 	_txt_center(Vector2(VIEW_W * 0.5, 268.0), ("牌桌已定 · 长夜破晓" if win else "道心破碎 · 坠入牌堆"), 30, CardData.COL_UI_PRIMARY if win else CardData.COL_UI_DANGER)
-	_txt_center(Vector2(360, 311), "第 %d / %d 波    法器 %d 件%s" % [wave, MAX_WAVES, relics.size(), cal_tag], 18, CardData.COL_UI_TEXT)
+	_txt_center(Vector2(360, 311), "第 %d / %d 波    赐福 %d 道%s" % [wave, MAX_WAVES, relics.size(), cal_tag], 18, CardData.COL_UI_TEXT)
 	TarotRenderer.draw_fade_rule(self, Vector2(360, 339), 560, CardData.COL_BRASS)
 	var stats := Rect2(84, 352, 248, 358)
 	var style_name := "星界连锁宗师" if max_chain >= 5 else ("暗牌策士" if total_fusions >= 2 else "缄默执牌人")
@@ -6136,23 +6263,71 @@ func _draw_card_inspector_overlay() -> void:
 
 
 # ── 序章入座演出 · 三流派初始契约 · 钟楼藏经阁 ────────────────────────────────
-func _enter_world_hub() -> void:
+func _transit_to(title: String, subtitle: String, on_midpoint: Callable) -> void:
+	if transition_director != null and transition_director.has_method("transition_to"):
+		transition_director.transition_to(title, subtitle, on_midpoint)
+	else:
+		on_midpoint.call()
+
+func _enter_from_title() -> void:
+	# 首次推开钟楼大门先演绎「烛火序章」世界观，老玩家则经由丝滑电影转场直入钟楼圣殿
+	if not prologue_seen:
+		_enter_prologue("hub")
+	else:
+		_transit_to("钟 楼 圣 殿", "「烛火长明，牌座已为你备好」", func() -> void:
+			_enter_world_hub()
+		)
+
+func _enter_world_hub(show_welcome_if_first: bool = true) -> void:
 	phase = Phase.WORLD_HUB
+	hub_enter_t = 0.0
 	menu_open = false
 	confirm_new_game = false
+	if show_welcome_if_first and not hub_intro_seen:
+		hub_intro_open = true
 	if sfx != null:
 		sfx.play_ui_click()
 	queue_redraw()
 
-func _enter_prologue() -> void:
-	phase = Phase.PROLOGUE
-	prologue_step = 0
-	prologue_char_t = 0.0
+func _current_prologue_lines() -> Array[String]:
+	return PROLOGUE_WELCOME_LINES if prologue_return_target == "hub" else PROLOGUE_LINES
+
+func _enter_prologue(return_target: String = "pact") -> void:
+	prologue_return_target = return_target
+	var sub_q := "「推开缄默钟楼之门，聆听庄家低语」" if return_target == "hub" else "「烛火重燃，回溯钟楼初遇之时」"
+	_transit_to("烛 火 序 章", sub_q, func() -> void:
+		phase = Phase.PROLOGUE
+		prologue_step = 0
+		prologue_char_t = 0.0
+		if sfx != null:
+			sfx.play_ui_click()
+	)
+
+func _finish_prologue() -> void:
+	if not prologue_seen:
+		prologue_seen = true
+		if not suppress_run_save:
+			_save_meta_save()
 	if sfx != null:
-		sfx.play_ui_click()
+		sfx.play_page_turn(1)
+	if prologue_return_target == "hub":
+		_transit_to("钟 楼 圣 殿", "「欢迎步入圣殿中枢，执牌人」", func() -> void:
+			_enter_world_hub(true)
+		)
+	elif prologue_return_target == "chronicle":
+		_transit_to("钟 楼 纪 事", "", func() -> void:
+			phase = Phase.CHRONICLE
+		)
+	else:
+		_transit_to("初 始 契 约", "「缔结旧世誓约，开启牌桌试炼」", func() -> void:
+			phase = Phase.PACT_PICK
+			pact_enter_t = 0.0
+			hover_pick_idx = -1
+		)
 
 func _advance_prologue() -> void:
-	var full_line := PROLOGUE_LINES[prologue_step]
+	var lines := _current_prologue_lines()
+	var full_line := lines[clampi(prologue_step, 0, lines.size() - 1)]
 	if int(prologue_char_t) < full_line.length():
 		prologue_char_t = float(full_line.length())
 		return
@@ -6160,12 +6335,8 @@ func _advance_prologue() -> void:
 	prologue_char_t = 0.0
 	if sfx != null:
 		sfx.play_ui_click()
-	if prologue_step >= PROLOGUE_LINES.size():
-		phase = Phase.PACT_PICK
-		pact_enter_t = 0.0
-		hover_pick_idx = -1
-		if sfx != null:
-			sfx.play_page_turn(1)
+	if prologue_step >= lines.size():
+		_finish_prologue()
 
 func _draw_wrapped_lines(center_x: float, start_y: float, text_str: String, max_chars: int, line_h: float, font_sz: int, col: Color) -> void:
 	var max_w := float(maxi(6, max_chars)) * float(font_sz) * 1.04
@@ -6204,20 +6375,22 @@ func _draw_prologue_overlay() -> void:
 	TarotRenderer.draw_inscription_banner(self, Rect2(228.0, 754.0, 264.0, 38.0), Color(1.08, 1.0, 0.9, 1.0), 1.0)
 	_txt_center(Vector2(VIEW_W * 0.5, 773.0), "缄 默 庄 家", 18, CardData.COL_GOLD_BRIGHT)
 
-	var full_line := PROLOGUE_LINES[clampi(prologue_step, 0, PROLOGUE_LINES.size() - 1)]
+	var p_lines := _current_prologue_lines()
+	var full_line := p_lines[clampi(prologue_step, 0, p_lines.size() - 1)]
 	var vis_len := mini(full_line.length(), int(prologue_char_t))
 	var shown := full_line.substr(0, vis_len)
 	_draw_wrapped_lines(VIEW_W * 0.5, 856.0, shown, 19, 36.0, 22, CardData.COL_IVORY_LIGHT)
 
 	# 底部菱形星点页码与继续提示
-	for k in range(PROLOGUE_LINES.size()):
+	for k in range(p_lines.size()):
 		var dx := VIEW_W * 0.5 + (float(k) - 1.0) * 26.0
 		if k == prologue_step:
 			TarotRenderer.draw_diamond(self, Vector2(dx, 996.0), 5.8, CardData.COL_GOLD_BRIGHT)
 		else:
 			draw_circle(Vector2(dx, 996.0), 3.2, Color(CardData.COL_BRASS.r, CardData.COL_BRASS.g, CardData.COL_BRASS.b, 0.52))
 	var hint_a := 0.58 + 0.36 * sin(global_time * 3.6)
-	var tip_str := "%d / %d    ›" % [prologue_step + 1, PROLOGUE_LINES.size()] if prologue_step < PROLOGUE_LINES.size() - 1 else "缔结初始契约    ›"
+	var end_tip := "步入钟楼圣殿    ›" if prologue_return_target == "hub" else ("返回钟楼纪事    ›" if prologue_return_target == "chronicle" else "缔结初始契约    ›")
+	var tip_str := "%d / %d    ›" % [prologue_step + 1, p_lines.size()] if prologue_step < p_lines.size() - 1 else end_tip
 	_txt_center(Vector2(VIEW_W * 0.5, 1034.0), tip_str, 15, Color(CardData.COL_GOLD_FX.r, CardData.COL_GOLD_FX.g, CardData.COL_GOLD_FX.b, hint_a))
 
 func _pact_card_rect(idx: int) -> Rect2:
@@ -6243,7 +6416,7 @@ func _draw_pact_pick_overlay() -> void:
 	TarotRenderer.draw_tool_icon(self, _top_safe_rect(BTN_ARCHIVE_BACK), "back")
 	_txt_center(Vector2(VIEW_W * 0.5, 224.0), "缔 结 初 始 契 约", 38, CardData.COL_GOLD_BRIGHT)
 	_draw_engraved_divider(142.0, VIEW_W - 142.0, 260.0, 0.62, true)
-	_txt_center(Vector2(VIEW_W * 0.5, 294.0), "契约决定起始牌组，随附法器自动生效", 17, CardData.COL_IVORY_LIGHT)
+	_txt_center(Vector2(VIEW_W * 0.5, 294.0), "契约决定起始牌组，赐福随之生效", 17, CardData.COL_IVORY_LIGHT)
 
 	for i in range(CardData.STARTER_PACTS.size()):
 		var pk: Dictionary = CardData.STARTER_PACTS[i]
@@ -6434,7 +6607,7 @@ func _draw_archive_overlay() -> void:
 	draw_rect(Rect2(0, 0, VIEW_W, VIEW_H), veil)
 	TarotRenderer.draw_tool_icon(self, _top_safe_rect(BTN_ARCHIVE_BACK), "back")
 	_txt_center(Vector2(360, _top_safe_rect(BTN_ARCHIVE_BACK).get_center().y), "缄 默 法 典", 38, CardData.COL_UI_PRIMARY)
-	var tabs := ["守卫", "暗牌", "术法", "法器", "融合"]
+	var tabs := ["守卫", "暗牌", "术法", "赐福", "融合"]
 	for idx in range(tabs.size()):
 		var rect := _archive_tab_rect(idx)
 		var active := archive_tab == idx
@@ -6603,10 +6776,10 @@ func _apply_event_choice(choice_id: String) -> void:
 				var won: String = rpool[rng.randi_range(0, rpool.size() - 1)]
 				relics.append(won)
 				_mark_discovered(won, true)
-				msg = "天平倾覆！夺得法器【%s】" % CardData.RELICS[won]["name"]
+				msg = "天平倾斜，获得赐福「%s」" % CardData.RELICS[won]["name"]
 			else:
 				stardust += 180
-				msg = "法器已满，天平回赠 180 星屑"
+				msg = "赐福已满，天平回赠 180 星屑"
 		"trade_dust":
 			stardust += 140
 			mana += 3
