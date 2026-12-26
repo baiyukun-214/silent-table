@@ -25,8 +25,10 @@ var _last_attack_ms: int = 0
 var _last_kill_ms: int = 0
 var _last_tick_ms: int = 0
 var _last_deny_ms: int = 0
+var _deny_haptic2_t: float = 0.0
 var _ambient_state: String = "prep"
 var _ambient_requested: String = "prep"
+var _ambient_blending_to: String = "prep"
 var _ambient_blend: float = 1.0
 var _ambient_clock: float = 0.0
 const AMBIENT_BLEND_SECONDS := 0.35
@@ -48,7 +50,7 @@ func _ready() -> void:
 	_bgm_alt_player.volume_db = -60.0
 	add_child(_bgm_alt_player)
 	_pregenerate_all()
-	_bgm_stream = _gen_environment_loop(_ambient_state)
+	_bgm_stream = _get_environment_loop(_ambient_state)
 	_bgm_player.stream = _bgm_stream
 	if not muted:
 		_bgm_player.play()
@@ -56,6 +58,10 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if _headless:
 		return
+	if _deny_haptic2_t > 0.0:
+		_deny_haptic2_t = maxf(0.0, _deny_haptic2_t - delta)
+		if _deny_haptic2_t <= 0.0:
+			haptic(10, 0.45)
 	_update_environment_from_parent()
 	if _ambient_blend >= 1.0 or _bgm_alt_player == null:
 		return
@@ -69,8 +75,10 @@ func _process(delta: float) -> void:
 		_bgm_player = _bgm_alt_player
 		_bgm_alt_player = old_player
 		_bgm_stream = _bgm_player.stream as AudioStreamWAV
-		_ambient_state = _ambient_requested
+		_ambient_state = _ambient_blending_to
 		_bgm_alt_player.volume_db = -60.0
+		if _ambient_requested != _ambient_state:
+			set_environment_state(_ambient_requested)
 
 func _update_environment_from_parent() -> void:
 	var parent := get_parent()
@@ -85,12 +93,19 @@ func _update_environment_from_parent() -> void:
 		wanted = "boss"
 	set_environment_state(wanted)
 
+func _get_environment_loop(state: String) -> AudioStreamWAV:
+	var wanted := "boss" if state == "boss" else ("battle" if state == "battle" else "prep")
+	var key := "env_" + wanted
+	if not _cache.has(key):
+		_cache[key] = _gen_environment_loop(wanted)
+	return _cache[key]
+
 func set_environment_state(state: String) -> void:
 	var wanted := "boss" if state == "boss" else ("battle" if state == "battle" else "prep")
 	_ambient_requested = wanted
 	if _headless or wanted == _ambient_state or _ambient_blend < 1.0:
 		return
-	var stream := _gen_environment_loop(wanted)
+	var stream := _get_environment_loop(wanted)
 	if stream == null or _bgm_alt_player == null:
 		return
 	_bgm_alt_player.stop()
@@ -98,6 +113,7 @@ func set_environment_state(state: String) -> void:
 	_bgm_alt_player.volume_db = -60.0
 	if not muted:
 		_bgm_alt_player.play()
+	_ambient_blending_to = wanted
 	_ambient_blend = 0.0
 
 func _exit_tree() -> void:
@@ -127,6 +143,10 @@ func _pregenerate_all() -> void:
 	_cache["core_hit"] = _gen_core_hit()
 	_cache["ui_click"] = _gen_ui_click()
 	_cache["attack"] = _gen_attack()
+	_cache["attack_ice"] = _gen_attack_ice()
+	_cache["attack_lightning"] = _gen_attack_lightning()
+	_cache["attack_poison"] = _gen_attack_poison()
+	_cache["attack_heavy"] = _gen_attack_heavy()
 	_cache["enemy_kill"] = _gen_enemy_kill()
 	_cache["card_deal"] = _gen_card_deal()
 	_cache["card_tick"] = _gen_card_tick()
@@ -138,6 +158,21 @@ func _pregenerate_all() -> void:
 	_cache["page_turn"] = _gen_page_turn()
 	for lvl in range(1, 7):
 		_cache["chain_%d" % lvl] = _gen_chain(lvl)
+	_cache["env_prep"] = _gen_environment_loop("prep")
+	_cache["env_battle"] = _gen_environment_loop("battle")
+	_cache["env_boss"] = _gen_environment_loop("boss")
+	# 星轨飞升专属合成音效
+	_cache["race_sonic_sm"] = _gen_race_sonic(false)
+	_cache["race_sonic_big"] = _gen_race_sonic(true)
+	_cache["race_thunder"] = _gen_race_thunder()
+	_cache["race_shackle"] = _gen_race_shackle()
+	_cache["race_aegis_on"] = _gen_race_aegis(false)
+	_cache["race_aegis_break"] = _gen_race_aegis(true)
+	_cache["race_gate"] = _gen_race_gate()
+	_cache["race_finish"] = _gen_race_finish(false)
+	_cache["race_finish_win"] = _gen_race_finish(true)
+	_cache["race_chest_charge"] = _gen_race_chest(0)
+	_cache["race_chest_open"] = _gen_race_chest(1)
 
 func is_muted() -> bool:
 	return muted
@@ -150,9 +185,13 @@ func set_muted(v: bool) -> void:
 				p.stop()
 		if _bgm_player != null and _bgm_player.playing:
 			_bgm_player.stop()
+		if _bgm_alt_player != null and _bgm_alt_player.playing:
+			_bgm_alt_player.stop()
 	else:
 		if _bgm_player != null and _bgm_stream != null and not _bgm_player.playing:
 			_bgm_player.play()
+		if _bgm_alt_player != null and _bgm_alt_player.stream != null and _ambient_blend < 1.0 and not _bgm_alt_player.playing:
+			_bgm_alt_player.play()
 
 func toggle_mute() -> bool:
 	set_muted(not muted)
@@ -169,13 +208,13 @@ func toggle_haptics() -> bool:
 	return haptics_enabled
 
 func haptic(duration_ms: int, amplitude: float = -1.0) -> void:
-	if muted or not haptics_enabled or not OS.has_feature("mobile"):
+	if not haptics_enabled or not OS.has_feature("mobile"):
 		return
 	Input.vibrate_handheld(duration_ms, amplitude)
 
 func play_unit_place() -> void:
 	_play_key("unit_place", -2.5, _rng.randf_range(0.96, 1.04))
-	haptic(16, 0.45)
+	haptic(12, 0.45)
 
 func play_trap_place() -> void:
 	_play_key("trap_place", -4.0, _rng.randf_range(0.95, 1.06))
@@ -202,20 +241,25 @@ func play_page_turn(dir: int = 1) -> void:
 func play_chain(chain_level: int) -> void:
 	var lv := clampi(chain_level, 1, 6)
 	_play_key("chain_%d" % lv, -2.0 + float(mini(lv - 1, 3)) * 0.4, 1.0)
-	haptic(18 + mini(lv, 4) * 7, clampf(0.45 + float(lv - 1) * 0.12, 0.45, 0.95))
+	haptic(25 if lv >= 3 else 12, clampf(0.45 + float(lv - 1) * 0.12, 0.45, 0.95))
 
 func play_bell_clutch() -> void:
 	_play_key("bell_clutch", -0.5, 1.0)
-	haptic(75, 1.0)
+	haptic(40, 1.0)
+
+func play_boss_warning() -> void:
+	# A restrained low bell marks the half-health phase without invoking the
+	# full bell-clutch slow-motion response.
+	_play_key("bell_clutch", -5.0, 0.68)
 
 func play_fusion() -> void:
 	_play_key("fusion", -1.5, 1.0)
-	haptic(55, 0.95)
+	haptic(25, 0.95)
 
 func play_ultimate(star_level: int = 2) -> void:
 	var key := "ultimate_3" if star_level >= 3 else "ultimate_2"
 	_play_key(key, -1.2 if star_level >= 3 else -2.0, 1.0)
-	haptic(45 if star_level >= 3 else 30, 0.85 if star_level >= 3 else 0.65)
+	haptic(40 if star_level >= 3 else 25, 0.85 if star_level >= 3 else 0.65)
 
 func play_wave_clear() -> void:
 	_play_key("wave_clear", -3.0, 1.0)
@@ -227,7 +271,8 @@ func play_deny() -> void:
 		return
 	_last_deny_ms = now
 	_play_key("deny", -5.5, _rng.randf_range(0.96, 1.03))
-	haptic(22, 0.45)
+	haptic(10, 0.45)
+	_deny_haptic2_t = 0.065
 
 func play_core_hit() -> void:
 	_play_key("core_hit", -1.5, _rng.randf_range(0.96, 1.02))
@@ -236,12 +281,22 @@ func play_core_hit() -> void:
 func play_ui_click() -> void:
 	_play_key("ui_click", -8.0, _rng.randf_range(0.97, 1.04))
 
-func play_attack() -> void:
+func play_attack(element: String = "default") -> void:
 	var now := Time.get_ticks_msec()
 	if now - _last_attack_ms < 95:
 		return
 	_last_attack_ms = now
-	_play_key("attack", -12.0, _rng.randf_range(0.90, 1.12))
+	var key := "attack"
+	match element:
+		"ice":
+			key = "attack_ice"
+		"lightning":
+			key = "attack_lightning"
+		"poison":
+			key = "attack_poison"
+		"heavy":
+			key = "attack_heavy"
+	_play_key(key, -12.0, _rng.randf_range(0.92, 1.10))
 
 func play_enemy_kill() -> void:
 	var now := Time.get_ticks_msec()
@@ -249,6 +304,34 @@ func play_enemy_kill() -> void:
 		return
 	_last_kill_ms = now
 	_play_key("enemy_kill", -9.5, _rng.randf_range(0.88, 1.12))
+
+func play_race_sonic(big: bool = false) -> void:
+	_play_key("race_sonic_big" if big else "race_sonic_sm", -1.5 if big else -3.0, _rng.randf_range(0.97, 1.04))
+	haptic(32 if big else 18, 0.90 if big else 0.62)
+
+func play_race_thunder() -> void:
+	_play_key("race_thunder", -2.0, _rng.randf_range(0.94, 1.06))
+	haptic(28, 0.78)
+
+func play_race_shackle() -> void:
+	_play_key("race_shackle", -3.0, _rng.randf_range(0.95, 1.06))
+	haptic(18, 0.55)
+
+func play_race_aegis(shatter: bool = false) -> void:
+	_play_key("race_aegis_break" if shatter else "race_aegis_on", -2.5, _rng.randf_range(0.97, 1.04))
+	haptic(22 if shatter else 14, 0.70 if shatter else 0.45)
+
+func play_race_gate() -> void:
+	_play_key("race_gate", -3.5, _rng.randf_range(0.98, 1.04))
+	haptic(16, 0.50)
+
+func play_race_finish(rank_i: int = 1) -> void:
+	_play_key("race_finish_win" if rank_i <= 1 else "race_finish", -1.5, 1.0)
+	haptic(40 if rank_i <= 1 else 24, 0.95 if rank_i <= 1 else 0.65)
+
+func play_race_chest(stage: int = 0) -> void:
+	_play_key("race_chest_open" if stage >= 1 else "race_chest_charge", -1.5 if stage >= 1 else -3.5, 1.0)
+	haptic(38 if stage >= 1 else 16, 0.92 if stage >= 1 else 0.55)
 
 func _play_key(key: String, vol_db: float, pitch: float) -> void:
 	if DisplayServer.get_name() == "headless" or muted or not _cache.has(key) or _players.is_empty():
@@ -693,3 +776,222 @@ func _gen_page_turn() -> AudioStreamWAV:
 			chime = (sin(p_chime) * 0.14 + sin(p_chime2) * 0.07) * exp(-ct * 20.0)
 		buf[i] = clampf(paper + chime, -0.95, 0.95)
 	return _build_wav(buf, 4.0, 26.0)
+
+func _gen_attack_ice() -> AudioStreamWAV:
+	var dur := 0.13
+	var n := int(float(SAMPLE_RATE) * dur)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var p1 := 0.0
+	var p2 := 0.0
+	for i in range(n):
+		var t := float(i) / float(SAMPLE_RATE)
+		var f1 := 1480.0 + 360.0 * exp(-t * 36.0)
+		p1 += TAU * f1 / float(SAMPLE_RATE)
+		p2 += TAU * (f1 * 1.498) / float(SAMPLE_RATE)
+		var crystal := (sin(p1) * 0.55 + sin(p2) * 0.28) * exp(-t * 28.0)
+		var frost := _rng.randf_range(-1.0, 1.0) * 0.28 * exp(-t * 52.0)
+		buf[i] = clampf(crystal + frost, -0.95, 0.95)
+	return _build_wav(buf, 2.0, 18.0)
+
+func _gen_attack_lightning() -> AudioStreamWAV:
+	var dur := 0.12
+	var n := int(float(SAMPLE_RATE) * dur)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var p1 := 0.0
+	for i in range(n):
+		var t := float(i) / float(SAMPLE_RATE)
+		var f1 := 1120.0 * exp(-t * 18.0) + 240.0
+		p1 += TAU * f1 / float(SAMPLE_RATE)
+		var zap := (1.0 if sin(p1) >= 0.0 else -1.0) * 0.24 * exp(-t * 30.0)
+		var crackle := _rng.randf_range(-1.0, 1.0) * 0.52 * exp(-t * 42.0)
+		buf[i] = clampf(zap + crackle, -0.95, 0.95)
+	return _build_wav(buf, 1.5, 16.0)
+
+func _gen_attack_poison() -> AudioStreamWAV:
+	var dur := 0.14
+	var n := int(float(SAMPLE_RATE) * dur)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var p1 := 0.0
+	var prev := 0.0
+	for i in range(n):
+		var t := float(i) / float(SAMPLE_RATE)
+		var f1 := 320.0 + 180.0 * sin(t * 72.0)
+		p1 += TAU * f1 / float(SAMPLE_RATE)
+		var raw := _rng.randf_range(-1.0, 1.0)
+		var lp := prev * 0.55 + raw * 0.45
+		prev = lp
+		var hiss := (raw - lp) * 0.55 * exp(-t * 22.0)
+		var bubble := sin(p1) * 0.34 * exp(-t * 24.0)
+		buf[i] = clampf(hiss + bubble, -0.95, 0.95)
+	return _build_wav(buf, 2.0, 22.0)
+
+func _gen_attack_heavy() -> AudioStreamWAV:
+	var dur := 0.16
+	var n := int(float(SAMPLE_RATE) * dur)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var p1 := 0.0
+	var p2 := 0.0
+	for i in range(n):
+		var t := float(i) / float(SAMPLE_RATE)
+		var f1 := 165.0 * exp(-t * 16.0) + 58.0
+		p1 += TAU * f1 / float(SAMPLE_RATE)
+		p2 += TAU * 420.0 / float(SAMPLE_RATE)
+		var thud := sin(p1) * 0.72 * exp(-t * 18.0)
+		var clang := sin(p2) * 0.24 * exp(-t * 36.0)
+		var grit := _rng.randf_range(-1.0, 1.0) * 0.26 * exp(-t * 54.0)
+		buf[i] = clampf(thud + clang + grit, -0.95, 0.95)
+	return _build_wav(buf, 2.0, 24.0)
+
+# ── 星轨飞升专属合成音效 ──────────────────────────────────────────────────────
+func _gen_race_sonic(big: bool) -> AudioStreamWAV:
+	var dur := 0.48 if big else 0.30
+	var n := int(float(SAMPLE_RATE) * dur)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var p_sub := 0.0
+	var p_shimmer := 0.0
+	var lp := 0.0
+	for i in range(n):
+		var t := float(i) / float(SAMPLE_RATE)
+		var u := t / dur
+		var f_sub := lerpf(190.0 if big else 155.0, 46.0, pow(u, 0.55))
+		p_sub += TAU * f_sub / float(SAMPLE_RATE)
+		var sub := sin(p_sub) * exp(-t * (6.5 if big else 10.5)) * (0.76 if big else 0.58)
+		# 带通破风呼啸气浪
+		var raw := _rng.randf_range(-1.0, 1.0)
+		var cut := clampf(0.08 + sin(u * PI) * (0.42 if big else 0.30), 0.04, 0.65)
+		lp = lp + (raw - lp) * cut
+		var whoosh := (raw - lp * 0.65) * sin(u * PI) * exp(-t * 2.8) * (0.52 if big else 0.38)
+		# 破音障清亮金芒尾音
+		p_shimmer += TAU * (lerpf(520.0, 1040.0, u)) / float(SAMPLE_RATE)
+		var chim := sin(p_shimmer) * exp(-t * 8.0) * (0.24 if big else 0.12)
+		buf[i] = clampf(sub + whoosh + chim, -0.95, 0.95)
+	return _build_wav(buf, 2.0, 32.0)
+
+func _gen_race_thunder() -> AudioStreamWAV:
+	var dur := 0.46
+	var n := int(float(SAMPLE_RATE) * dur)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var lp := 0.0
+	var p_zap := 0.0
+	for i in range(n):
+		var t := float(i) / float(SAMPLE_RATE)
+		var raw := _rng.randf_range(-1.0, 1.0)
+		lp = lp * 0.88 + raw * 0.12
+		var crack := raw * exp(-t * 26.0) * 0.82
+		var rumble := lp * exp(-t * 4.2) * (0.85 + 0.35 * sin(t * 28.0))
+		p_zap += TAU * (1480.0 * exp(-t * 14.0) + 180.0) / float(SAMPLE_RATE)
+		var arc := (1.0 if sin(p_zap) >= 0.0 else -1.0) * exp(-t * 22.0) * 0.22
+		buf[i] = clampf(crack + rumble + arc, -0.95, 0.95)
+	return _build_wav(buf, 1.0, 40.0)
+
+func _gen_race_shackle() -> AudioStreamWAV:
+	var dur := 0.28
+	var n := int(float(SAMPLE_RATE) * dur)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var freqs: Array[float] = [940.0, 1510.0, 2380.0, 3420.0]
+	for i in range(n):
+		var t := float(i) / float(SAMPLE_RATE)
+		var env1 := exp(-t * 24.0)
+		var t2 := maxf(0.0, t - 0.072)
+		var env2 := exp(-t2 * 20.0) if t >= 0.072 else 0.0
+		var s := 0.0
+		for fi in range(freqs.size()):
+			var amp := 0.32 / float(fi + 1)
+			s += sin(TAU * freqs[fi] * t) * env1 * amp
+			if env2 > 0.0:
+				s += sin(TAU * (freqs[fi] * 0.88) * t2) * env2 * amp * 1.15
+		s += _rng.randf_range(-1.0, 1.0) * (exp(-t * 85.0) * 0.28 + (exp(-t2 * 75.0) * 0.24 if t >= 0.072 else 0.0))
+		buf[i] = clampf(s, -0.95, 0.95)
+	return _build_wav(buf, 1.0, 22.0)
+
+func _gen_race_aegis(shatter: bool) -> AudioStreamWAV:
+	var dur := 0.36 if shatter else 0.34
+	var n := int(float(SAMPLE_RATE) * dur)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var notes: Array[float] = [1318.5, 1760.0, 2217.5, 2960.0]
+	if not shatter:
+		notes = [440.0, 554.37, 659.25, 880.0]
+	for i in range(n):
+		var t := float(i) / float(SAMPLE_RATE)
+		var s := 0.0
+		for ni in range(notes.size()):
+			var off := float(ni) * (0.022 if shatter else 0.032)
+			if t >= off:
+				var dt := t - off
+				var decay := 18.0 if shatter else 9.0
+				s += sin(TAU * notes[ni] * dt) * exp(-dt * decay) * (0.28 if shatter else 0.24)
+		if shatter:
+			s += _rng.randf_range(-1.0, 1.0) * exp(-t * 32.0) * 0.34
+		buf[i] = clampf(s, -0.95, 0.95)
+	return _build_wav(buf, 1.5, 28.0)
+
+func _gen_race_gate() -> AudioStreamWAV:
+	var dur := 0.38
+	var n := int(float(SAMPLE_RATE) * dur)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	for i in range(n):
+		var t := float(i) / float(SAMPLE_RATE)
+		var s := sin(TAU * 587.33 * t) * exp(-t * 8.5) * 0.34
+		s += sin(TAU * 880.0 * t) * exp(-t * 7.2) * 0.28
+		if t >= 0.055:
+			var dt := t - 0.055
+			s += sin(TAU * 1174.66 * dt) * exp(-dt * 6.5) * 0.34
+			s += sin(TAU * 1760.0 * dt) * exp(-dt * 9.0) * 0.16
+		buf[i] = clampf(s, -0.95, 0.95)
+	return _build_wav(buf, 2.0, 35.0)
+
+func _gen_race_finish(win: bool) -> AudioStreamWAV:
+	var dur := 0.68 if win else 0.48
+	var n := int(float(SAMPLE_RATE) * dur)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var chord: Array[float] = [293.66, 369.99, 440.0, 587.33, 880.0]
+	if not win:
+		chord = [293.66, 349.23, 440.0, 587.33]
+	for i in range(n):
+		var t := float(i) / float(SAMPLE_RATE)
+		var s := 0.0
+		for ci in range(chord.size()):
+			var off := float(ci) * 0.045
+			if t >= off:
+				var dt := t - off
+				s += (sin(TAU * chord[ci] * dt) * 0.78 + sin(TAU * chord[ci] * 2.0 * dt) * 0.22) * exp(-dt * (3.6 if win else 5.2)) * 0.24
+		buf[i] = clampf(s, -0.95, 0.95)
+	return _build_wav(buf, 2.0, 55.0)
+
+func _gen_race_chest(stage: int) -> AudioStreamWAV:
+	var open := stage >= 1
+	var dur := 0.65 if open else 0.34
+	var n := int(float(SAMPLE_RATE) * dur)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	if not open:
+		var ph := 0.0
+		for i in range(n):
+			var t := float(i) / float(SAMPLE_RATE)
+			var u := t / dur
+			var f := lerpf(95.0, 220.0, u * u)
+			ph += TAU * f / float(SAMPLE_RATE)
+			var trem := 0.55 + 0.45 * sin(TAU * 18.0 * t)
+			buf[i] = clampf(sin(ph) * (0.25 + 0.55 * u) * trem, -0.95, 0.95)
+		return _build_wav(buf, 4.0, 18.0)
+	var arp: Array[float] = [440.0, 554.37, 659.25, 880.0, 1108.73, 1318.51]
+	for i in range(n):
+		var t := float(i) / float(SAMPLE_RATE)
+		var s := sin(TAU * 146.83 * t) * exp(-t * 5.0) * 0.36
+		for ai in range(arp.size()):
+			var off := float(ai) * 0.042
+			if t >= off:
+				var dt := t - off
+				s += (sin(TAU * arp[ai] * dt) * 0.8 + sin(TAU * arp[ai] * 2.0 * dt) * 0.2) * exp(-dt * 4.8) * 0.22
+		buf[i] = clampf(s, -0.95, 0.95)
+	return _build_wav(buf, 2.0, 55.0)

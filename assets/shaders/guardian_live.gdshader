@@ -7,7 +7,12 @@ uniform float u_kick : hint_range(0.0, 1.0) = 0.0;
 uniform float u_flash : hint_range(0.0, 1.0) = 0.0;
 uniform vec4 u_accent : source_color = vec4(0.95, 0.78, 0.36, 1.0);
 
+// Fragment COLOR already includes TEXTURE at the original UV. Pass only
+// CanvasItem tint and opacity so animated UVs sample RGBA exactly once.
+varying vec4 vertex_tint;
+
 void vertex() {
+	vertex_tint = COLOR;
 	vec2 uv = UV;
 	float dx = uv.x - 0.5;
 	// 保护头部与面部中心不被扭曲，仅驱动双翼外缘与下摆披风
@@ -35,8 +40,8 @@ void fragment() {
 	if (u_star >= 2.0 && tex.a > 0.1) {
 		float sweep = fract(TIME * 0.36 + u_phase * 0.15) * 2.6 - 0.8;
 		float diag = UV.x * 0.75 + UV.y * 0.45;
-		sheen = smoothstep(0.14, 0.0, abs(diag - sweep)) * (u_star >= 3.0 ? 0.38 : 0.22);
+		sheen = (1.0 - smoothstep(0.0, 0.14, abs(diag - sweep))) * (u_star >= 3.0 ? 0.38 : 0.22);
 	}
-	vec3 col = tex.rgb + u_accent.rgb * sheen + vec3(0.45, 0.38, 0.22) * u_flash;
-	COLOR = vec4(col, tex.a) * COLOR;
+	vec3 col = tex.rgb + (1.0 - tex.rgb) * (u_accent.rgb * sheen + vec3(0.45, 0.38, 0.22) * u_flash);
+	COLOR = vec4(col, tex.a) * vertex_tint;
 }

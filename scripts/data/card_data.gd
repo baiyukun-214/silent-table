@@ -249,16 +249,16 @@ const FUSIONS: Array[Dictionary] = [
 	{"a": "gargoyle", "b": "eagle", "result": "obsidian_seraph"},
 ]
 
-# 顶部 5 槽法器（肉鸽遗物，8 选池）
+# 本局法器。short 用于战斗与法典，when / effect 用于选择与鉴赏。
 const RELICS: Dictionary = {
-	"eye": {"id": "eye", "name": "全知之眼", "short": "翻牌+1灵气", "symbol": "eye"},
-	"hourglass": {"id": "hourglass", "name": "秘银沙漏", "short": "首张盖卡双发", "symbol": "hourglass"},
-	"serpent": {"id": "serpent", "name": "衔尾蛇", "short": "献祭/融合抽2", "symbol": "serpent"},
-	"crown": {"id": "crown", "name": "骸骨王冠", "short": "上位怪伤+40%", "symbol": "crown"},
-	"keys": {"id": "keys", "name": "双匙印", "short": "连锁≥3全屏雷", "symbol": "keys"},
-	"bell": {"id": "bell", "name": "黑金金钟", "short": "免死清屏1次", "symbol": "bell"},
-	"chalice": {"id": "chalice", "name": "圣血圣杯", "short": "每波回400道心", "symbol": "chalice"},
-	"compass": {"id": "compass", "name": "星盘罗盘", "short": "每波+2灵多抽1", "symbol": "compass"},
+	"eye": {"id": "eye", "name": "全知之眼", "short": "翻暗牌回 1 灵气", "when": "每翻开一张暗牌", "effect": "获得 1 灵气", "symbol": "eye"},
+	"hourglass": {"id": "hourglass", "name": "秘银沙漏", "short": "每波首张暗牌双发", "when": "每波首张翻开的暗牌", "effect": "触发两次", "symbol": "hourglass"},
+	"serpent": {"id": "serpent", "name": "衔尾蛇", "short": "融合或升华抽 2 张", "when": "守卫融合或升华时", "effect": "抽 2 张牌", "symbol": "serpent"},
+	"crown": {"id": "crown", "name": "骸骨王冠", "short": "二星起攻击 +40%", "when": "二星与三星守卫", "effect": "攻击伤害提高 40%", "symbol": "crown"},
+	"keys": {"id": "keys", "name": "双匙印", "short": "三连引发落雷", "when": "暗牌连锁从第 3 张起", "effect": "每张引发全场落雷", "symbol": "keys"},
+	"bell": {"id": "bell", "name": "黑金金钟", "short": "免死清场一次", "when": "本局首次受到致命伤", "effect": "清场并重回 1200 道心", "symbol": "bell"},
+	"chalice": {"id": "chalice", "name": "圣血圣杯", "short": "每波回 400 道心", "when": "每波结束时", "effect": "恢复 400 道心", "symbol": "chalice"},
+	"compass": {"id": "compass", "name": "星盘罗盘", "short": "回灵气并多抽 1 张", "when": "每波结束多得 2 灵气", "effect": "下波多抽 1 张牌", "symbol": "compass"},
 }
 
 static func is_upgraded_id(cid: String) -> bool:
@@ -809,7 +809,7 @@ const STARTER_PACTS: Array[Dictionary] = [
 		"id": "storm_oath",
 		"name": "风雷猎誓",
 		"motto": "以旧兽之骨，唤长夜惊雷",
-		"tag": "融合速杀 · 霜狼 + 雷鹰",
+		"tag": "融合速杀", "opening": "霜狼与雷鹰",
 		"relic": "serpent",
 		"frame": "res://assets/ui/frame_unit.png",
 		"hero": "storm_eagle",
@@ -821,7 +821,7 @@ const STARTER_PACTS: Array[Dictionary] = [
 		"id": "wax_pact",
 		"name": "红蜡秘约",
 		"motto": "缄默之下，皆为杀机",
-		"tag": "暗牌连锁 · 首张盖卡双发",
+		"tag": "暗牌连锁", "opening": "三张暗牌",
 		"relic": "hourglass",
 		"frame": "res://assets/ui/frame_trap.png",
 		"hero": "eclipse_mirror",
@@ -833,7 +833,7 @@ const STARTER_PACTS: Array[Dictionary] = [
 		"id": "temple_iron",
 		"name": "圣殿遗铁",
 		"motto": "纵使太阳陨落，石墙犹在",
-		"tag": "重甲阵地 · 每波回道心",
+		"tag": "重甲阵地", "opening": "两名重甲骑",
 		"relic": "chalice",
 		"frame": "res://assets/ui/frame_spell.png",
 		"hero": "colossus",

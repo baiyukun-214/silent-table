@@ -19,7 +19,7 @@ func _draw() -> void:
 	# 仅在牌桌备战与战斗阶段点亮棋盘魔法真辉光（7=PREP, 8=BATTLE）
 	if ph != 7 and ph != 8:
 		return
-	if bool(owner_main.get("codex_open")) or str(owner_main.get("inspect_card_id")) != "" or bool(owner_main.get("menu_open")):
+	if bool(owner_main.get("codex_open")) or float(owner_main.get("codex_open_t")) > 0.01 or str(owner_main.get("inspect_card_id")) != "" or bool(owner_main.get("menu_open")):
 		return
 	var shake: Vector2 = owner_main.get("_frame_shake")
 	draw_set_transform(shake, 0.0, Vector2.ONE)

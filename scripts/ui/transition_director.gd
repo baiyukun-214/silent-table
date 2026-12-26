@@ -8,7 +8,7 @@ extends Node2D
 
 const VIEW_W := 720.0
 const VIEW_H := 1280.0
-const CURTAIN_SECONDS := 0.20
+const CURTAIN_SECONDS := 0.14
 const GOLD := Color(0.84, 0.68, 0.36, 1.0)
 const GOLD_BRIGHT := Color(0.98, 0.89, 0.64, 1.0)
 const INK := Color(0.015, 0.011, 0.009, 1.0)
@@ -96,21 +96,17 @@ func _phase_name(value: int) -> String:
 
 func _draw() -> void:
 	var alpha := 0.0
-	var zoom := 1.0
 	match _state:
 		CurtainState.CLOSING:
 			var u := clampf(_clock / CURTAIN_SECONDS, 0.0, 1.0)
-			alpha = u * u * (3.0 - 2.0 * u)
-			zoom = 1.0 + 0.025 * alpha
+			alpha = 1.0 - pow(1.0 - u, 3.0)
 		CurtainState.OPENING:
 			var u := clampf(_clock / CURTAIN_SECONDS, 0.0, 1.0)
-			alpha = 1.0 - u * u * (3.0 - 2.0 * u)
-			zoom = 1.0 + 0.025 * alpha
+			alpha = pow(1.0 - u, 2.5)
 		CurtainState.OPEN:
 			return
 	if alpha <= 0.001:
 		return
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2(zoom, zoom))
 	draw_rect(Rect2(-VIEW_W * 0.5 - 16.0, -VIEW_H * 0.5 - 16.0, VIEW_W + 32.0, VIEW_H + 32.0), Color(INK, 0.94 * alpha), true)
 	# 上下鎏金细线与中心菱形星饰，强化复古塔罗仪式感
 	var seam_alpha := 0.30 * alpha

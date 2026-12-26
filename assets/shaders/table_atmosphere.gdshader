@@ -38,5 +38,5 @@ void fragment() {
 
 	vec3 final_rgb = mix(vec3(0.05, 0.04, 0.03), edge_tint, 0.58) + vec3(1.0, 0.88, 0.66) * center_glow + vec3(g);
 	float final_a = clamp(vig + center_glow * 0.45 + abs(g) * 0.5, 0.0, 0.36);
-	COLOR = vec4(final_rgb, final_a);
+	COLOR = vec4(final_rgb, final_a * COLOR.a);
 }
