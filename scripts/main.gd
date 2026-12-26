@@ -1305,7 +1305,11 @@ func _process(delta: float) -> void:
 				u["impact_done"] = true
 				u["name_timer"] = 1.6
 				var prev_uid := str(u.get("prev_id", u["id"]))
+				if u.has("prev_id"):
+					u["prev_id_anim"] = str(u.get("prev_id", ""))
+					u["prev_star_anim"] = int(u.get("prev_star", 1))
 				u.erase("prev_id")
+				u.erase("prev_star")
 				var cc := _cell_center(key)
 				if bool(u.get("is_fusion", false)):
 					var fused_name := _unit_display_name(u)
@@ -1331,6 +1335,9 @@ func _process(delta: float) -> void:
 						sfx.play_unit_place()
 		elif float(u.get("spawn_t", 0.0)) > 0.0:
 			u["spawn_t"] = maxf(0.0, float(u["spawn_t"]) - delta)
+			if float(u["spawn_t"]) <= 0.0:
+				u.erase("prev_id_anim")
+				u.erase("prev_star_anim")
 
 	for key: Vector2i in grid_traps.keys():
 		var t: Dictionary = grid_traps[key]
@@ -1558,7 +1565,7 @@ func _update_battle(delta: float) -> void:
 		u["recoil"] = aim_dir * 8.0
 		var dmg := float(data["dmg"]) * _unit_dmg_mult(u)
 		var col: Color = data.get("accent", data.get("color", CardData.COL_GOLD_FX))
-		var muzzle := TarotRenderer.guardian_muzzle(u_pos, target.pos, u_star)
+		var muzzle := _unit_visual_anchor(key)
 		var uid_fx: String = str(u["id"])
 		# 规则仍然即刻结算，只让在途投射物保留这一击之前的显示状态。
 		var before := {"hp": target.hp, "freeze": target.freeze, "poison_t": target.poison_t, "flash": target.flash}
@@ -1648,7 +1655,7 @@ func _update_battle(delta: float) -> void:
 		u["mp"] = int(u.get("mp", 0)) + 1
 		if int(u["mp"]) >= max_mp:
 			u["mp"] = 0
-			_cast_unit_ultimate(key, u, target, u_pos, dmg, u_star)
+			_cast_unit_ultimate(key, u, target, _unit_visual_anchor(key), dmg, u_star)
 
 	# 清理死亡敌人
 	for i in range(enemies.size() - 1, -1, -1):
@@ -1896,7 +1903,7 @@ func _trigger_trap(cell: Vector2i, trigger_enemy: Dictionary, source_pos := Vect
 					_damage_enemy(tgt, 52.0 * mult, true, str(u.get("id", "prophet")))
 					if vfx != null:
 						u["recoil"] = _cell_center(key).direction_to(tgt.pos) * 8.0
-						vfx.add_beam(TarotRenderer.guardian_muzzle(_cell_center(key), tgt.pos, _unit_star(u)), tgt.pos, CardData.COL_GOLD_BRIGHT, 0.26, 3.6, true)
+						vfx.add_beam(_unit_visual_anchor(key), tgt.pos, CardData.COL_GOLD_BRIGHT, 0.26, 3.6, true)
 
 	# 秘银沙漏：首张盖卡双发
 	var times := 1
@@ -2437,7 +2444,7 @@ func _try_play_card(idx: int, cell: Vector2i) -> void:
 			var u_entry := {
 				"id": base_cid, "upgraded": is_up, "weapons": [],
 				"cd": 0.25, "kick": 1.0, "flash": 0.8, "recoil": Vector2.ZERO,
-				"spawn_delay": fly_dur * 0.72, "spawn_t": 0.30, "spawn_max": 0.30,
+				"spawn_delay": fly_dur * 0.72, "spawn_t": 0.50, "spawn_max": 0.50,
 				"impact_done": false, "is_fusion": card_tier >= 2,
 			}
 			if card_tier >= 2:
@@ -2468,9 +2475,9 @@ func _try_play_card(idx: int, cell: Vector2i) -> void:
 					var fly_dur := 0.18 if from_drag else 0.27
 					_enqueue_play_fly(cid, "fusion", origin, _cell_center(cell), fly_dur)
 					grid_units[cell] = {
-						"id": res["visual_id"], "prev_id": prev_id, "fusion": res, "weapons": carried_weapons,
+						"id": res["visual_id"], "prev_id": prev_id, "prev_star": ex_star, "fusion": res, "weapons": carried_weapons,
 						"cd": 0.2, "kick": 1.3, "flash": 1.0, "recoil": Vector2.ZERO,
-						"spawn_delay": fly_dur * 0.76, "spawn_t": 0.38, "spawn_max": 0.38,
+						"spawn_delay": fly_dur * 0.76, "spawn_t": 0.48, "spawn_max": 0.48,
 						"impact_done": false, "is_fusion": true, "is_ascend": false,
 					}
 					if relics.has("serpent"):
@@ -2502,9 +2509,9 @@ func _try_play_card(idx: int, cell: Vector2i) -> void:
 					var fly_dur := 0.18 if from_drag else 0.27
 					_enqueue_play_fly(cid, "fusion", origin, _cell_center(cell), fly_dur)
 					grid_units[cell] = {
-						"id": asc["visual_id"], "prev_id": prev_id, "fusion": asc, "weapons": carried_weapons,
+						"id": asc["visual_id"], "prev_id": prev_id, "prev_star": ex_star, "fusion": asc, "weapons": carried_weapons,
 						"cd": 0.15, "kick": 1.45, "flash": 1.0, "recoil": Vector2.ZERO,
-						"spawn_delay": fly_dur * 0.76, "spawn_t": 0.42, "spawn_max": 0.42,
+						"spawn_delay": fly_dur * 0.76, "spawn_t": 0.50, "spawn_max": 0.50,
 						"impact_done": false, "is_fusion": true, "is_ascend": true,
 					}
 					if relics.has("serpent"):
@@ -2979,7 +2986,7 @@ func _input(event: InputEvent) -> void:
 				return
 			if _inspect_relic_at(event.position):
 				return
-			var rcell := _pos_to_cell(event.position)
+			var rcell := _pick_board_cell(event.position)
 			if rcell.x >= 0:
 				if grid_units.has(rcell):
 					var ru: Dictionary = grid_units[rcell]
@@ -3125,7 +3132,7 @@ func _input(event: InputEvent) -> void:
 				if idx < hand.size():
 					var is_spell := int(_card_def(hand[idx])["type"]) == CardData.CardType.SPELL
 					if was_drag and not was_cancelled:
-						var cell := _pos_to_cell(event.position)
+						var cell := _pick_board_cell(event.position)
 						if cell.x >= 0:
 							_last_play_origin = drag_pos
 							_last_play_from_drag = true
@@ -3209,7 +3216,7 @@ func _update_hover(pos: Vector2) -> void:
 		hover_hand_idx = -1
 		hover_relic_idx = -1
 		return
-	hover_cell = _pos_to_cell(pos)
+	hover_cell = _pick_board_cell(pos)
 	hover_hand_idx = _pick_hand_card_at(pos)
 	hover_relic_idx = _relic_at(pos)
 
@@ -3737,7 +3744,7 @@ func _handle_click(pos: Vector2) -> void:
 
 	# 战斗中的暗牌整格都是主动引爆热区。优先于手牌选中状态处理，避免玩家
 	# 选中下一张牌后点击场上盖卡却被误判为再次出牌。
-	var direct_battle_cell := _pos_to_cell(pos)
+	var direct_battle_cell := _pick_board_cell(pos)
 	if phase == Phase.BATTLE and direct_battle_cell.x >= 0 and grid_traps.has(direct_battle_cell):
 		_trigger_trap(direct_battle_cell, {})
 		_show_toast("主动发动盖卡！")
@@ -3751,18 +3758,18 @@ func _handle_click(pos: Vector2) -> void:
 			return
 
 	if selected_hand_idx >= 0:
-		var cell := _pos_to_cell(pos)
+		var cell := _pick_board_cell(pos)
 		if cell.x >= 0:
 			_try_play_card(selected_hand_idx, cell)
 			return
 	elif phase == Phase.BATTLE:
-		var bcell := _pos_to_cell(pos)
+		var bcell := _pick_board_cell(pos)
 		if bcell.x >= 0 and grid_units.has(bcell):
 			var bu: Dictionary = grid_units[bcell]
 			_open_card_inspector(str(bu["id"]), false, bu.get("fusion", {}), bcell)
 			return
 	elif phase == Phase.PREP:
-		var pcell := _pos_to_cell(pos)
+		var pcell := _pick_board_cell(pos)
 		if pcell.x >= 0 and grid_units.has(pcell):
 			var pu: Dictionary = grid_units[pcell]
 			_open_card_inspector(str(pu["id"]), false, pu.get("fusion", {}), pcell)
@@ -3891,6 +3898,42 @@ func _pos_to_cell(pos: Vector2) -> Vector2i:
 		return Vector2i(-1, -1)
 	var cx := clampi(int((pos.x - bx.x) / ((bx.y - bx.x) / float(COLS))), 0, COLS - 1)
 	return Vector2i(cx, ry)
+
+func _unit_figure_metrics(cell: Vector2i, u: Dictionary) -> Dictionary:
+	var r := cell.y
+	var row_top := ROW_YS[r]
+	var row_h := ROW_YS[r + 1] - row_top
+	var row_mid := row_top + row_h * 0.5
+	var row_bx := _grid_x_bounds(row_mid)
+	var row_cell_w := (row_bx.y - row_bx.x) / float(COLS)
+	var row_ratio := float(r) / float(maxi(1, ROWS - 1))
+	return TarotRenderer.board_figure_metrics(
+		_cell_center(cell), row_top, row_h, row_cell_w, row_ratio,
+		str(u.get("id", "")), _unit_star(u)
+	)
+
+# 守卫胸口视觉锚点：仅用于投射物、近战弧光、光束与奥义发射原点；射程与距离判定仍保持 _cell_center
+func _unit_visual_anchor(cell: Vector2i) -> Vector2:
+	if not grid_units.has(cell):
+		return _cell_center(cell)
+	var m := _unit_figure_metrics(cell, grid_units[cell])
+	return m.get("chest_anchor", _cell_center(cell))
+
+# 棋盘交互拾取：优先按底行到顶行检测角色上半身包围盒，再回退到底层透视格
+func _pick_board_cell(pos: Vector2) -> Vector2i:
+	for r in range(ROWS - 1, -1, -1):
+		for c in range(COLS):
+			var cell := Vector2i(c, r)
+			if not grid_units.has(cell):
+				continue
+			var u: Dictionary = grid_units[cell]
+			if float(u.get("spawn_delay", 0.0)) > 0.0 and not u.has("prev_id"):
+				continue
+			var m := _unit_figure_metrics(cell, u)
+			var body_rect: Rect2 = m.get("body_rect", Rect2())
+			if body_rect.grow(4.0).has_point(pos):
+				return cell
+	return _pos_to_cell(pos)
 
 func _hand_card_rect(idx: int) -> Rect2:
 	if idx < 0 or idx >= hand.size():
@@ -4619,7 +4662,7 @@ func _draw_grid() -> void:
 				elif sel_type == CardData.CardType.WEAPON:
 					valid = grid_units.has(cell) and (grid_units[cell].get("weapons", []) as Array).size() < CardData.MAX_EQUIP_WEAPONS
 				if valid:
-					var is_hover_drop := hover_cell == cell or (is_dragging and _pos_to_cell(drag_pos) == cell)
+					var is_hover_drop := hover_cell == cell or (is_dragging and _pick_board_cell(drag_pos) == cell)
 					var drop_a := 0.28 if is_hover_drop else 0.085
 					var drop_col := CardData.COL_POISON if sel_type == CardData.CardType.WEAPON else CardData.COL_GOLD_FX
 					draw_colored_polygon(quad, Color(drop_col.r, drop_col.g, drop_col.b, drop_a))
@@ -4726,11 +4769,18 @@ func _draw_grid() -> void:
 						name_alpha = 1.0
 					elif name_t > 0.0:
 						name_alpha = clampf(name_t / 0.40, 0.0, 1.0)
+					var sp_t := float(u.get("spawn_t", 0.0))
+					var sp_max := maxf(0.01, float(u.get("spawn_max", 0.50)))
+					var appear_t := 1.0 if (showing_prev or sp_t <= 0.0) else clampf(1.0 - sp_t / sp_max, 0.0, 1.0)
 					TarotRenderer.draw_board_figure(
 						self, font, cc, row_top, row_h, row_cell_w, row_ratio,
 						draw_uid, u_star, float(u.get("kick", 0.0)), float(u.get("flash", 0.0)),
 						global_time, rec, ac, mp_cur, mp_max, eq_weapons, uname, windup,
-						name_alpha, 1.0 if is_fuse_target else 0.0
+						name_alpha, 1.0 if is_fuse_target else 0.0,
+						_frame_shake, appear_t, _cell_quad(cell, 6.0),
+						bool(u.get("is_fusion", false)) and not showing_prev,
+						"" if showing_prev else str(u.get("prev_id_anim", "")),
+						1 if showing_prev else int(u.get("prev_star_anim", 1))
 					)
 
 	# 选中连环引信悬停空格时，绘制四邻引爆金线预览
@@ -5035,7 +5085,7 @@ func _draw_fusion_tethers() -> void:
 	var idx := drag_hand_idx if is_dragging else selected_hand_idx
 	if idx < 0 or idx >= hand.size() or drag_cancel_active:
 		return
-	var cell := _pos_to_cell(drag_pos) if is_dragging else hover_cell
+	var cell := _pick_board_cell(drag_pos) if is_dragging else hover_cell
 	if not grid_units.has(cell):
 		return
 	for target in _get_board_fusion_targets(hand[idx]):
@@ -5250,7 +5300,7 @@ func _draw_drag_ghost() -> void:
 	if grimoire_fx != null:
 		grimoire_fx.draw_drag_trail(self)
 
-	var aim_cell := _pos_to_cell(drag_pos)
+	var aim_cell := _pick_board_cell(drag_pos)
 	if aim_cell.x < 0:
 		aim_cell = hover_cell
 	var use_aim_arc := (not drag_cancel_active) and (

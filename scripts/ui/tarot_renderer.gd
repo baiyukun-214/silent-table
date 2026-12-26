@@ -1,6 +1,8 @@
 class_name TarotRenderer
 extends RefCounted
 
+const BoardFigures = preload("res://scripts/ui/figure_cache.gd")
+
 const CardShowcase = preload("res://scripts/ui/card_showcase.gd")
 
 static var _tex_cache: Dictionary = {}
@@ -363,8 +365,8 @@ static func board_figure_metrics(
 	var persp := lerpf(0.90, 1.06, clampf(row_ratio, 0.0, 1.0))
 	var star_scale := 1.0 if star_level <= 1 else (1.06 if star_level == 2 else 1.14)
 	var foot := Vector2(cell_center.x, row_top + row_h * 0.78)
-	var tune: Dictionary = FigureCache.get_tune(unit_id)
-	var entry: Dictionary = FigureCache.get_entry(unit_id, star_level)
+	var tune: Dictionary = BoardFigures.get_tune(unit_id)
+	var entry: Dictionary = BoardFigures.get_entry(unit_id, star_level)
 	var aspect := float(entry.get("aspect", 0.65))
 
 	var fig_h := row_h * 1.30 * persp * float(tune.get("scale", 1.0)) * star_scale
@@ -399,14 +401,73 @@ static func board_figure_metrics(
 		"entry": entry,
 	}
 
-# 新版棋盘守卫：透明抠图全身/半身站台形态（8 向属性色轮廓描边 + 透视符文石台 + 弧形 MP 槽 + 条件显隐铭牌）
+static func _ease_out_back(t: float) -> float:
+	var x := clampf(t, 0.0, 1.0)
+	const C1 := 1.70158
+	const C3 := C1 + 1.0
+	return 1.0 + C3 * pow(x - 1.0, 3.0) + C1 * pow(x - 1.0, 2.0)
+
+# 内部辅助：按 reveal(0..1) 沿 y 轴从下向上裁剪展开绘制角色（含 8 向轮廓描边 + 内衬影 + 白闪）
+static func _draw_figure_sprite_local(
+	ci: CanvasItem, entry: Dictionary, local_rect: Rect2,
+	persp: float, star_level: int, anim_t: float, phase_off: float,
+	accent_col: Color, ready_ult: bool, fuse_highlight: float,
+	flash_alpha: float, reveal: float = 1.0, alpha: float = 1.0
+) -> void:
+	var body_tex: Texture2D = entry.get("body_tex", null)
+	if body_tex == null or reveal <= 0.01 or alpha <= 0.01:
+		return
+	var sil_tex: Texture2D = entry.get("sil_tex", null)
+	var rv := clampf(reveal, 0.0, 1.0)
+	var tw := float(body_tex.get_width())
+	var th := float(body_tex.get_height())
+	var src_r := Rect2(0.0, 0.0, tw, maxf(1.0, th * rv))
+	var dst_h := local_rect.size.y * rv
+	var dst_r := Rect2(local_rect.position.x, local_rect.end.y - dst_h, local_rect.size.x, dst_h)
+
+	if sil_tex != null:
+		var outline_px := (2.2 if star_level >= 3 else 1.6) * persp
+		var outline_a := 0.82 if star_level >= 3 else 0.74
+		var out_col := accent_col.lerp(CardData.COL_GOLD_BRIGHT, 0.35 if star_level >= 2 else 0.18)
+		if ready_ult:
+			out_col = out_col.lerp(CardData.COL_GOLD_BRIGHT, 0.55)
+			outline_a = 0.92
+		if star_level >= 3:
+			outline_px += sin(anim_t * 4.2 + phase_off) * 0.35 * persp
+		if fuse_highlight > 0.01:
+			var fp := 0.55 + 0.45 * sin(anim_t * TAU * 6.0)
+			out_col = out_col.lerp(CardData.COL_GOLD_BRIGHT, 0.72 * fp)
+			outline_px += 0.9 * fp * persp
+			outline_a = maxf(outline_a, 0.96 * fp)
+		var o_tint := Color(out_col.r, out_col.g, out_col.b, outline_a * alpha)
+		const DIRS := [
+			Vector2(1.0, 0.0), Vector2(-1.0, 0.0), Vector2(0.0, 1.0), Vector2(0.0, -1.0),
+			Vector2(0.707, 0.707), Vector2(-0.707, 0.707), Vector2(0.707, -0.707), Vector2(-0.707, -0.707),
+		]
+		for d: Vector2 in DIRS:
+			ci.draw_texture_rect_region(sil_tex, Rect2(dst_r.position + d * outline_px, dst_r.size), src_r, o_tint, false)
+		# 轻微深色内衬偏移阴影，让暗色角色从石桌剥离更立体
+		ci.draw_texture_rect_region(sil_tex, Rect2(dst_r.position + Vector2(0.0, 1.2 * persp), dst_r.size), src_r, Color(0.0, 0.0, 0.0, 0.35 * alpha), false)
+
+	# 守卫主体立绘（锚定于站台脚底）
+	var body_tint := Color(1.05, 1.04, 1.02, alpha)
+	ci.draw_texture_rect_region(body_tex, dst_r, src_r, body_tint, false)
+
+	# 受击 / 奥义释放 / 登台白闪叠加
+	if flash_alpha > 0.01 and sil_tex != null:
+		ci.draw_texture_rect_region(sil_tex, dst_r, src_r, Color(1.0, 0.98, 0.92, clampf(flash_alpha, 0.0, 0.92) * alpha), false)
+
+# 新版棋盘守卫：透明抠图全身/半身站台形态 + 脚底支点动效 + 卡牌落桌碎光登台出场演出
 static func draw_board_figure(
 	ci: CanvasItem, font: Font,
 	cell_center: Vector2, row_top: float, row_h: float, cell_w: float, row_ratio: float,
 	unit_id: String, star_level: int, kick: float, flash: float,
 	anim_t: float, recoil: Vector2, accent_col: Color,
 	mp_cur: int, mp_max: int, weapons: Array, short_name: String,
-	windup := Vector2.ZERO, name_alpha: float = 0.0, fuse_highlight: float = 0.0
+	windup := Vector2.ZERO, name_alpha: float = 0.0, fuse_highlight: float = 0.0,
+	base_offset: Vector2 = Vector2.ZERO, appear_t: float = 1.0,
+	cell_quad: PackedVector2Array = PackedVector2Array(),
+	is_fusion: bool = false, prev_unit_id: String = "", prev_star: int = 1
 ) -> void:
 	var bid := CardData.base_card_id(unit_id)
 	var is_plus := CardData.is_upgraded_id(unit_id)
@@ -422,203 +483,315 @@ static func draw_board_figure(
 	var phase_off := cell_center.x * 0.023 + cell_center.y * 0.019
 	var ready_ult := (mp_max > 0 and mp_cur >= mp_max - 1)
 	var rim_col := CardData.COL_GOLD_BRIGHT if (star_level >= 3 or is_plus) else (accent_col.lerp(CardData.COL_GOLD_BRIGHT, 0.55) if star_level == 2 else CardData.COL_BRASS_LIGHT)
+	var at := clampf(appear_t, 0.0, 1.0)
+	var in_ceremony := at < 0.999
+	var fusion_ceremony := in_ceremony and is_fusion and prev_unit_id != ""
+	var drop_ceremony := in_ceremony and not fusion_ceremony
 
-	# 1. 双层接触柔影（外淡内浓，贴合透视石面）
+	# 计算出场各阶段系数
+	var ped_scale := 1.0
+	if drop_ceremony:
+		ped_scale = clampf((at - 0.30) / 0.15, 0.0, 1.0)
+	var ui_alpha := 1.0 if not in_ceremony else clampf((at - 0.78) / 0.22, 0.0, 1.0)
+
+	# === 出场阶段 1（非融合）：0.00..0.45 透视平躺卡牌落桌 + 落地尘环 + 闪白碎裂 ===
+	if drop_ceremony and at < 0.48:
+		var q := cell_quad
+		if q.size() < 4:
+			var qw := cell_w * 0.42
+			var qh := row_h * 0.40
+			q = PackedVector2Array([
+				foot + Vector2(-qw * 0.90, -qh),
+				foot + Vector2(qw * 0.90, -qh),
+				foot + Vector2(qw, qh * 0.55),
+				foot + Vector2(-qw, qh * 0.55),
+			])
+		var t_drop := clampf(at / 0.30, 0.0, 1.0)
+		var drop_y := -24.0 * persp * pow(1.0 - t_drop, 2.2)
+		var shat_u := clampf((at - 0.30) / 0.15, 0.0, 1.0)
+		var card_alpha := 1.0 - shat_u
+		if card_alpha > 0.02:
+			var q_c := (q[0] + q[1] + q[2] + q[3]) * 0.25
+			var sc_card := lerpf(1.06, 1.0, t_drop) * (1.0 + shat_u * 0.12)
+			var card_q := PackedVector2Array()
+			var sh_q := PackedVector2Array()
+			for i in range(4):
+				var p_base := q_c + (q[i] - q_c) * Vector2(0.76 * sc_card, 0.86 * sc_card)
+				card_q.append(p_base + Vector2(0.0, drop_y))
+				sh_q.append(p_base + Vector2(2.0, 4.0 + maxf(0.0, -drop_y * 0.18)))
+			ci.draw_colored_polygon(sh_q, Color(0.0, 0.0, 0.0, 0.42 * t_drop * card_alpha))
+			var back_tex := get_tex("res://assets/ui/card_back.png")
+			if back_tex != null:
+				var c_tint := Color(1.05, 1.02, 0.98, card_alpha).lerp(Color(1.85, 1.75, 1.45, card_alpha), shat_u)
+				draw_perspective_quad_tex(ci, back_tex, card_q, c_tint)
+			else:
+				ci.draw_colored_polygon(card_q, Color(0.14, 0.11, 0.09, card_alpha))
+			if shat_u > 0.01:
+				ci.draw_colored_polygon(card_q, Color(1.0, 0.96, 0.84, 0.78 * shat_u * card_alpha))
+			var card_loop := PackedVector2Array([card_q[0], card_q[1], card_q[2], card_q[3], card_q[0]])
+			ci.draw_polyline(card_loop, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, 0.88 * card_alpha), 2.0, true)
+
+		# 落地尘环（0.22..0.38）
+		if at >= 0.22 and at <= 0.38:
+			var du := (at - 0.22) / 0.16
+			var dust_pts := PackedVector2Array()
+			for k in range(21):
+				var a := float(k) * TAU / 20.0
+				dust_pts.append(foot + Vector2(cos(a) * ped_rx * (0.78 + du * 0.58), sin(a) * ped_ry * (0.85 + du * 0.65)))
+			ci.draw_polyline(dust_pts, Color(CardData.COL_IVORY_LIGHT.r, CardData.COL_IVORY_LIGHT.g, CardData.COL_IVORY_LIGHT.b, (1.0 - du) * 0.62), 2.2 * persp, true)
+
+	# 1. 双层接触柔影 + 2. 透视符文站台（受 ped_scale 控制展开，保持贴地不随身体倾斜）
 	const SEG := 20
-	var sh_out := PackedVector2Array()
-	var sh_in := PackedVector2Array()
-	var sh_c := foot + Vector2(2.0 * persp, ped_thick + 3.2 * persp)
-	for k in range(SEG):
-		var a := float(k) * TAU / float(SEG)
-		var ca := cos(a)
-		var sa := sin(a)
-		sh_out.append(sh_c + Vector2(ca * ped_rx * 1.24, sa * ped_ry * 1.32))
-		sh_in.append(sh_c + Vector2(ca * ped_rx * 0.92, sa * ped_ry * 0.96))
-	ci.draw_colored_polygon(sh_out, Color(0.0, 0.0, 0.0, 0.24))
-	ci.draw_colored_polygon(sh_in, Color(0.0, 0.0, 0.0, 0.50))
+	if ped_scale > 0.01:
+		var rx_now := ped_rx * ped_scale
+		var ry_now := ped_ry * ped_scale
+		var th_now := ped_thick * ped_scale
+		var sh_out := PackedVector2Array()
+		var sh_in := PackedVector2Array()
+		var sh_c := foot + Vector2(2.0 * persp, th_now + 3.2 * persp)
+		for k in range(SEG):
+			var a := float(k) * TAU / float(SEG)
+			var ca := cos(a)
+			var sa := sin(a)
+			sh_out.append(sh_c + Vector2(ca * rx_now * 1.24, sa * ry_now * 1.32))
+			sh_in.append(sh_c + Vector2(ca * rx_now * 0.92, sa * ry_now * 0.96))
+		ci.draw_colored_polygon(sh_out, Color(0.0, 0.0, 0.0, 0.24 * ped_scale))
+		ci.draw_colored_polygon(sh_in, Color(0.0, 0.0, 0.0, 0.50 * ped_scale))
 
-	# 2. 透视符文站台（1★ 暗铜 / 2★ 鎏金呼吸属性环 / 3★ 旋转双符文弧 + 淡光柱 + 上升微尘）
-	var wall_col := Color("6E5223") if star_level >= 3 else (Color("524028") if star_level == 2 else Color("342A1E"))
-	var bot_oval := PackedVector2Array()
-	var top_oval := PackedVector2Array()
-	var inner_oval := PackedVector2Array()
-	for k in range(SEG):
-		var a := float(k) * TAU / float(SEG)
-		var ca := cos(a)
-		var sa := sin(a)
-		bot_oval.append(Vector2(foot.x + ca * ped_rx, foot.y + ped_thick + sa * ped_ry))
-		top_oval.append(Vector2(foot.x + ca * ped_rx, foot.y + sa * ped_ry))
-		inner_oval.append(Vector2(foot.x + ca * (ped_rx * 0.82), foot.y + sa * (ped_ry * 0.80)))
-	ci.draw_colored_polygon(bot_oval, wall_col)
-	ci.draw_colored_polygon(top_oval, Color("1A1511"))
-	ci.draw_colored_polygon(inner_oval, Color(0.10, 0.08, 0.06, 1.0).lerp(Color(accent_col.r, accent_col.g, accent_col.b, 1.0), 0.30 if star_level >= 2 else 0.16))
+		var wall_col := Color("6E5223") if star_level >= 3 else (Color("524028") if star_level == 2 else Color("342A1E"))
+		var bot_oval := PackedVector2Array()
+		var top_oval := PackedVector2Array()
+		var inner_oval := PackedVector2Array()
+		for k in range(SEG):
+			var a := float(k) * TAU / float(SEG)
+			var ca := cos(a)
+			var sa := sin(a)
+			bot_oval.append(Vector2(foot.x + ca * rx_now, foot.y + th_now + sa * ry_now))
+			top_oval.append(Vector2(foot.x + ca * rx_now, foot.y + sa * ry_now))
+			inner_oval.append(Vector2(foot.x + ca * (rx_now * 0.82), foot.y + sa * (ry_now * 0.80)))
+		ci.draw_colored_polygon(bot_oval, wall_col)
+		ci.draw_colored_polygon(top_oval, Color("1A1511"))
+		ci.draw_colored_polygon(inner_oval, Color(0.10, 0.08, 0.06, 1.0).lerp(Color(accent_col.r, accent_col.g, accent_col.b, 1.0), 0.30 if star_level >= 2 else 0.16))
 
-	var top_loop := PackedVector2Array()
-	for k in range(SEG + 1):
-		top_loop.append(top_oval[k % SEG])
-	ci.draw_polyline(top_loop, rim_col, 2.2 if star_level >= 2 else 1.6, true)
+		var top_loop := PackedVector2Array()
+		for k in range(SEG + 1):
+			top_loop.append(top_oval[k % SEG])
+		ci.draw_polyline(top_loop, rim_col, 2.2 if star_level >= 2 else 1.6, true)
 
-	if star_level >= 2:
-		var breath := 0.58 + 0.34 * sin(anim_t * 3.2 + phase_off)
-		var aura_oval := PackedVector2Array()
+		if star_level >= 2:
+			var breath := 0.58 + 0.34 * sin(anim_t * 3.2 + phase_off)
+			var aura_oval := PackedVector2Array()
+			for k in range(SEG + 1):
+				var a := float(k) * TAU / float(SEG)
+				aura_oval.append(Vector2(foot.x + cos(a) * (rx_now * 1.12), foot.y + sin(a) * (ry_now * 1.15)))
+			ci.draw_polyline(aura_oval, Color(accent_col.r, accent_col.g, accent_col.b, 0.56 * breath * ped_scale), 1.6, true)
+
+		if star_level >= 3:
+			# 3★ 淡垂直光柱（克制 alpha <= 0.16，绝不遮挡同行或上方单位）
+			var col_w := rx_now * 1.32
+			var col_h := fig_h * 0.92 * ped_scale
+			var col_top := Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, 0.0)
+			var col_bot := Color(accent_col.lerp(CardData.COL_GOLD_BRIGHT, 0.5).r, accent_col.lerp(CardData.COL_GOLD_BRIGHT, 0.5).g, accent_col.lerp(CardData.COL_GOLD_BRIGHT, 0.5).b, 0.15 * ped_scale)
+			ci.draw_polygon(
+				PackedVector2Array([
+					Vector2(foot.x - col_w * 0.44, foot.y - col_h),
+					Vector2(foot.x + col_w * 0.44, foot.y - col_h),
+					Vector2(foot.x + col_w * 0.56, foot.y),
+					Vector2(foot.x - col_w * 0.56, foot.y),
+				]),
+				PackedColorArray([col_top, col_top, col_bot, col_bot])
+			)
+			# 3★ 旋转双段符文弧（直接椭圆投影采样，仅 2 次 draw_polyline）
+			for r_i in range(2):
+				var start_a := anim_t * (1.25 if r_i == 0 else -0.95) + phase_off + float(r_i) * PI
+				var arc_pts := PackedVector2Array()
+				var r_mul := 1.24 if r_i == 0 else 1.34
+				for s_i in range(9):
+					var aa := start_a + float(s_i) * (PI * 0.55 / 8.0)
+					arc_pts.append(Vector2(foot.x + cos(aa) * rx_now * r_mul, foot.y + sin(aa) * ry_now * r_mul))
+				ci.draw_polyline(arc_pts, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, 0.72 * ped_scale), 1.6, true)
+			# 最多 4 颗上升金尘微粒
+			for mi in range(4):
+				var mt := fposmod(anim_t * 0.55 + float(mi) * 0.25 + phase_off * 0.1, 1.0)
+				var mx := foot.x + sin(float(mi) * 2.1 + anim_t * 1.9) * (rx_now * 0.72)
+				var my := foot.y - mt * (fig_h * 0.78)
+				var ma := sin(mt * PI) * 0.72 * ped_scale
+				ci.draw_circle(Vector2(mx, my), 1.7 + (1.0 - mt) * 0.9, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, ma))
+
+		# 融合登台鎏金脉动环（0.32..0.88）
+		if fusion_ceremony and at >= 0.30 and at <= 0.90:
+			var pu := (at - 0.30) / 0.60
+			var pulse_pts := PackedVector2Array()
+			for k in range(SEG + 1):
+				var a := float(k) * TAU / float(SEG)
+				pulse_pts.append(foot + Vector2(cos(a) * ped_rx * (1.05 + pu * 0.72), sin(a) * ped_ry * (1.08 + pu * 0.76)))
+			ci.draw_polyline(pulse_pts, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, (1.0 - pu) * 0.88), 2.8 * persp, true)
+
+		# 脚底柔和径向属性雾（帮助胸像/宽底角色与站台自然过渡）
+		var mist_glow := VfxTextures.soft_glow()
+		if mist_glow != null:
+			var mist_r := Vector2(rx_now * 1.18, ry_now * 1.65)
+			var mist_col := accent_col.lerp(CardData.COL_GOLD_FX, 0.35 if star_level >= 2 else 0.18)
+			ci.draw_texture_rect(mist_glow, Rect2(foot - mist_r, mist_r * 2.0), false, Color(mist_col.r, mist_col.g, mist_col.b, (0.42 if star_level >= 2 else 0.30) * ped_scale))
+
+	# 奥义释放爆发环（flash > 0.35 时在脚底绽放金色冲击环）
+	if flash > 0.35 and not in_ceremony:
+		var fu := clampf((flash - 0.35) / 0.65, 0.0, 1.0)
+		var ring_r := 1.08 + (1.0 - fu) * 0.72
+		var ult_pts := PackedVector2Array()
 		for k in range(SEG + 1):
 			var a := float(k) * TAU / float(SEG)
-			aura_oval.append(Vector2(foot.x + cos(a) * (ped_rx * 1.12), foot.y + sin(a) * (ped_ry * 1.15)))
-		ci.draw_polyline(aura_oval, Color(accent_col.r, accent_col.g, accent_col.b, 0.56 * breath), 1.6, true)
+			ult_pts.append(foot + Vector2(cos(a) * ped_rx * ring_r, sin(a) * ped_ry * ring_r))
+		ci.draw_polyline(ult_pts, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, fu * 0.86), 2.8 * persp, true)
 
-	if star_level >= 3:
-		# 3★ 淡垂直光柱（克制 alpha <= 0.16，绝不遮挡同行或上方单位）
-		var col_w := ped_rx * 1.32
-		var col_h := fig_h * 0.92
-		var col_top := Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, 0.0)
-		var col_bot := Color(accent_col.lerp(CardData.COL_GOLD_BRIGHT, 0.5).r, accent_col.lerp(CardData.COL_GOLD_BRIGHT, 0.5).g, accent_col.lerp(CardData.COL_GOLD_BRIGHT, 0.5).b, 0.15)
-		ci.draw_polygon(
-			PackedVector2Array([
-				Vector2(foot.x - col_w * 0.44, foot.y - col_h),
-				Vector2(foot.x + col_w * 0.44, foot.y - col_h),
-				Vector2(foot.x + col_w * 0.56, foot.y),
-				Vector2(foot.x - col_w * 0.56, foot.y),
-			]),
-			PackedColorArray([col_top, col_top, col_bot, col_bot])
+	# === 出场阶段 2（融合旧角闪白收缩）：0.00..0.35 ===
+	if fusion_ceremony and at < 0.36:
+		var old_u := clampf(at / 0.35, 0.0, 1.0)
+		var old_bid := CardData.base_card_id(prev_unit_id)
+		var old_m := board_figure_metrics(cell_center, row_top, row_h, cell_w, row_ratio, old_bid, prev_star)
+		var old_rect: Rect2 = old_m["body_rect"]
+		var old_sc := lerpf(1.0, 0.25, old_u * old_u)
+		var old_local := Rect2(old_rect.position - foot, old_rect.size)
+		ci.draw_set_transform(base_offset + foot, 0.0, Vector2(old_sc, old_sc))
+		_draw_figure_sprite_local(
+			ci, old_m["entry"], old_local, persp, prev_star, anim_t, phase_off,
+			accent_col, false, 0.0, 0.35 + old_u * 0.60, 1.0, 1.0 - old_u * 0.85
 		)
-		# 3★ 旋转双段符文弧（直接椭圆投影采样，仅 2 次 draw_polyline）
-		for r_i in range(2):
-			var start_a := anim_t * (1.25 if r_i == 0 else -0.95) + phase_off + float(r_i) * PI
-			var arc_pts := PackedVector2Array()
-			var r_mul := 1.24 if r_i == 0 else 1.34
-			for s_i in range(9):
-				var aa := start_a + float(s_i) * (PI * 0.55 / 8.0)
-				arc_pts.append(Vector2(foot.x + cos(aa) * ped_rx * r_mul, foot.y + sin(aa) * ped_ry * r_mul))
-			ci.draw_polyline(arc_pts, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, 0.72), 1.6, true)
-		# 最多 4 颗上升金尘微粒
-		for mi in range(4):
-			var mt := fposmod(anim_t * 0.55 + float(mi) * 0.25 + phase_off * 0.1, 1.0)
-			var mx := foot.x + sin(float(mi) * 2.1 + anim_t * 1.9) * (ped_rx * 0.72)
-			var my := foot.y - mt * (fig_h * 0.78)
-			var ma := sin(mt * PI) * 0.72
-			ci.draw_circle(Vector2(mx, my), 1.7 + (1.0 - mt) * 0.9, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, ma))
+		ci.draw_set_transform(base_offset, 0.0, Vector2.ONE)
 
-	# 脚底柔和径向属性雾（帮助胸像/宽底角色与站台自然过渡）
-	var mist_glow := VfxTextures.soft_glow()
-	if mist_glow != null:
-		var mist_r := Vector2(ped_rx * 1.18, ped_ry * 1.65)
-		var mist_col := accent_col.lerp(CardData.COL_GOLD_FX, 0.35 if star_level >= 2 else 0.18)
-		ci.draw_texture_rect(mist_glow, Rect2(foot - mist_r, mist_r * 2.0), false, Color(mist_col.r, mist_col.g, mist_col.b, 0.42 if star_level >= 2 else 0.30))
+	# === 3 & 4 & 5. 守卫主体立绘（锚定于 foot 支点做呼吸、攻击前倾 7° 挤压与登台展开） ===
+	var show_body := (not in_ceremony) or (at >= 0.40)
+	if show_body:
+		var reveal := 1.0
+		var pop_sx := 1.0
+		var pop_sy := 1.0
+		var extra_flash := 0.0
+		if in_ceremony:
+			var rise_dur := 0.48 if fusion_ceremony else 0.45
+			var u_rise := clampf((at - 0.40) / rise_dur, 0.0, 1.0)
+			reveal = clampf(u_rise * 1.05, 0.02, 1.0)
+			var back := _ease_out_back(u_rise)
+			pop_sx = lerpf(0.88, 1.0, back)
+			pop_sy = lerpf(0.84, 1.0, back)
+			if at < 0.85:
+				extra_flash = (1.0 - u_rise) * 0.55
+			else:
+				extra_flash = (1.0 - clampf((at - 0.85) / 0.15, 0.0, 1.0)) * 0.18
 
-	# 3. 8 向属性色外轮廓描边 + 轻微深色内衬投影
-	var body_tex: Texture2D = entry.get("body_tex", null)
-	var sil_tex: Texture2D = entry.get("sil_tex", null)
-	if body_tex != null:
-		if sil_tex != null:
-			var outline_px := (2.2 if star_level >= 3 else 1.6) * persp
-			var outline_a := 0.82 if star_level >= 3 else 0.74
-			var out_col := accent_col.lerp(CardData.COL_GOLD_BRIGHT, 0.35 if star_level >= 2 else 0.18)
-			if ready_ult:
-				out_col = out_col.lerp(CardData.COL_GOLD_BRIGHT, 0.55)
-				outline_a = 0.92
-			if star_level >= 3:
-				outline_px += sin(anim_t * 4.2 + phase_off) * 0.35 * persp
-			if fuse_highlight > 0.01:
-				var fp := 0.55 + 0.45 * sin(anim_t * TAU * 6.0)
-				out_col = out_col.lerp(CardData.COL_GOLD_BRIGHT, 0.72 * fp)
-				outline_px += 0.9 * fp * persp
-				outline_a = maxf(outline_a, 0.96 * fp)
-			var o_tint := Color(out_col.r, out_col.g, out_col.b, outline_a)
-			const DIRS := [
-				Vector2(1.0, 0.0), Vector2(-1.0, 0.0), Vector2(0.0, 1.0), Vector2(0.0, -1.0),
-				Vector2(0.707, 0.707), Vector2(-0.707, 0.707), Vector2(0.707, -0.707), Vector2(-0.707, -0.707),
-			]
-			for d: Vector2 in DIRS:
-				ci.draw_texture_rect(sil_tex, Rect2(body_rect.position + d * outline_px, body_rect.size), false, o_tint)
-			# 轻微深色内衬偏移阴影，让暗色角色从石桌剥离更立体
-			ci.draw_texture_rect(sil_tex, Rect2(body_rect.position + Vector2(0.0, 1.2 * persp), body_rect.size), false, Color(0.0, 0.0, 0.0, 0.35))
+		# 待机呼吸（纵向 1.000..1.015，横向反向 ~0.5%）+ 攻击前倾约 7°(0.122 rad) 与轻微挤压拉伸
+		var breathe_w := sin(anim_t * 2.8 + phase_off)
+		var fig_sy := (1.0 + 0.0075 * (breathe_w + 1.0)) * pop_sy
+		var fig_sx := (1.0 - 0.0025 * (breathe_w + 1.0)) * pop_sx
+		var lean_rad := 0.0
+		var k_val := clampf(kick, 0.0, 1.0)
+		if not in_ceremony and (k_val > 0.001 or not windup.is_zero_approx()):
+			var aim_x := recoil.x if absf(recoil.x) > 0.2 else windup.x
+			var lean_sign := 1.0 if aim_x >= 0.0 else -1.0
+			lean_rad = lean_sign * (k_val * 0.122 - windup.length() * 0.055)
+			fig_sx *= (1.0 + k_val * 0.055)
+			fig_sy *= (1.0 - k_val * 0.038)
 
-		# 4. 守卫主体立绘（锚定于站台脚底）
-		var body_tint := Color(1.05, 1.04, 1.02, 1.0)
-		ci.draw_texture_rect(body_tex, body_rect, false, body_tint)
+		var local_rect := Rect2(body_rect.position - foot, body_rect.size)
+		var total_flash := maxf(clampf(flash * 0.70, 0.0, 0.85), extra_flash)
+		ci.draw_set_transform(base_offset + foot, lean_rad, Vector2(fig_sx, fig_sy))
+		_draw_figure_sprite_local(
+			ci, entry, local_rect, persp, star_level, anim_t, phase_off,
+			accent_col, ready_ult, fuse_highlight, total_flash, reveal, 1.0
+		)
+		ci.draw_set_transform(base_offset, 0.0, Vector2.ONE)
 
-		# 5. 受击 / 奥义释放白闪叠加
-		if flash > 0.01 and sil_tex != null:
-			ci.draw_texture_rect(sil_tex, body_rect, false, Color(1.0, 0.98, 0.92, clampf(flash * 0.70, 0.0, 0.85)))
+	# === 出场碎光菱形粒子（0.30..0.72，8~12 颗向上飘散） ===
+	if in_ceremony and at >= 0.30 and at <= 0.76:
+		var su := clampf((at - 0.30) / 0.44, 0.0, 1.0)
+		var shard_cnt := 12 if fusion_ceremony else 10
+		for si in range(shard_cnt):
+			var seed_a := phase_off * 1.7 + float(si) * (TAU / float(shard_cnt))
+			var spread_x := cos(seed_a) * ped_rx * (0.45 + 0.75 * su)
+			var rise_y := -su * (fig_h * (0.45 + 0.45 * fposmod(sin(seed_a * 3.1) * 43.0, 1.0))) - sin(su * PI) * 10.0 * persp
+			var sp := foot + Vector2(spread_x, rise_y)
+			var sr := (4.8 if fusion_ceremony else 4.0) * (1.0 - su * 0.72) * persp
+			var scol := CardData.COL_GOLD_BRIGHT if (si % 2 == 0) else accent_col.lerp(Color.WHITE, 0.35)
+			draw_diamond(ci, sp, sr, Color(scol.r, scol.g, scol.b, (1.0 - su) * 0.92))
 
 	# 6. 透视椭圆前缘弧形奥义 MP 条（满格前 1 击转金色并带流光亮点）
-	var mp_rx := ped_rx + 2.8 * persp
-	var mp_ry := ped_ry + 2.2 * persp
-	var arc_start := PI * 0.18
-	var arc_end := PI * 0.82
-	var mp_ratio := clampf(float(mp_cur) / float(maxi(1, mp_max)), 0.0, 1.0)
-	var bg_arc := PackedVector2Array()
-	const MP_SEG := 12
-	for k in range(MP_SEG + 1):
-		var aa := lerpf(arc_start, arc_end, float(k) / float(MP_SEG))
-		bg_arc.append(Vector2(foot.x + cos(aa) * mp_rx, foot.y + ped_thick * 0.65 + sin(aa) * mp_ry))
-	ci.draw_polyline(bg_arc, Color(0.04, 0.03, 0.025, 0.92), 4.2 * persp, true)
-	if mp_ratio > 0.01:
-		var fill_pts := PackedVector2Array()
-		var fill_end := lerpf(arc_start, arc_end, mp_ratio)
-		var f_segs := maxi(2, int(ceil(float(MP_SEG) * mp_ratio)))
-		for k in range(f_segs + 1):
-			var aa := lerpf(arc_start, fill_end, float(k) / float(f_segs))
-			fill_pts.append(Vector2(foot.x + cos(aa) * mp_rx, foot.y + ped_thick * 0.65 + sin(aa) * mp_ry))
-		var mp_col := CardData.COL_GOLD_BRIGHT if ready_ult else Color("4CD6FF")
-		ci.draw_polyline(fill_pts, mp_col, 2.4 * persp, true)
-		if ready_ult:
-			var flow_u := fposmod(anim_t * 1.45 + phase_off * 0.2, 1.0)
-			var flow_a := lerpf(arc_start, fill_end, flow_u)
-			var flow_p := Vector2(foot.x + cos(flow_a) * mp_rx, foot.y + ped_thick * 0.65 + sin(flow_a) * mp_ry)
-			ci.draw_circle(flow_p, 3.0 * persp, Color(1.0, 0.97, 0.82, 0.95))
+	if ui_alpha > 0.02:
+		var mp_rx := ped_rx + 2.8 * persp
+		var mp_ry := ped_ry + 2.2 * persp
+		var arc_start := PI * 0.18
+		var arc_end := PI * 0.82
+		var mp_ratio := clampf(float(mp_cur) / float(maxi(1, mp_max)), 0.0, 1.0)
+		var bg_arc := PackedVector2Array()
+		const MP_SEG := 12
+		for k in range(MP_SEG + 1):
+			var aa := lerpf(arc_start, arc_end, float(k) / float(MP_SEG))
+			bg_arc.append(Vector2(foot.x + cos(aa) * mp_rx, foot.y + ped_thick * 0.65 + sin(aa) * mp_ry))
+		ci.draw_polyline(bg_arc, Color(0.04, 0.03, 0.025, 0.92 * ui_alpha), 4.2 * persp, true)
+		if mp_ratio > 0.01:
+			var fill_pts := PackedVector2Array()
+			var fill_end := lerpf(arc_start, arc_end, mp_ratio)
+			var f_segs := maxi(2, int(ceil(float(MP_SEG) * mp_ratio)))
+			for k in range(f_segs + 1):
+				var aa := lerpf(arc_start, fill_end, float(k) / float(f_segs))
+				fill_pts.append(Vector2(foot.x + cos(aa) * mp_rx, foot.y + ped_thick * 0.65 + sin(aa) * mp_ry))
+			var mp_col := CardData.COL_GOLD_BRIGHT if ready_ult else Color("4CD6FF")
+			ci.draw_polyline(fill_pts, Color(mp_col.r, mp_col.g, mp_col.b, ui_alpha), 2.4 * persp, true)
+			if ready_ult:
+				var flow_u := fposmod(anim_t * 1.45 + phase_off * 0.2, 1.0)
+				var flow_a := lerpf(arc_start, fill_end, flow_u)
+				var flow_p := Vector2(foot.x + cos(flow_a) * mp_rx, foot.y + ped_thick * 0.65 + sin(flow_a) * mp_ry)
+				ci.draw_circle(flow_p, 3.0 * persp, Color(1.0, 0.97, 0.82, 0.95 * ui_alpha))
 
-	# 7. 星阶小星徽（2★ / 3★ 浮于站台前缘正中下方，+ 升级金星置于右侧）
-	var star_y := foot.y + ped_ry + ped_thick + 5.2 * persp
-	if star_level >= 2:
-		var s_gap := 9.2 * persp
-		var sx0 := foot.x - float(star_level - 1) * s_gap * 0.5
-		for sk in range(star_level):
-			var sp := Vector2(sx0 + float(sk) * s_gap, star_y + (1.2 if (star_level == 3 and sk == 1) else 0.0))
-			ci.draw_circle(sp, 4.4 * persp, Color(0.06, 0.04, 0.02, 0.88))
-			draw_icon_star(ci, sp, 3.8 * persp, CardData.COL_GOLD_BRIGHT)
-	if is_plus:
-		var plus_p := Vector2(foot.x + ped_rx * 0.78, foot.y + ped_ry * 0.55)
-		ci.draw_circle(plus_p, 4.2 * persp, Color(0.08, 0.05, 0.02, 0.90))
-		draw_icon_star(ci, plus_p, 3.6 * persp, CardData.COL_GOLD_BRIGHT)
+		# 7. 星阶小星徽（2★ / 3★ 浮于站台前缘正中下方，+ 升级金星置于右侧）
+		var star_y := foot.y + ped_ry + ped_thick + 5.2 * persp
+		if star_level >= 2:
+			var s_gap := 9.2 * persp
+			var sx0 := foot.x - float(star_level - 1) * s_gap * 0.5
+			for sk in range(star_level):
+				var sp := Vector2(sx0 + float(sk) * s_gap, star_y + (1.2 if (star_level == 3 and sk == 1) else 0.0))
+				ci.draw_circle(sp, 4.4 * persp, Color(0.06, 0.04, 0.02, 0.88 * ui_alpha))
+				draw_icon_star(ci, sp, 3.8 * persp, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, ui_alpha))
+		if is_plus:
+			var plus_p := Vector2(foot.x + ped_rx * 0.78, foot.y + ped_ry * 0.55)
+			ci.draw_circle(plus_p, 4.2 * persp, Color(0.08, 0.05, 0.02, 0.90 * ui_alpha))
+			draw_icon_star(ci, plus_p, 3.6 * persp, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, ui_alpha))
 
-	# 8. 圣器圆形徽章（最多 2 枚，左右贴靠站台前侧）
-	var w_cnt := mini(2, weapons.size())
-	for wi in range(w_cnt):
-		var wid := CardData.base_card_id(str(weapons[wi]))
-		var wd: Dictionary = CardData.CARDS.get(wid, {})
-		var wcol: Color = wd.get("color", CardData.COL_GOLD_BRIGHT)
-		var side_sign := -1.0 if wi == 0 else 1.0
-		var wr := 8.0 * persp
-		var wc := Vector2(foot.x + side_sign * (ped_rx + 5.0 * persp), foot.y + ped_ry * 0.35 + ped_thick * 0.4)
-		ci.draw_circle(wc + Vector2(0.0, 1.5), wr + 1.0, Color(0.0, 0.0, 0.0, 0.55))
-		ci.draw_circle(wc, wr, Color(0.12, 0.09, 0.06, 0.96))
-		var wtex := get_tex("res://assets/cards/%s.png" % wid)
-		if wtex != null:
-			var w_pts := PackedVector2Array()
-			var w_uvs := PackedVector2Array()
-			var w_cols := PackedColorArray()
-			for k in range(12):
-				var a := float(k) * TAU / 12.0
-				w_pts.append(wc + Vector2(cos(a), sin(a)) * (wr - 1.2))
-				w_uvs.append(Vector2(0.5 + cos(a) * 0.28, 0.44 + sin(a) * 0.22))
-				w_cols.append(Color.WHITE)
-			ci.draw_polygon(w_pts, w_cols, w_uvs, wtex)
-		else:
-			draw_weapon_emblem(ci, wc, wid, wr * 0.78, 1.0)
-		ci.draw_arc(wc, wr, 0.0, TAU, 16, CardData.COL_GOLD_BRIGHT, 1.4)
-		ci.draw_arc(wc, wr - 1.4, 0.0, TAU, 14, Color(wcol.r, wcol.g, wcol.b, 0.85), 0.9)
+		# 8. 圣器圆形徽章（最多 2 枚，左右贴靠站台前侧）
+		var w_cnt := mini(2, weapons.size())
+		for wi in range(w_cnt):
+			var wid := CardData.base_card_id(str(weapons[wi]))
+			var wd: Dictionary = CardData.CARDS.get(wid, {})
+			var wcol: Color = wd.get("color", CardData.COL_GOLD_BRIGHT)
+			var side_sign := -1.0 if wi == 0 else 1.0
+			var wr := 8.0 * persp
+			var wc := Vector2(foot.x + side_sign * (ped_rx + 5.0 * persp), foot.y + ped_ry * 0.35 + ped_thick * 0.4)
+			ci.draw_circle(wc + Vector2(0.0, 1.5), wr + 1.0, Color(0.0, 0.0, 0.0, 0.55 * ui_alpha))
+			ci.draw_circle(wc, wr, Color(0.12, 0.09, 0.06, 0.96 * ui_alpha))
+			var wtex := get_tex("res://assets/cards/%s.png" % wid)
+			if wtex != null:
+				var w_pts := PackedVector2Array()
+				var w_uvs := PackedVector2Array()
+				var w_cols := PackedColorArray()
+				for k in range(12):
+					var a := float(k) * TAU / 12.0
+					w_pts.append(wc + Vector2(cos(a), sin(a)) * (wr - 1.2))
+					w_uvs.append(Vector2(0.5 + cos(a) * 0.28, 0.44 + sin(a) * 0.22))
+					w_cols.append(Color(1.0, 1.0, 1.0, ui_alpha))
+				ci.draw_polygon(w_pts, w_cols, w_uvs, wtex)
+			else:
+				draw_weapon_emblem(ci, wc, wid, wr * 0.78, ui_alpha)
+			ci.draw_arc(wc, wr, 0.0, TAU, 16, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, ui_alpha), 1.4)
+			ci.draw_arc(wc, wr - 1.4, 0.0, TAU, 14, Color(wcol.r, wcol.g, wcol.b, 0.85 * ui_alpha), 0.9)
 
 	# 9. 铭牌默认隐藏：仅在悬停/选中、刚落位 1.6 秒内渐隐、或拖拽融合高亮时显示
-	if font != null and short_name != "" and name_alpha > 0.02:
-		var na := clampf(name_alpha, 0.0, 1.0)
+	var eff_name_a := clampf(name_alpha, 0.0, 1.0) * ui_alpha
+	if font != null and short_name != "" and eff_name_a > 0.02:
 		var pill_w := clampf(float(short_name.length()) * 12.5 + 14.0, 44.0, 84.0) * persp
 		var pill_h := 16.0
 		var pill_y := minf(foot.y + ped_ry + ped_thick + (10.5 if star_level >= 2 else 3.5) * persp, row_top + row_h - pill_h - 1.0)
 		var pill_r := Rect2(foot.x - pill_w * 0.5, pill_y, pill_w, pill_h)
-		draw_sleek_pill(ci, pill_r, Color(0.07, 0.052, 0.038, 0.88 * na), Color(rim_col.r, rim_col.g, rim_col.b, 0.92 * na), na)
+		draw_sleek_pill(ci, pill_r, Color(0.07, 0.052, 0.038, 0.88 * eff_name_a), Color(rim_col.r, rim_col.g, rim_col.b, 0.92 * eff_name_a), eff_name_a)
 		var txt_col := CardData.COL_GOLD_BRIGHT if (star_level >= 2 or is_plus) else CardData.COL_IVORY_LIGHT
-		draw_text_fit(ci, font, pill_r.get_center(), short_name, pill_w - 8.0, 13, Color(txt_col.r, txt_col.g, txt_col.b, na), 9, 0.6)
+		draw_text_fit(ci, font, pill_r.get_center(), short_name, pill_w - 8.0, 13, Color(txt_col.r, txt_col.g, txt_col.b, eff_name_a), 9, 0.6)
 
 # 全卡面实时 2.5D 悬停光泽 + 升级卡 Card+ 专属鎏金棱镜闪卡（Foil Sheen）
 static func draw_card_holo_foil(ci: CanvasItem, rect: Rect2, tilt: Vector2, anim_t: float, is_upgraded: bool, is_hovered: bool, alpha: float = 1.0) -> void:
