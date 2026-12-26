@@ -1295,12 +1295,15 @@ func _process(delta: float) -> void:
 		var u: Dictionary = grid_units[key]
 		u["kick"] = maxf(0.0, float(u.get("kick", 0.0)) - sim_delta * 4.8)
 		u["flash"] = maxf(0.0, float(u.get("flash", 0.0)) - sim_delta * 5.2)
+		if float(u.get("name_timer", 0.0)) > 0.0:
+			u["name_timer"] = maxf(0.0, float(u["name_timer"]) - delta)
 		var s_del := float(u.get("spawn_delay", 0.0))
 		if s_del > 0.0:
 			s_del = maxf(0.0, s_del - delta)
 			u["spawn_delay"] = s_del
 			if s_del <= 0.0 and not bool(u.get("impact_done", true)):
 				u["impact_done"] = true
+				u["name_timer"] = 1.6
 				var prev_uid := str(u.get("prev_id", u["id"]))
 				u.erase("prev_id")
 				var cc := _cell_center(key)
@@ -4664,8 +4667,18 @@ func _draw_grid() -> void:
 			_draw_dashed_circle(_cell_center(hover_cell), ht_r, Color(CardData.COL_WAX_LIGHT.r, CardData.COL_WAX_LIGHT.g, CardData.COL_WAX_LIGHT.b, 0.65), 2.2, 48, GRID_RECT.grow(4.0))
 
 	# 绘制底层 3D 斜透视镶嵌盖卡 & 上层立体黑曜石鎏金半身浮雕棋座
+	var fuse_target_cells: Dictionary = {}
+	if sel_type == CardData.CardType.UNIT and sel_cid != "":
+		for ft: Dictionary in _get_board_fusion_targets(sel_cid):
+			fuse_target_cells[ft["cell"]] = true
+
+	# 严格按行从上到下（r = 0..ROWS-1）绘制，保证前排（下方）守卫自然遮挡后排（上方）
 	for r in range(ROWS):
 		var row_ratio := float(r) / float(maxi(1, ROWS - 1))
+		var row_top := ROW_YS[r]
+		var row_h := ROW_YS[r + 1] - row_top
+		var row_bounds := _grid_x_bounds((row_top + ROW_YS[r + 1]) * 0.5)
+		var row_cell_w := (row_bounds.y - row_bounds.x) / float(COLS)
 		for c in range(COLS):
 			var cell := Vector2i(c, r)
 			var cc := _cell_center(cell)
@@ -4702,20 +4715,23 @@ func _draw_grid() -> void:
 						if not aim.is_empty():
 							var t := 1.0 - cd / 0.12
 							windup = cc.direction_to(aim.pos) * smoothstep(0.0, 0.68, t) * (1.0 - smoothstep(0.68, 1.0, t))
-					var st := float(u.get("spawn_t", 0.0))
-					var smax := maxf(0.01, float(u.get("spawn_max", 0.30)))
 					var uname := str(_card_def(draw_uid).get("name", draw_uid)) if showing_prev else _unit_display_name(u)
 					var mp_max := 2 if u_star >= 3 else (3 if u_star >= 2 else 4)
 					var mp_cur := clampi(int(u.get("mp", 0)), 0, mp_max)
 					var eq_weapons: Array = [] if showing_prev else u.get("weapons", [])
-					if s_del <= 0.0 and st > 0.0:
-						var su := clampf(1.0 - st / smax, 0.0, 1.0)
-						var settle := pow(1.0 - smoothstep(0.0, 0.52, su), 2.0)
-						draw_set_transform(_frame_shake + cc + Vector2(0, 3 * settle), 0.0, Vector2(1.0 + 0.045 * settle, 1.0 - 0.075 * settle))
-						TarotRenderer.draw_board_medallion_guardian(self, font, Vector2.ZERO, row_ratio, draw_uid, u_star, float(u.get("kick", 0.0)), float(u.get("flash", 0.0)), global_time, rec, ac, mp_cur, mp_max, eq_weapons, uname, windup)
-						draw_set_transform(_frame_shake, 0.0, Vector2.ONE)
-					else:
-						TarotRenderer.draw_board_medallion_guardian(self, font, cc, row_ratio, draw_uid, u_star, float(u.get("kick", 0.0)), float(u.get("flash", 0.0)), global_time, rec, ac, mp_cur, mp_max, eq_weapons, uname, windup)
+					var is_fuse_target := fuse_target_cells.has(cell) and not showing_prev
+					var name_t := float(u.get("name_timer", 0.0))
+					var name_alpha := 0.0
+					if hover_cell == cell or inspect_board_cell == cell or is_fuse_target:
+						name_alpha = 1.0
+					elif name_t > 0.0:
+						name_alpha = clampf(name_t / 0.40, 0.0, 1.0)
+					TarotRenderer.draw_board_figure(
+						self, font, cc, row_top, row_h, row_cell_w, row_ratio,
+						draw_uid, u_star, float(u.get("kick", 0.0)), float(u.get("flash", 0.0)),
+						global_time, rec, ac, mp_cur, mp_max, eq_weapons, uname, windup,
+						name_alpha, 1.0 if is_fuse_target else 0.0
+					)
 
 	# 选中连环引信悬停空格时，绘制四邻引爆金线预览
 	if sel_cid == "chain_fuse" and hover_cell.x >= 0 and not grid_traps.has(hover_cell):
