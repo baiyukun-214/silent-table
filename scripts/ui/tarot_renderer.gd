@@ -1089,6 +1089,13 @@ static func draw_sleek_pill(ci: CanvasItem, rect: Rect2, bg_col: Color, rim_col:
 
 # 暗红封蜡章
 static func draw_wax_seal(ci: CanvasItem, center: Vector2, radius: float) -> void:
+	var seal_tex := get_tex("res://assets/ui/ui_wax_seal_crimson.png")
+	if seal_tex != null:
+		var s := radius * 2.45
+		var dst := Rect2(center.x - s * 0.5, center.y - s * 0.46, s, s)
+		ci.draw_circle(center + Vector2(2.0, 4.0), radius * 0.96, Color(0, 0, 0, 0.42))
+		ci.draw_texture_rect(seal_tex, dst, false, Color.WHITE)
+		return
 	ci.draw_circle(center + Vector2(1, 2), radius, Color(0, 0, 0, 0.45))
 	ci.draw_circle(center, radius, CardData.COL_WAX)
 	ci.draw_circle(center, radius * 0.72, CardData.COL_WAX_LIGHT)
@@ -2314,6 +2321,18 @@ static func draw_torn_strip_button(ci: CanvasItem, rect: Rect2, font: Font, labe
 	var draw_r := rect
 	if hov:
 		draw_r = rect.grow(2.5)
+	var cta_tex := get_tex("res://assets/ui/ui_torn_parchment_cta.png")
+	if cta_tex != null and style == "crimson" and enabled:
+		var tex_r := draw_r.grow_individual(22.0, 18.0, 22.0, 18.0)
+		if glow > 0.02:
+			ci.draw_rect(draw_r.grow(4.0), Color(0.86, 0.24, 0.18, 0.16 * glow * alpha), true)
+		var tint := Color(1.06, 1.03, 0.98, alpha) if hov else Color(0.98, 0.96, 0.92, alpha)
+		ci.draw_texture_rect(cta_tex, tex_r, false, tint)
+		var seal_r := clampf(draw_r.size.y * 0.48, 18.0, 34.0)
+		draw_wax_seal(ci, Vector2(draw_r.position.x + 14.0, draw_r.get_center().y - 2.0), seal_r)
+		var ink_col := Color(0.11, 0.06, 0.04, alpha)
+		draw_text_fit(ci, font, draw_r.get_center() + Vector2(12.0, 0.0), label, draw_r.size.x - 68.0, font_size, ink_col, 13, 0.0)
+		return
 	var seed_val := int(rect.position.x * 0.37 + rect.position.y * 0.71) + label.length() * 13
 	var poly := _torn_paper_poly(draw_r, seed_val, 3.8)
 	# Crumpled drop shadow

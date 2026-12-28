@@ -4380,9 +4380,16 @@ func _draw() -> void:
 	draw_rect(Rect2(-20, -20, VIEW_W + 40, VIEW_H + 40), CardData.COL_BG, true)
 	# 奖励与事件页仅有半透明遮罩，避免透出旧棋盘上烘焙的五个空槽。
 	var show_battle_surface := phase == Phase.PREP or phase == Phase.BATTLE
-	var bg_tex := TarotRenderer.get_tex("res://assets/ui/board_bg.png" if show_battle_surface else "res://assets/ui/title_bg.png")
+	var bg_tex: Texture2D = null
+	if show_battle_surface:
+		bg_tex = TarotRenderer.get_tex("res://assets/ui/battle_uroad_altar_bg.png")
+		if bg_tex == null:
+			bg_tex = TarotRenderer.get_tex("res://assets/ui/board_bg.png")
+	else:
+		bg_tex = TarotRenderer.get_tex("res://assets/ui/title_bg.png")
 	if bg_tex != null:
-		draw_texture_rect(bg_tex, Rect2(0, 0, VIEW_W, VIEW_H), false, Color(1.14, 1.10, 1.05, 1.0))
+		var bg_tint := Color(1.0, 0.99, 0.97, 1.0) if show_battle_surface else Color(1.14, 1.10, 1.05, 1.0)
+		draw_texture_rect(bg_tex, Rect2(0, 0, VIEW_W, VIEW_H), false, bg_tint)
 	else:
 		draw_rect(Rect2(24, 18, VIEW_W - 48, VIEW_H - 36), CardData.COL_SLATE_DARK, true)
 		TarotRenderer.draw_brass_frame(self, Rect2(24, 18, VIEW_W - 48, VIEW_H - 36), 2.5, CardData.COL_BRASS_DARK, true)
@@ -4481,24 +4488,27 @@ func _background_fx_particle_limit() -> int:
 			return -1
 
 func _draw_world_hub_overlay() -> void:
-	var bg := TarotRenderer.get_tex("res://assets/ui/title_bg_cinematic.png")
+	var bg := TarotRenderer.get_tex("res://assets/ui/hub_silent_chamber_bg.png")
+	var has_chamber_art := (bg != null)
+	if bg == null:
+		bg = TarotRenderer.get_tex("res://assets/ui/title_bg_cinematic.png")
 	if bg == null:
 		bg = TarotRenderer.get_tex("res://assets/ui/title_bg.png")
 	var theme_tints: Array[Color] = [
-		Color(0.56, 0.50, 0.44, 1.0),
-		Color(0.42, 0.48, 0.62, 1.0),
-		Color(0.62, 0.38, 0.36, 1.0),
+		Color(0.96, 0.93, 0.89, 1.0) if has_chamber_art else Color(0.56, 0.50, 0.44, 1.0),
+		Color(0.76, 0.86, 1.0, 1.0) if has_chamber_art else Color(0.42, 0.48, 0.62, 1.0),
+		Color(1.0, 0.72, 0.68, 1.0) if has_chamber_art else Color(0.62, 0.38, 0.36, 1.0),
 	]
 	var theme_glows: Array[Color] = [
-		Color(0.86, 0.68, 0.34, 0.24),
+		Color(0.86, 0.68, 0.34, 0.22),
 		Color(0.48, 0.68, 0.92, 0.22),
 		Color(0.86, 0.28, 0.24, 0.24),
 	]
 	var t_idx := clampi(hub_theme_idx, 0, 2)
 	if bg != null:
 		draw_texture_rect(bg, Rect2(0, 0, VIEW_W, VIEW_H), false, theme_tints[t_idx])
-	# 暗室聚光灯压暗背景（<= 18% 亮度，让中央活体立绘与牌桌焦点彻底跳出）
-	draw_rect(Rect2(0, 0, VIEW_W, VIEW_H), Color(0.02, 0.016, 0.014, 0.42), true)
+	# 暗室聚光灯微压暗，保留彩窗逆光与烛火木桌细节，同时让前景立绘与按钮清晰跳出
+	draw_rect(Rect2(0, 0, VIEW_W, VIEW_H), Color(0.02, 0.016, 0.014, 0.16 if has_chamber_art else 0.42), true)
 	if vfx != null:
 		vfx.draw_background_fx(self, VIEW_W, VIEW_H, global_time, 1, 26)
 
@@ -4912,7 +4922,8 @@ func _draw_grid() -> void:
 		draw_circle(gate_c, 68.0, Color(CardData.COL_WAX_LIGHT.r, CardData.COL_WAX_LIGHT.g, CardData.COL_WAX_LIGHT.b, 0.34 * dp))
 		draw_rect(Rect2(VIEW_W - 14.0, ROW_YS[0], 14.0, ROW_YS[3] - ROW_YS[0]), Color(CardData.COL_WAX_LIGHT.r, CardData.COL_WAX_LIGHT.g, CardData.COL_WAX_LIGHT.b, 0.36 * dp), true)
 
-	# 先绘制外环 15 格 U 形石板妖道与内核 3×5 黑曜祭坛，0.2 秒视觉分区
+	# 先绘制外环 15 格 U 形石板妖道与内核 3×5 黑曜祭坛，有高精底图时自动降为半透互动格线
+	var has_uroad_art := TarotRenderer.get_tex("res://assets/ui/battle_uroad_altar_bg.png") != null
 	for r in range(ROWS):
 		for c in range(COLS):
 			var cell := Vector2i(c, r)
@@ -4922,14 +4933,18 @@ func _draw_grid() -> void:
 			var rim_col: Color
 			if is_road:
 				# 外环石板妖道：深冷青灰石板，专供敌军行军与封蜡暗牌
-				tile_fill = Color(0.085, 0.082, 0.098, 0.52) if (r + c) % 2 == 0 else Color(0.11, 0.105, 0.125, 0.44)
-				rim_col = Color(0.58, 0.50, 0.44, 0.36)
+				var fa := 0.12 if has_uroad_art else 0.52
+				var fb := 0.08 if has_uroad_art else 0.44
+				tile_fill = Color(0.085, 0.082, 0.098, fa) if (r + c) % 2 == 0 else Color(0.11, 0.105, 0.125, fb)
+				rim_col = Color(0.58, 0.50, 0.44, 0.18 if has_uroad_art else 0.36)
 			else:
 				# 内核 3×5 黑曜祭坛：温润黑曜鎏金祭台，专供守卫驻守与融合
-				tile_fill = Color(0.14, 0.105, 0.072, 0.38) if (r + c) % 2 == 0 else Color(0.11, 0.082, 0.056, 0.32)
-				rim_col = Color(CardData.COL_GOLD_FX.r, CardData.COL_GOLD_FX.g, CardData.COL_GOLD_FX.b, 0.38)
+				var aa := 0.10 if has_uroad_art else 0.38
+				var ab := 0.07 if has_uroad_art else 0.32
+				tile_fill = Color(0.14, 0.105, 0.072, aa) if (r + c) % 2 == 0 else Color(0.11, 0.082, 0.056, ab)
+				rim_col = Color(CardData.COL_GOLD_FX.r, CardData.COL_GOLD_FX.g, CardData.COL_GOLD_FX.b, 0.22 if has_uroad_art else 0.38)
 			draw_colored_polygon(quad, tile_fill)
-			draw_polyline(PackedVector2Array([quad[0], quad[1], quad[2], quad[3], quad[0]]), rim_col, 1.4)
+			draw_polyline(PackedVector2Array([quad[0], quad[1], quad[2], quad[3], quad[0]]), rim_col, 1.2 if has_uroad_art else 1.4)
 
 			# 悬停或选中守卫时，醒目脉动标出场上所有可融合（1阶）或可升华（2阶）的格
 			if sel_type == CardData.CardType.UNIT and grid_units.has(cell):
@@ -6864,12 +6879,15 @@ func _draw_wrapped_lines(center_x: float, start_y: float, text_str: String, max_
 
 func _draw_prologue_overlay() -> void:
 	# 零对话框三张秘仪翻牌序幕（3-Card Swipe/Flip Arcana Prologue）
-	var tbg := TarotRenderer.get_tex("res://assets/ui/title_bg_cinematic.png")
+	var tbg := TarotRenderer.get_tex("res://assets/ui/prologue_table_bg.png")
+	var has_pro_art := (tbg != null)
+	if tbg == null:
+		tbg = TarotRenderer.get_tex("res://assets/ui/title_bg_cinematic.png")
 	if tbg == null:
 		tbg = TarotRenderer.get_tex("res://assets/ui/title_bg.png")
 	if tbg != null:
-		draw_texture_rect(tbg, Rect2(0, 0, VIEW_W, VIEW_H), false, Color(0.52, 0.46, 0.40, 1.0))
-	draw_rect(Rect2(0, 0, VIEW_W, VIEW_H), Color(0.02, 0.015, 0.012, 0.54), true)
+		draw_texture_rect(tbg, Rect2(0, 0, VIEW_W, VIEW_H), false, Color(0.96, 0.94, 0.90, 1.0) if has_pro_art else Color(0.52, 0.46, 0.40, 1.0))
+	draw_rect(Rect2(0, 0, VIEW_W, VIEW_H), Color(0.02, 0.015, 0.012, 0.20 if has_pro_art else 0.54), true)
 	if vfx != null:
 		vfx.draw_background_fx(self, VIEW_W, VIEW_H, global_time, 1, 28)
 
