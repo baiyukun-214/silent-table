@@ -83,11 +83,12 @@ const BTN_TUT_SKIP := Rect2(548.0, 132.0, 126.0, 40.0)
 const CODEX_RECT := Rect2(28.0, 166.0, 664.0, 884.0)
 const ARCHIVE_BOOK_RECT := Rect2(28.0, 220.0, 664.0, 830.0)
 const CHRONICLE_BOOK_RECT := Rect2(46.0, 204.0, 628.0, 820.0)
-const END_PANEL_RECT := Rect2(48.0, 214.0, 624.0, 818.0)
-const BTN_END_RETRY := Rect2(230.0, 842.0, 260.0, 56.0)
-const BTN_END_CALAMITY := Rect2(210.0, 908.0, 300.0, 52.0)
-const BTN_END_HUB_WIN := Rect2(236.0, 968.0, 248.0, 48.0)
-const BTN_END_HUB_LOSE := Rect2(230.0, 912.0, 260.0, 48.0)
+const END_PANEL_RECT := Rect2(60.0, 146.0, 600.0, 900.0)
+const BTN_END_RETRY := Rect2(368.0, 1106.0, 286.0, 68.0)
+const BTN_END_CALAMITY := Rect2(468.0, 54.0, 214.0, 42.0)
+const BTN_END_HUB_WIN := Rect2(66.0, 1110.0, 264.0, 62.0)
+const BTN_END_HUB_LOSE := Rect2(66.0, 1110.0, 264.0, 62.0)
+const BTN_WAGER_CONFIRM := Rect2(140.0, 1086.0, 440.0, 74.0)
 const BTN_INSPECT_RECALL := Rect2(214.0, 1074.0, 292.0, 48.0)
 const BTN_WORKSHOP_REROLL := Rect2(492.0, 290.0, 166.0, 50.0)
 const BTN_WORKSHOP_PURGE := Rect2(48.0, 816.0, 196.0, 74.0)
@@ -101,7 +102,7 @@ const META_SAVE_VERSION := 1
 
 # Keep the original phase numbers stable for run_save.json. New shell screens
 # are appended so an older checkpoint still resumes the same playable phase.
-enum Phase { TITLE, PROLOGUE, PACT_PICK, ARCHIVE, CHAPTER_CARD, EVENT_NODE, WORKSHOP, PREP, BATTLE, CARD_PICK, RELIC_PICK, TRUE_ENDING, VICTORY, DEFEAT, WORLD_HUB, CHRONICLE, RACE_MODE }
+enum Phase { TITLE, PROLOGUE, PACT_PICK, ARCHIVE, CHAPTER_CARD, EVENT_NODE, WORKSHOP, PREP, BOSS_WAGER, BATTLE, CARD_PICK, RELIC_PICK, TRUE_ENDING, VICTORY, DEFEAT, WORLD_HUB, CHRONICLE, RACE_MODE }
 
 # ── Fonts, Audio, VFX & State ────────────────────────────────────────────────
 var font: Font
@@ -222,6 +223,11 @@ var hub_daily_claimed: bool = false
 var hub_theme_idx: int = 0
 var chapter_cutin_t: float = 0.0
 var event_tilt_x: float = 0.0
+var boss_wager_tier: int = 1  # 0=稳健试探, 1=血契加注, 2=第零豪赌
+var boss_wager_resolved_wave: int = -1
+var run_perfect_seals: int = 0
+var run_max_chain_dmg: int = 0
+var run_elapsed_sec: float = 0.0
 const BTN_HUB_INTRO_OK := Rect2(204.0, 1020.0, 312.0, 58.0)
 const HUB_INTRO_RECT := Rect2(52.0, 290.0, 616.0, 704.0)
 var selected_pact_id: String = "storm_oath"
@@ -656,6 +662,11 @@ func _start_new_game(pact_id: String = "", clear_save: bool = true) -> void:
 	last_trap_pos = Vector2.ZERO
 	max_chain = 0
 	total_kills = 0
+	boss_wager_tier = 1
+	boss_wager_resolved_wave = -1
+	run_perfect_seals = 0
+	run_max_chain_dmg = 0
+	run_elapsed_sec = 0.0
 	total_fusions = 0
 	damage_by_guard.clear()
 	kills_by_guard.clear()
@@ -1212,6 +1223,7 @@ func _process(delta: float) -> void:
 	if _end_mvp_portrait_sprite != null and (phase != Phase.VICTORY and phase != Phase.DEFEAT):
 		_end_mvp_portrait_sprite.visible = false
 	if phase == Phase.PREP or phase == Phase.BATTLE:
+		run_elapsed_sec += delta
 		run_save_timer += delta
 		if run_save_timer >= 2.5:
 			run_save_timer = 0.0
@@ -1933,6 +1945,7 @@ func _try_swipe_detonate_at(pos: Vector2) -> bool:
 	var is_perfect := (not best_e.is_empty()) and best_dist <= CELL_W * 0.58
 	if is_perfect:
 		mana += 1
+		run_perfect_seals += 1
 		perfect_seal_stamps.append({
 			"pos": c_pos + Vector2(0.0, -44.0),
 			"text": "完美封蜡 +1灵",
@@ -2092,6 +2105,7 @@ func _damage_enemy(e: Dictionary, raw_dmg: float, from_trap: bool, source_id: St
 	if bool(e["dead"]):
 		return
 	var dmg := raw_dmg * float(e["vuln"])
+	run_max_chain_dmg = maxi(run_max_chain_dmg, int(roundf(dmg)))
 	var source := source_id if source_id != "" else "unknown"
 	damage_by_guard[source] = float(damage_by_guard.get(source, 0.0)) + maxf(0.0, dmg)
 	var previous_hp := float(e["hp"])
@@ -2144,6 +2158,12 @@ func _damage_enemy(e: Dictionary, raw_dmg: float, from_trap: bool, source_id: St
 		if is_boss:
 			_trigger_hitstop("boss_kill")
 		var dust_gain := 55 if is_boss else (18 if (e["kind"] == "golem" or e["kind"] == "acolyte" or e["kind"] == "wraith") else 8)
+		if is_boss and boss_wager_resolved_wave == wave:
+			if boss_wager_tier == 1:
+				dust_gain = int(roundf(float(dust_gain) * 1.5))
+			elif boss_wager_tier == 2:
+				dust_gain = dust_gain * 2 + 65
+				_show_toast("第零豪赌兑现：星屑翻倍 + 额外神兽星尘！")
 		stardust += dust_gain
 		if is_boss:
 			_add_shake(0.36, 13.0)
@@ -2403,6 +2423,13 @@ func _start_wave() -> void:
 		var cal_mult := 1.0 + float(calamity_level) * 0.22
 		for c_item: Dictionary in spawn_queue:
 			c_item["hp"] = float(c_item["hp"]) * cal_mult
+	if wave_preview_is_boss and boss_wager_resolved_wave == wave and boss_wager_tier > 0:
+		var w_hp := 1.20 if boss_wager_tier == 1 else 1.15
+		var w_spd := 1.0 if boss_wager_tier == 1 else 1.35
+		for w_item: Dictionary in spawn_queue:
+			w_item["hp"] = float(w_item["hp"]) * w_hp
+			if w_spd > 1.0:
+				w_item["speed"] = float(w_item.get("speed", 48.0)) * w_spd
 	var lane_bag: Array[int] = []
 	for item: Dictionary in spawn_queue:
 		var k_kind: String = str(item.get("kind", ""))
@@ -3845,9 +3872,24 @@ func _handle_click(pos: Vector2) -> void:
 			phase = Phase.VICTORY
 		return
 
+	if phase == Phase.BOSS_WAGER:
+		for wi in range(3):
+			if _boss_wager_slip_rect(wi).has_point(pos):
+				boss_wager_tier = wi
+				if sfx != null:
+					sfx.play_ui_click()
+				return
+		if BTN_WAGER_CONFIRM.has_point(pos):
+			boss_wager_resolved_wave = wave
+			phase = Phase.PREP
+			_start_wave()
+			if sfx != null:
+				sfx.play_fusion()
+		return
+
 	if phase == Phase.VICTORY or phase == Phase.DEFEAT:
 		var win_end := (phase == Phase.VICTORY)
-		if win_end and BTN_END_CALAMITY.has_point(pos):
+		if win_end and _top_safe_rect(BTN_END_CALAMITY).has_point(pos):
 			calamity_level += 1
 			_start_new_game(selected_pact_id)
 			if sfx != null:
@@ -3918,6 +3960,12 @@ func _handle_click(pos: Vector2) -> void:
 		return
 
 	if BTN_WAVE.has_point(pos) and phase == Phase.PREP:
+		if wave_preview_is_boss and boss_wager_resolved_wave != wave:
+			boss_wager_tier = 1
+			phase = Phase.BOSS_WAGER
+			if sfx != null:
+				sfx.play_boss_warning()
+			return
 		_start_wave()
 		if sfx != null:
 			sfx.play_ui_click()
@@ -4448,6 +4496,8 @@ func _draw() -> void:
 		_draw_true_ending_overlay()
 	elif phase == Phase.RELIC_PICK:
 		_draw_relic_pick_overlay()
+	elif phase == Phase.BOSS_WAGER:
+		_draw_boss_wager_overlay()
 	elif phase == Phase.CARD_PICK:
 		_draw_card_pick_overlay()
 	elif phase == Phase.VICTORY or phase == Phase.DEFEAT:
@@ -6328,75 +6378,157 @@ func _mvp_guard_star(mvp_id: String) -> int:
 			star = maxi(star, _unit_star(guard))
 	return star
 
+func _boss_wager_slip_rect(idx: int) -> Rect2:
+	return Rect2(76.0, 692.0 + float(idx) * 116.0, 568.0, 96.0)
+
+func _draw_boss_wager_overlay() -> void:
+	# Boss 战前「第零筹码 · 血契加注」高风险博弈仪式（1:1 对齐 05_boss_zero_wager.png）
+	var bg := TarotRenderer.get_tex("res://assets/ui/boss_wager_bg.png")
+	if bg != null:
+		draw_texture_rect(bg, Rect2(0, 0, VIEW_W, VIEW_H), false, Color(0.96, 0.93, 0.90, 1.0))
+	else:
+		draw_rect(Rect2(0, 0, VIEW_W, VIEW_H), Color(0.03, 0.02, 0.02, 0.96), true)
+	draw_rect(Rect2(0, 0, VIEW_W, VIEW_H), Color(0.02, 0.012, 0.012, 0.22), true)
+	if vfx != null:
+		vfx.draw_background_fx(self, VIEW_W, VIEW_H, global_time, wave, 22)
+
+	# 顶部紧凑状态栏 + 标题牌匾
+	var top_y := 48.0 + top_safe_lift
+	var dust_pill := Rect2(290.0, top_y, 144.0, 36.0)
+	TarotRenderer.draw_sleek_pill(self, dust_pill, Color(0.09, 0.07, 0.06, 0.90), CardData.COL_GOLD_FX, 0.95)
+	TarotRenderer.draw_text_fit(self, font, dust_pill.get_center(), "✦ 星屑 %d" % stardust, dust_pill.size.x - 16.0, 14, CardData.COL_GOLD_BRIGHT, 11, 0.9)
+	var cal_pill := Rect2(448.0, top_y, 152.0, 36.0)
+	TarotRenderer.draw_sleek_pill(self, cal_pill, Color(0.14, 0.07, 0.07, 0.90), CardData.COL_WAX_LIGHT, 0.95)
+	TarotRenderer.draw_text_fit(self, font, cal_pill.get_center(), "厄兆 · %d 阶" % calamity_level, cal_pill.size.x - 16.0, 14, CardData.COL_GOLD_BRIGHT, 11, 0.9)
+
+	var title_r := Rect2(96.0, 102.0 + top_safe_lift, 528.0, 86.0)
+	TarotRenderer.draw_ornate_panel(self, title_r, Color(0.18, 0.06, 0.06, 0.92), Color(0.08, 0.03, 0.03, 0.95), CardData.COL_GOLD_FX, true)
+	_txt_center(Vector2(360.0, title_r.position.y + 34.0), "第 零 筹 码 · 血 契 加 注", 26, CardData.COL_GOLD_BRIGHT)
+	TarotRenderer.draw_text_fit(self, font, Vector2(360.0, title_r.position.y + 66.0), "ZERO CHIP · BLOOD PACT WAGER", 420.0, 12, Color(CardData.COL_BRASS_LIGHT.r, CardData.COL_BRASS_LIGHT.g, CardData.COL_BRASS_LIGHT.b, 0.88), 10, 0.7)
+
+	# 中央巨幅 Boss 塔罗牌坐于暗铜牌座之上 + 倾斜黄黑警戒撕纸条
+	var bob := sin(global_time * 2.0) * 3.0
+	var card_r := Rect2(232.0, 236.0 + bob, 256.0, 384.0)
+	var boss_tex := TarotRenderer.get_tex("res://assets/ui/boss_eclipse_card.png")
+	if boss_tex != null:
+		draw_texture_rect(boss_tex, card_r, false, Color.WHITE)
+	else:
+		TarotRenderer.draw_ornate_panel(self, card_r, Color(0.16, 0.05, 0.05, 0.96), Color(0.06, 0.02, 0.02, 0.98), CardData.COL_WAX_LIGHT, true)
+	draw_rect(card_r, CardData.COL_GOLD_BRIGHT, false, 2.2)
+	var boss_name := _boss_title()
+	TarotRenderer.draw_kinetic_stamp(self, font, Vector2(360.0, 418.0 + bob), "%s · 降临" % boss_name, 26, Color(0.95, 0.82, 0.24, 0.97), Color(0.08, 0.05, 0.03, 1.0), -0.09, 1.0)
+	TarotRenderer.draw_smoke_whisper(self, font, Vector2(360.0, 646.0), "第 %d 波首领战前决断 · 押下筹码，直面深渊" % wave, 14, 0.92, 540.0)
+
+	# 三档实体筹码条（稳健试探 / 血契加注 / 第零豪赌）
+	var slips := [
+		{"name": "稳健试探", "desc": "常规奖励 · 无额外负面", "badge": "1.0× 收益", "accent": CardData.COL_BRASS_LIGHT},
+		{"name": "血契加注", "desc": "敌军 +20% 生命 · 星屑 1.5 倍", "badge": "奖励 1.5×", "accent": CardData.COL_WAX_LIGHT},
+		{"name": "第零豪赌", "desc": "敌军 +35% 移速 · 必掉神兽星尘", "badge": "2.0× + 馈赠", "accent": CardData.COL_GOLD_BRIGHT},
+	]
+	for wi in range(3):
+		var sr := _boss_wager_slip_rect(wi)
+		var sel := (boss_wager_tier == wi)
+		var s_item: Dictionary = slips[wi]
+		var acc: Color = s_item["accent"]
+		if sel:
+			var glow_p := 0.65 + 0.35 * sin(global_time * 4.2)
+			draw_rect(sr.grow(5.0), Color(acc.r, acc.g, acc.b, 0.22 * glow_p), true)
+		var bg_top := Color(0.26, 0.16, 0.08, 0.96) if sel else Color(0.11, 0.085, 0.072, 0.90)
+		var bg_bot := Color(0.14, 0.08, 0.04, 0.98) if sel else Color(0.06, 0.048, 0.042, 0.94)
+		TarotRenderer.draw_ornate_panel(self, sr, bg_top, bg_bot, CardData.COL_GOLD_BRIGHT if sel else Color(CardData.COL_BRASS.r, CardData.COL_BRASS.g, CardData.COL_BRASS.b, 0.72), sel)
+		# 左侧档位名 + 右侧风险与收益说明
+		var tag_r := Rect2(sr.position.x + 14.0, sr.position.y + 14.0, 152.0, sr.size.y - 28.0)
+		draw_rect(tag_r, Color(0.32, 0.10, 0.09, 0.85) if wi == 1 else (Color(0.36, 0.24, 0.08, 0.88) if wi == 2 else Color(0.15, 0.13, 0.11, 0.85)), true)
+		draw_rect(tag_r, acc, false, 1.4)
+		TarotRenderer.draw_text_fit(self, font, tag_r.get_center(), str(s_item["name"]), tag_r.size.x - 12.0, 21, CardData.COL_GOLD_BRIGHT if sel else CardData.COL_IVORY_LIGHT, 14, 1.0)
+		TarotRenderer.draw_text_fit(self, font, Vector2(sr.position.x + 332.0, sr.position.y + 34.0), str(s_item["desc"]), 296.0, 17, CardData.COL_IVORY_LIGHT if sel else Color(0.84, 0.78, 0.70, 0.90), 12, 0.8)
+		var b_pill := Rect2(sr.position.x + 186.0, sr.position.y + 56.0, 140.0, 26.0)
+		TarotRenderer.draw_sleek_pill(self, b_pill, Color(0.18, 0.09, 0.05, 0.92), acc, 0.92)
+		TarotRenderer.draw_text_fit(self, font, b_pill.get_center(), str(s_item["badge"]), b_pill.size.x - 12.0, 13, acc, 10, 0.7)
+		if sel:
+			TarotRenderer.draw_wax_seal(self, Vector2(sr.end.x - 42.0, sr.get_center().y), 24.0)
+
+	# 底部撕纸猩红火漆主按钮（押下筹码 · 迎战）
+	TarotRenderer.draw_torn_strip_button(self, BTN_WAGER_CONFIRM, font, "押下筹码 · 迎战", 24, "crimson", true, 0.65 + 0.30 * sin(global_time * 3.4), 1.0)
+
 func _draw_end_overlay() -> void:
-	draw_rect(Rect2(0, 0, VIEW_W, VIEW_H), Color(0.015, 0.012, 0.010, 0.88), true)
+	# 结算「塔罗命运战报卡」（1:1 对齐 06_tarot_report_card.png）
+	var bg := TarotRenderer.get_tex("res://assets/ui/prologue_table_bg.png")
+	if bg != null:
+		draw_texture_rect(bg, Rect2(0, 0, VIEW_W, VIEW_H), false, Color(0.82, 0.78, 0.74, 1.0))
+	else:
+		draw_rect(Rect2(0, 0, VIEW_W, VIEW_H), Color(0.02, 0.016, 0.014, 0.95), true)
+	draw_rect(Rect2(0, 0, VIEW_W, VIEW_H), Color(0.015, 0.012, 0.010, 0.42), true)
 	var win := (phase == Phase.VICTORY)
 	var panel := END_PANEL_RECT
-	var aura_c := CardData.COL_UI_PRIMARY if win else CardData.COL_UI_DANGER
-	_soft_pool(Vector2(360, 295), Vector2(720, 460), Color(aura_c, 0.14))
-	TarotRenderer.draw_ui_panel(self, panel, CardData.COL_UI_SURFACE, aura_c, 0.99, true)
-	TarotRenderer.draw_wax_seal(self, Vector2(360, panel.position.y), 14)
-	var cal_tag := " · 蚀日灾厄 %d 阶" % calamity_level if calamity_level > 0 else ""
-	_txt_center(Vector2(VIEW_W * 0.5, 268.0), ("牌桌已定 · 长夜破晓" if win else "道心破碎 · 坠入牌堆"), 30, CardData.COL_UI_PRIMARY if win else CardData.COL_UI_DANGER)
-	_txt_center(Vector2(360, 311), "第 %d / %d 波    赐福 %d 道%s" % [wave, MAX_WAVES, relics.size(), cal_tag], 18, CardData.COL_UI_TEXT)
-	TarotRenderer.draw_fade_rule(self, Vector2(360, 339), 560, CardData.COL_BRASS)
-	var stats := Rect2(84, 352, 248, 358)
-	var style_name := "星界连锁宗师" if max_chain >= 5 else ("暗牌策士" if total_fusions >= 2 else "缄默执牌人")
-	_txt_center(Vector2(stats.get_center().x, 396), style_name, 24, CardData.COL_UI_PRIMARY)
-	TarotRenderer.draw_fade_rule(self, Vector2(stats.get_center().x, 426), 210, CardData.COL_BRASS)
-	var stat_rows := [
-		["最大 Chain", "×%d" % max_chain],
-		["融合次数", "%d" % total_fusions],
-		["击杀总数", "%d" % total_kills],
-		["纪事残页", "%d/%d" % [unlocked_notes.size(), CardData.BOSS_INTRO_STORY.size()]],
-		["新解锁法典", "%d" % run_codex_unlocks],
-		["星屑结算", "%d" % stardust],
-	]
-	for ri in range(stat_rows.size()):
-		var yy := 463.0 + ri * 48.0
-		var key := str(stat_rows[ri][0])
-		var value := str(stat_rows[ri][1])
-		draw_string(font, Vector2(102, yy), key, HORIZONTAL_ALIGNMENT_LEFT, 137, 19, CardData.COL_UI_TEXT)
-		draw_string(font, Vector2(222, yy), value, HORIZONTAL_ALIGNMENT_RIGHT, 88, 23, CardData.COL_UI_PRIMARY)
+	var aura_c := CardData.COL_GOLD_BRIGHT if win else CardData.COL_WAX_LIGHT
+	_soft_pool(Vector2(360, 540), Vector2(680, 920), Color(aura_c, 0.16))
 
-	# 右侧 2:3 破框 MVP 立绘与角色台词
+	# 顶部英文/中文战局眉标
+	var hdr_y := 86.0 + top_safe_lift * 0.5
+	_txt_center(Vector2(360.0, hdr_y), "VICTORY SUMMARY · 战局结算" if win else "DEFEAT SUMMARY · 牌局终结", 20, CardData.COL_GOLD_BRIGHT if win else CardData.COL_WAX_LIGHT)
+	TarotRenderer.draw_fade_rule(self, Vector2(360.0, hdr_y + 24.0), 380.0, CardData.COL_BRASS)
+
+	# 1. 收藏级鎏金塔罗海报边框底图
+	var frame_tex := TarotRenderer.get_tex("res://assets/ui/report_card_frame.png")
+	if frame_tex != null:
+		draw_texture_rect(frame_tex, panel, false, Color.WHITE)
+	else:
+		TarotRenderer.draw_ornate_panel(self, panel, Color(0.11, 0.085, 0.068, 0.98), Color(0.05, 0.04, 0.032, 0.99), aura_c, true)
+
+	# 2. 顶部大阿尔卡那命理称号（根据战绩动态演算）
+	var archetype := "XVI · 高塔破局者"
+	if not win:
+		archetype = "XII · 倒吊试炼者" if wave >= 5 else "0 · 灰雾行者"
+	elif run_perfect_seals >= 8 or max_chain >= 6:
+		archetype = "XIX · 圣阳主宰"
+	elif total_fusions >= 3:
+		archetype = "XXI · 原典缔造者"
+	_txt_fit(Vector2(360.0, panel.position.y + 106.0), archetype, 340.0, 26, CardData.COL_GOLD_BRIGHT, 16)
+
+	# 3. 中央拱窗活体 MVP 守卫立绘
 	var mvp_id := _compute_mvp_guard()
 	var mvp_data: Dictionary = CardData.CARDS.get(mvp_id, {})
 	var mvp_name := str(mvp_data.get("name", mvp_id))
 	var dossier := CharacterCodex.get_dossier(mvp_id)
 	if not dossier.is_empty():
 		mvp_name = CharacterCodex.get_display_name(mvp_id, mvp_name)
-	# 结算页给 MVP 留出完整的 2:3 破框舞台，让角色成为右栏的视觉
-	# 主体，战绩数字退到左栏承担信息密度。
-	var portrait_rect := Rect2(392, 350, 228, 342)
-	_soft_pool(portrait_rect.get_center(), Vector2(348, 422), Color(CardData.COL_BRASS, 0.48))
-	_soft_pool(Vector2(506, 672), Vector2(275, 65), Color(CardData.COL_INK, 0.65))
+	var portrait_rect := Rect2(174.0, panel.position.y + 178.0, 372.0, 492.0)
 	var portrait_tex := TarotRenderer.unit_texture(mvp_id, _mvp_guard_star(mvp_id))
 	if _end_mvp_portrait_sprite != null and portrait_tex != null:
 		CardShowcase.configure_portrait_sprite(_end_mvp_portrait_sprite, portrait_tex, portrait_rect, _end_mvp_shader_mat, global_time, mvp_data.get("color", CardData.COL_GOLD_BRIGHT), true)
-		_end_mvp_portrait_sprite.position += Vector2(0.0, -2.0)
 		_end_mvp_portrait_sprite.modulate = Color.WHITE
 		_end_mvp_portrait_sprite.visible = not menu_open
 	elif portrait_tex != null:
 		CardShowcase.draw_portrait_fallback(self, portrait_tex, portrait_rect)
-	_txt_fit(Vector2(506, 712), "MVP · %s" % mvp_name, 302, 21, CardData.COL_UI_PRIMARY, 16)
-	var mvp_damage := int(roundf(float(damage_by_guard.get(mvp_id, 0.0))))
-	var mvp_kills := int(kills_by_guard.get(mvp_id, 0))
-	_txt_fit(Vector2(506, 745), "伤害 %d    击杀 %d" % [mvp_damage, mvp_kills], 280, 17, CardData.COL_UI_TEXT, 14)
-	var quote := str(dossier.get("ult_line", dossier.get("deploy_line", ""))) if not dossier.is_empty() else "「静默牌桌记住了这一次出牌。」"
-	if quote == "":
-		quote = "「静默牌桌记住了这一次出牌。」"
-	elif not quote.begins_with("「"):
-		quote = "「%s」" % quote
-	TarotRenderer.draw_fade_rule(self, Vector2(360, 775), 520, CardData.COL_BRASS)
-	_txt_fit(Vector2(360, 808), quote, 536, 19, CardData.COL_UI_PRIMARY, 14)
+	_txt_fit(Vector2(360.0, panel.position.y + 686.0), "MVP · %s  |  第 %d/%d 波" % [mvp_name, wave, MAX_WAVES], 420.0, 16, CardData.COL_IVORY_LIGHT, 12)
 
-	TarotRenderer.draw_ornate_button(self, BTN_END_RETRY, font, "再来一局", 20, "gold" if win else "crimson", true, 0.55 if BTN_END_RETRY.has_point(hover_pos) else 0.15)
+	# 4. 右上角倾斜猩红撕纸评级章（S+ 宿命掌控 / S / A / B / C）
+	var rank_grade := "S+" if (win and (run_perfect_seals >= 5 or calamity_level > 0 or boss_wager_tier >= 2)) else ("S" if win else ("A" if wave >= 7 else ("B" if wave >= 4 else "C")))
+	var rank_sub := "宿命掌控" if rank_grade == "S+" else ("秘仪大师" if rank_grade == "S" else ("执牌破局" if rank_grade == "A" else ("灰雾生还" if rank_grade == "B" else "牌局折戟")))
+	TarotRenderer.draw_kinetic_stamp(self, font, Vector2(panel.end.x - 94.0, panel.position.y + 236.0), "%s  %s" % [rank_grade, rank_sub], 22, Color(0.68, 0.14, 0.14, 0.96) if win else Color(0.24, 0.16, 0.14, 0.96), CardData.COL_GOLD_BRIGHT, -0.14, 1.0)
+
+	# 5. 底部三枚暗金圆勋章战绩（精准落于 report_card_frame.png 三个底环中心）
+	var mins := int(run_elapsed_sec) / 60
+	var secs := int(run_elapsed_sec) % 60
+	var med_y := panel.position.y + 772.0
+	var meds := [
+		{"x": panel.position.x + 124.0, "lbl": "完美封蜡", "val": "%d次" % run_perfect_seals},
+		{"x": panel.position.x + 300.0, "lbl": "最高连锁", "val": "%d" % maxi(run_max_chain_dmg, max_chain * 120)},
+		{"x": panel.position.x + 476.0, "lbl": "耗时", "val": "%02d:%02d" % [mins, secs]},
+	]
+	for md: Dictionary in meds:
+		var mx := float(md["x"])
+		TarotRenderer.draw_text_fit(self, font, Vector2(mx, med_y - 14.0), str(md["lbl"]), 116.0, 14, Color(CardData.COL_IVORY_LIGHT.r, CardData.COL_IVORY_LIGHT.g, CardData.COL_IVORY_LIGHT.b, 0.88), 11, 0.8)
+		TarotRenderer.draw_text_fit(self, font, Vector2(mx, med_y + 18.0), str(md["val"]), 122.0, 22, CardData.COL_GOLD_BRIGHT, 14, 1.1)
+
+	# 6. 底部双按钮（左：暗铜返回密室，右：撕纸火漆再开牌局）+ 胜利时右上灾厄进阶胶囊
+	TarotRenderer.draw_ornate_button(self, BTN_END_HUB_WIN if win else BTN_END_HUB_LOSE, font, "返回密室", 19, "gold", true, 0.35 if BTN_END_HUB_WIN.has_point(hover_pos) else 0.12)
+	TarotRenderer.draw_torn_strip_button(self, BTN_END_RETRY, font, "再开牌局", 22, "crimson", true, 0.55 + 0.25 * sin(global_time * 3.0), 1.0)
 	if win:
-		TarotRenderer.draw_ornate_button(self, BTN_END_CALAMITY, font, "挑战 · 蚀日灾厄 %d 阶" % (calamity_level + 1), 17, "crimson", true, 0.65 if BTN_END_CALAMITY.has_point(hover_pos) else 0.25)
-		TarotRenderer.draw_ornate_button(self, BTN_END_HUB_WIN, font, "返回钟楼圣殿", 16, "slate", true)
-	else:
-		TarotRenderer.draw_ornate_button(self, BTN_END_HUB_LOSE, font, "返回钟楼圣殿", 17, "slate", true)
+		var cal_r := _top_safe_rect(BTN_END_CALAMITY)
+		TarotRenderer.draw_sleek_pill(self, cal_r, Color(0.28, 0.08, 0.08, 0.94), CardData.COL_GOLD_BRIGHT, 0.96)
+		TarotRenderer.draw_text_fit(self, font, cal_r.get_center(), "⚔ 挑战灾厄 %d 阶 ›" % (calamity_level + 1), cal_r.size.x - 16.0, 14, CardData.COL_GOLD_BRIGHT, 11, 0.9)
 
 func _txt_center(center: Vector2, text: String, size: int, col: Color) -> void:
 	TarotRenderer.draw_text_outlined(self, font, center, text, size, col, Color(0.04, 0.025, 0.018, 0.78 * col.a), 1.15)

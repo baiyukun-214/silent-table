@@ -2331,11 +2331,17 @@ static func draw_torn_strip_button(ci: CanvasItem, rect: Rect2, font: Font, labe
 		var seal_r := clampf(draw_r.size.y * 0.50, 18.0, 36.0)
 		draw_wax_seal(ci, Vector2(draw_r.position.x + 12.0, draw_r.get_center().y - 2.0), seal_r)
 		var ink_col := Color(0.11, 0.06, 0.04, alpha)
-		var has_sub := (label == "开启第零牌局" or label == "碾碎火漆 · 入局")
+		var sub_map := {
+			"开启第零牌局": "START THE ZERO HAND",
+			"碾碎火漆 · 入局": "BREAK THE SEAL · ENTER",
+			"押下筹码 · 迎战": "PLACE CHIPS · ENGAGE",
+			"再开牌局": "NEW ZERO HAND",
+		}
+		var sub_en := str(sub_map.get(label, ""))
+		var has_sub := sub_en != ""
 		var title_off := Vector2(14.0, -7.0 if has_sub else 0.0)
 		draw_text_fit(ci, font, draw_r.get_center() + title_off, label, draw_r.size.x - 74.0, font_size, ink_col, 13, 0.0)
 		if has_sub:
-			var sub_en := "START THE ZERO HAND" if label == "开启第零牌局" else "BREAK THE SEAL · ENTER"
 			draw_text_fit(ci, font, draw_r.get_center() + Vector2(14.0, 16.0), sub_en, draw_r.size.x - 84.0, 11, Color(0.36, 0.24, 0.16, 0.88 * alpha), 9, 0.0)
 		return
 	var seed_val := int(rect.position.x * 0.37 + rect.position.y * 0.71) + label.length() * 13
