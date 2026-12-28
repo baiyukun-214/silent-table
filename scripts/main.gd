@@ -12,13 +12,13 @@ const VIEW_W := 720.0
 const VIEW_H := 1280.0
 const COLS := 5
 const ROWS := 6
-# 竖屏大纵深战场：外环 15 格 U 形石板妖道 + 内核 3x5 黑曜石祭坛（按实机像素测量精确贴合 battle_uroad_altar_bg.png 透视斜率）
-const GRID_RECT := Rect2(42.0, 348.0, 636.0, 588.0)
-const ROW_YS: Array[float] = [352.0, 426.0, 502.0, 584.0, 672.0, 774.0, 932.0]
+# 竖屏大纵深战场：外环 15 格 U 形石板妖道 + 内核 3x5 黑曜石祭坛（最终 0px 贴合 battle_uroad_altar_bg.png 透视格线）
+const GRID_RECT := Rect2(50.0, 354.0, 620.0, 582.0)
+const ROW_YS: Array[float] = [358.0, 434.0, 512.0, 594.0, 682.0, 782.0, 932.0]
 const GRID_TOP_LEFT_X := 136.0
 const GRID_TOP_RIGHT_X := 584.0
-const GRID_BOT_LEFT_X := 44.0
-const GRID_BOT_RIGHT_X := 676.0
+const GRID_BOT_LEFT_X := 54.0
+const GRID_BOT_RIGHT_X := 666.0
 const CELL_W := 112.0
 const CELL_H := 92.0
 const U_ROAD_CELLS: Array[Vector2i] = [
@@ -49,8 +49,8 @@ const BOSS_BAR := Rect2(138.0, 136.0, 444.0, 34.0)
 const BTN_INSPECT_STAR := Rect2(242.0, 158.0, 236.0, 54.0)
 
 # 底部紧凑操作栏（紧贴大棋盘下沿 y=954..1014，半潜扇形手牌顺势承接）
-const BTN_DRAW := Rect2(48.0, 956.0, 138.0, 56.0)
-const BTN_WAVE := Rect2(204.0, 954.0, 312.0, 60.0)
+const BTN_DRAW := Rect2(48.0, 938.0, 138.0, 56.0)
+const BTN_WAVE := Rect2(204.0, 936.0, 312.0, 60.0)
 const BTN_SPEED := Rect2(534.0, 956.0, 138.0, 56.0)
 
 const BTN_TITLE_START := Rect2(160.0, 1110.0, 400.0, 62.0)
@@ -4407,7 +4407,6 @@ func _draw() -> void:
 	_vfx_shader_layer.sync_from_vfx(vfx if effects_visible else null, shake_off, global_time)
 	if show_battle_surface:
 		_draw_grid()
-		_draw_hand()
 		if grimoire_fx != null:
 			grimoire_fx.draw_spell_rituals(self)
 		_draw_play_fly_fx()
@@ -4417,6 +4416,7 @@ func _draw() -> void:
 		_draw_status_strip()
 		_draw_relic_bar()
 		_draw_action_bar()
+		_draw_hand()
 		_draw_info_banner()
 		_draw_tutorial_guide()
 		_draw_unit_inspector()
@@ -5013,10 +5013,10 @@ func _draw_grid() -> void:
 	var gate_pos := Vector2(556.0, 313.0) if has_uroad_art else _cell_center(U_ROAD_CELLS[U_ROAD_CELLS.size() - 1])
 	draw_circle(rift_c, 22.0 + 2.5 * sin(global_time * 3.4), Color(CardData.COL_WAX_LIGHT.r, CardData.COL_WAX_LIGHT.g, CardData.COL_WAX_LIGHT.b, 0.16))
 	draw_arc(rift_c, 20.0, global_time * 0.9, global_time * 0.9 + TAU * 0.75, 24, CardData.COL_WAX_LIGHT, 1.8)
-	_txt_center(rift_c + Vector2(0.0, -28.0), "妖 潮 裂 隙", 12, CardData.COL_WAX_LIGHT)
+	TarotRenderer.draw_text_outlined(self, font, rift_c + Vector2(0.0, -28.0), "妖 潮 裂 隙", 13, CardData.COL_WAX_LIGHT, Color(0.03, 0.015, 0.015, 0.96), 2.2)
 	draw_circle(gate_pos, 22.0 + 2.5 * sin(global_time * 2.8), Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, 0.15))
 	draw_arc(gate_pos, 20.0, -global_time * 0.7, -global_time * 0.7 + TAU * 0.75, 24, CardData.COL_GOLD_BRIGHT, 1.8)
-	_txt_center(gate_pos + Vector2(0.0, -28.0), "钟 楼 圣 门", 12, CardData.COL_GOLD_BRIGHT)
+	TarotRenderer.draw_text_outlined(self, font, gate_pos + Vector2(0.0, -28.0), "钟 楼 圣 门", 13, CardData.COL_GOLD_BRIGHT, Color(0.04, 0.025, 0.01, 0.96), 2.2)
 
 	# 边缘重装守卫向相邻外环妖道投射的黄金阻挡结界
 	for key: Vector2i in grid_units.keys():
@@ -5966,9 +5966,8 @@ func _draw_combat_ink() -> void:
 				var f_col: Color = ft.get("accent", CardData.COL_GOLD_BRIGHT) if is_m else CardData.COL_GOLD_FX
 				var is_locked := (hover_cell == dst_cell)
 				TarotRenderer.draw_targeting_arc(_combat_ink, src_pt, dst_pt, f_col, global_time, is_locked or is_m)
-				if is_m or is_locked:
-					var badge_lbl := "⚡ %s" % str(ft.get("result_name", "原典合体")) if is_m else "★ 冠位升华"
-					TarotRenderer.draw_kinetic_stamp(_combat_ink, font, dst_pt + Vector2(0.0, -56.0), badge_lbl, 14, Color(0.18, 0.12, 0.05, 0.94), CardData.COL_GOLD_BRIGHT, -0.04, 0.96)
+				if is_locked and not is_m:
+					TarotRenderer.draw_kinetic_stamp(_combat_ink, font, dst_pt + Vector2(0.0, -56.0), "★ 冠位升华", 14, Color(0.18, 0.12, 0.05, 0.94), CardData.COL_GOLD_BRIGHT, -0.04, 0.96)
 
 	# 3. 一指连划引爆流光轨迹 + 完美封蜡倾斜印章
 	if swipe_detonate_trail.size() >= 2:
@@ -6930,10 +6929,15 @@ func _draw_prologue_overlay() -> void:
 				TarotRenderer.draw_text_outlined(self, font, Vector2(0.0, 118.0), "轻触翻开", 16, CardData.COL_GOLD_BRIGHT, Color(0.04, 0.02, 0.02, 0.92), 1.2)
 		else:
 			var acc: Color = card_def["accent"]
-			# 满版金箔暗金塔罗牌框（对齐设计稿彩窗金线质感）
+			# 先绘制满版金箔塔罗底框，再将人物/秘仪原画绘于内窗之上（避免实心底框遮挡原画）
 			var frame_tex := TarotRenderer.get_tex("res://assets/ui/frame_unit.png")
 			draw_rect(local_r, Color(0.075, 0.056, 0.044, 0.98), true)
-			var art_r := Rect2(-local_r.size.x * 0.43, -local_r.size.y * 0.36, local_r.size.x * 0.86, local_r.size.y * 0.52)
+			if frame_tex != null:
+				draw_texture_rect(frame_tex, local_r, false, Color(1.0, 0.94, 0.82, 0.96))
+			else:
+				TarotRenderer.draw_brass_frame(self, local_r, 2.2, acc, true)
+			var art_r := Rect2(-local_r.size.x * 0.38, -local_r.size.y * 0.32, local_r.size.x * 0.76, local_r.size.y * 0.45)
+			draw_rect(art_r, Color(0.05, 0.036, 0.030, 0.96), true)
 			var art_id := str(card_def["card"])
 			var ctex := TarotRenderer.get_tex("res://assets/cards/%s.png" % art_id)
 			if ctex == null:
@@ -6942,13 +6946,9 @@ func _draw_prologue_overlay() -> void:
 				TarotRenderer.draw_tex_aspect_fill(self, ctex, art_r, Color(1.04, 1.0, 0.94, 1.0), 0.35, 1.05)
 			else:
 				TarotRenderer.draw_guardian(self, art_r.get_center(), art_id, 2, 0.0, 0.0, 128.0, global_time, Vector2.ZERO)
-			# 底部渐变承托铭文
-			draw_rect(Rect2(-local_r.size.x * 0.46, local_r.size.y * 0.10, local_r.size.x * 0.92, local_r.size.y * 0.37), Color(0.05, 0.036, 0.026, 0.92), true)
-			if frame_tex != null:
-				draw_texture_rect(frame_tex, local_r, false, Color(1.0, 0.94, 0.82, 0.94))
-			else:
-				TarotRenderer.draw_brass_frame(self, local_r, 2.2, acc, true)
-			draw_rect(art_r, Color(acc.r, acc.g, acc.b, 0.72), false, 1.5)
+			draw_rect(art_r, Color(acc.r, acc.g, acc.b, 0.85), false, 1.8)
+			# 底部铭文暗底承托
+			draw_rect(Rect2(-local_r.size.x * 0.44, local_r.size.y * 0.14, local_r.size.x * 0.88, local_r.size.y * 0.30), Color(0.04, 0.028, 0.022, 0.90), true)
 			TarotRenderer.draw_text_outlined(self, font, Vector2(0.0, -local_r.size.y * 0.42), "%s · %s" % [str(card_def["roman"]), str(card_def["title"])], 15, CardData.COL_GOLD_BRIGHT, Color(0.04, 0.02, 0.02, 0.94), 1.3)
 			TarotRenderer.draw_text_fit(self, font, Vector2(0.0, local_r.size.y * 0.23), str(card_def["inscription"]), local_r.size.x - 24.0, 16, CardData.COL_IVORY_LIGHT, 11, 1.0)
 			TarotRenderer.draw_text_fit(self, font, Vector2(0.0, local_r.size.y * 0.36), str(card_def["sub"]), local_r.size.x - 26.0, 11, Color(acc.r, acc.g, acc.b, 0.92), 9, 0.6)
