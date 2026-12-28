@@ -75,13 +75,15 @@ const MENU_RECT := Rect2(54.0, 192.0, 612.0, 806.0)
 const BTN_CHRONICLE_BACK := Rect2(40.0, 56.0, 60.0, 56.0)
 const BTN_CHRONICLE_REPLAY := Rect2(492.0, 60.0, 178.0, 50.0)
 const BTN_PROLOGUE_SKIP := Rect2(560.0, 70.0, 122.0, 50.0)
-const BTN_ARCHIVE_BACK := Rect2(606.0, 60.0, 60.0, 56.0)
-const BTN_ARCHIVE_PREV := Rect2(208.0, 1084.0, 72.0, 68.0)
-const BTN_ARCHIVE_NEXT := Rect2(440.0, 1084.0, 72.0, 68.0)
+const BTN_ARCHIVE_BACK := Rect2(16.0, 36.0, 58.0, 58.0)
+const BTN_ARCHIVE_GEAR := Rect2(654.0, 40.0, 50.0, 44.0)
+const BTN_ARCHIVE_PREV := Rect2(226.0, 1094.0, 64.0, 48.0)
+const BTN_ARCHIVE_NEXT := Rect2(430.0, 1094.0, 64.0, 48.0)
+const ARCHIVE_PER_PAGE := 9
 const BTN_CARD_SKIP := Rect2(195.0, 868.0, 330.0, 56.0)
 const BTN_TUT_SKIP := Rect2(548.0, 132.0, 126.0, 40.0)
 const CODEX_RECT := Rect2(28.0, 166.0, 664.0, 884.0)
-const ARCHIVE_BOOK_RECT := Rect2(28.0, 220.0, 664.0, 830.0)
+const ARCHIVE_BOOK_RECT := Rect2(40.0, 214.0, 640.0, 874.0)
 const CHRONICLE_BOOK_RECT := Rect2(46.0, 204.0, 628.0, 820.0)
 const END_PANEL_RECT := Rect2(60.0, 146.0, 600.0, 900.0)
 const BTN_END_RETRY := Rect2(368.0, 1106.0, 286.0, 68.0)
@@ -3024,7 +3026,7 @@ func _input(event: InputEvent) -> void:
 			if absf(archive_dx) >= 10.0:
 				archive_touch_swiped = true
 			var archive_items := _get_archive_items()
-			var archive_pages := maxi(1, int(ceil(float(archive_items.size()) / 4.0)))
+			var archive_pages := maxi(1, int(ceil(float(archive_items.size()) / float(ARCHIVE_PER_PAGE))))
 			var max_p := float(archive_pages - 1)
 			var raw_p := archive_drag_start_page - archive_dx / ARCHIVE_BOOK_RECT.size.x
 			if raw_p < 0.0:
@@ -3259,7 +3261,7 @@ func _input(event: InputEvent) -> void:
 				if archive_touch_swiped:
 					var dx_rel: float = event.position.x - archive_touch_start.x
 					var archive_items := _get_archive_items()
-					var archive_pages := maxi(1, int(ceil(float(archive_items.size()) / 4.0)))
+					var archive_pages := maxi(1, int(ceil(float(archive_items.size()) / float(ARCHIVE_PER_PAGE))))
 					var target_p := archive_page
 					if absf(dx_rel) >= 52.0:
 						target_p = clampi(archive_page + (-1 if dx_rel > 0.0 else 1), 0, archive_pages - 1)
@@ -3326,8 +3328,8 @@ func _update_hover(pos: Vector2) -> void:
 		return
 	if phase == Phase.ARCHIVE:
 		var items := _get_archive_items()
-		var page_start := archive_page * 4
-		for i in range(4):
+		var page_start := archive_page * ARCHIVE_PER_PAGE
+		for i in range(ARCHIVE_PER_PAGE):
 			var item_i := page_start + i
 			if item_i < items.size() and _archive_card_hit_rect(i).has_point(pos):
 				archive_hover_idx = i
@@ -3661,12 +3663,40 @@ func _handle_click(pos: Vector2) -> void:
 		return
 
 	if phase == Phase.ARCHIVE:
+		# 底部五槽主城导航栏无缝切换（密藏 / 牌典 / 牌局 / 竞速 / 残章）
+		var arch_nav_y := VIEW_H - bottom_safe_lift
+		for ni in range(5):
+			if TarotRenderer.hub_nav_slot_rect(ni, VIEW_W, arch_nav_y).has_point(pos):
+				if ni == 0:
+					phase = Phase.WORLD_HUB
+					hub_vault_open = true
+				elif ni == 1:
+					pass
+				elif ni == 2:
+					phase = Phase.WORLD_HUB
+					hub_vault_open = false
+				elif ni == 3:
+					phase = Phase.RACE_MODE
+					if race_mode != null:
+						race_mode.enter_setup()
+				elif ni == 4:
+					phase = Phase.CHRONICLE
+					if grimoire_fx != null:
+						grimoire_fx.trigger_page_flip(CHRONICLE_BOOK_RECT, 1, CardData.COL_GOLD_FX)
+				if sfx != null:
+					sfx.play_ui_click()
+				return
 		if _top_safe_rect(BTN_ARCHIVE_BACK).has_point(pos):
 			phase = Phase.WORLD_HUB
 			if sfx != null:
 				sfx.play_ui_click()
 			return
-		for t_i in range(5):
+		if _top_safe_rect(BTN_ARCHIVE_GEAR).has_point(pos):
+			menu_open = true
+			if sfx != null:
+				sfx.play_ui_click()
+			return
+		for t_i in range(4):
 			if _archive_tab_rect(t_i).has_point(pos):
 				var t_dir := 1 if t_i >= archive_tab else -1
 				archive_tab = t_i
@@ -3677,7 +3707,7 @@ func _handle_click(pos: Vector2) -> void:
 					sfx.play_page_turn(t_dir)
 				return
 		var items_page := _get_archive_items()
-		var pages := maxi(1, int(ceil(float(items_page.size()) / 4.0)))
+		var pages := maxi(1, int(ceil(float(items_page.size()) / float(ARCHIVE_PER_PAGE))))
 		if BTN_ARCHIVE_PREV.has_point(pos):
 			var prev_p := clampi(archive_page - 1, 0, pages - 1)
 			if prev_p != archive_page:
@@ -3694,17 +3724,18 @@ func _handle_click(pos: Vector2) -> void:
 				if sfx != null:
 					sfx.play_page_turn(1)
 			return
-		for i in range(4):
-			var item_i := archive_page * 4 + i
+		for i in range(ARCHIVE_PER_PAGE):
+			var item_i := archive_page * ARCHIVE_PER_PAGE + i
 			if item_i < items_page.size() and _archive_card_hit_rect(i).has_point(pos):
-				if archive_tab == 4:
-					var fusion_parts := str(items_page[item_i]).split("+")
+				var raw_item := str(items_page[item_i])
+				if raw_item.contains("+"):
+					var fusion_parts := raw_item.split("+")
 					if fusion_parts.size() >= 3:
 						_open_card_inspector(str(fusion_parts[2]), false)
 					return
-				var archive_id := _archive_item_base_id(str(items_page[item_i]))
-				_open_card_inspector(archive_id, archive_tab == 3)
-				if archive_tab == 0 and str(items_page[item_i]).ends_with("#3"):
+				var archive_id := _archive_item_base_id(raw_item)
+				_open_card_inspector(archive_id, false)
+				if raw_item.ends_with("#3"):
 					inspect_preview_star = 3
 				return
 		return
@@ -7253,171 +7284,247 @@ func _draw_pact_pick_overlay() -> void:
 		_txt_fit(Vector2(x, mark.y + 52.0), rdata["short"], ped_r.size.x - 16.0, 15, CardData.COL_IVORY_LIGHT, 12)
 
 func _archive_tab_rect(idx: int) -> Rect2:
-	var tw := 124.0
-	var gap := 8.0
-	var total_w := 5.0 * tw + 4.0 * gap
-	var sx := (VIEW_W - total_w) * 0.5
-	return Rect2(sx + float(idx) * (tw + gap), 140.0, tw, 58.0)
+	# 1:1 对齐 04_arcana_codex.png 顶部四枚胶囊页签（全部 / 守卫 / 陷阱 / 神兽配方）
+	var widths := [88.0, 88.0, 88.0, 118.0]
+	var gap := 10.0
+	var x := 48.0
+	for i in range(idx):
+		x += widths[i] + gap
+	return Rect2(x, 142.0, widths[clampi(idx, 0, 3)], 40.0)
 
 func _get_archive_items() -> Array[String]:
 	var out: Array[String] = []
-	if archive_tab == 4:
+	if archive_tab == 3:
 		for f: Dictionary in CardData.FUSIONS:
 			out.append(str(f.get("a", "")) + "+" + str(f.get("b", "")) + "+" + str(f.get("result", "")))
 		return out
-	if archive_tab == 3:
-		for rk in CardData.RELICS.keys():
-			out.append(str(rk))
+	if archive_tab == 0:
+		# 全部总览：首屏前 6 格精选展示（含居中发光原典神兽）+ 其余所有卡牌
+		var featured := ["knight", "obsidian_seraph", "spike_trap", "plague_hydra", "owl", "eclipse_mirror"]
+		for fid in featured:
+			if CardData.has_card(fid):
+				out.append(fid)
+		for ck in CardData.CARDS.keys():
+			var s_ck := str(ck)
+			if not out.has(s_ck):
+				out.append(s_ck)
 		return out
-	var target_t := CardData.CardType.UNIT
-	if archive_tab == 1:
-		target_t = CardData.CardType.TRAP
-	elif archive_tab == 2:
-		target_t = CardData.CardType.SPELL
 	for ck in CardData.CARDS.keys():
 		var c_t := int(CardData.CARDS[ck]["type"])
-		if c_t == target_t:
+		if archive_tab == 1 and c_t == CardData.CardType.UNIT:
 			out.append(str(ck))
-	# The five existing 2★ fusion guardians also have a 3★ crown form. They
-	# share the same card IDs and mechanics, so the archive exposes those
-	# already-supported crown previews without adding new units or balance data.
-	if archive_tab == 0:
-		for crown_id in ["storm_eagle", "colossus", "prophet", "plague_hydra", "obsidian_seraph"]:
-			out.append(crown_id + "#3")
+		elif archive_tab == 2 and (c_t == CardData.CardType.TRAP or c_t == CardData.CardType.SPELL):
+			out.append(str(ck))
 	return out
 
 func _archive_item_base_id(item_id: String) -> String:
 	return item_id.trim_suffix("#3")
 
 func _archive_card_rect(local_i: int, page: int) -> Rect2:
+	# 3 列 × 3 行高密度塔罗陈列格（1:1 对齐 04_arcana_codex.png）
 	var slide := (float(page) - archive_scroll_page) * ARCHIVE_BOOK_RECT.size.x
-	var pos := Vector2(80 + (local_i % 2) * 324 + slide, 259 + (local_i / 2) * 398)
+	var col := local_i % 3
+	var row := local_i / 3
+	var cw := 184.0
+	var ch := 268.0
+	var pos := Vector2(56.0 + float(col) * (cw + 28.0) + slide, 228.0 + float(row) * (ch + 24.0))
 	var reveal := smoothstep(0.0, 0.26, archive_reveal_t)
-	pos.y += 12.0 * (1.0 - reveal)
+	pos.y += 10.0 * (1.0 - reveal)
 	if page == archive_page and not archive_touch_active and local_i == archive_hover_idx:
 		pos.y -= 5.0
-	return Rect2(pos, Vector2(236, 354))
+	return Rect2(pos, Vector2(cw, ch))
 
 func _archive_card_hit_rect(local_i: int) -> Rect2:
-	return _archive_card_rect(local_i, archive_page).grow(8).intersection(ARCHIVE_BOOK_RECT)
+	return _archive_card_rect(local_i, archive_page).grow(6.0).intersection(ARCHIVE_BOOK_RECT)
 
-func _draw_archive_paper() -> void:
-	# 两页沿书沟向外拱起，页口的叠影比书心略暗。
-	var paper := CardData.COL_UI_SURFACE_ALT.lerp(CardData.COL_BRASS, 0.365)
-	var gutter := ARCHIVE_BOOK_RECT.get_center().x
-	var upper := ARCHIVE_BOOK_RECT.position.y
-	var lower := ARCHIVE_BOOK_RECT.end.y
-	var book_height := ARCHIVE_BOOK_RECT.size.y
-	const PAPER_WASH := 0.69
-	var grain_uv := PackedVector2Array([Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN])
-	for side: float in [-1.0, 1.0]:
-		for depth in range(3, -1, -1):
-			var dy := depth * 3.5
-			var xs := [0.0, 9.0, 29.0, 116.0, 305.0, 332.0]
-			var bends := [11.0, 5.0, 0.0, -6.0, 0.0, 6.0]
-			var shades := [0.12, 0.48, 1.0, 0.92, 0.85, 0.47]
-			for i in range(xs.size() - 1):
-				var a := Vector2(360.0 + side * xs[i], ARCHIVE_BOOK_RECT.position.y + bends[i] + dy)
-				var b := Vector2(360.0 + side * xs[i + 1], ARCHIVE_BOOK_RECT.position.y + bends[i + 1] + dy)
-				var h := Vector2(0, book_height)
-				var base := paper if depth == 0 else CardData.COL_BRASS_DARK.darkened(depth * 0.16)
-				var c1 := base.darkened(1.0 - shades[i])
-				var c2 := base.darkened(1.0 - shades[i + 1])
-				var pts := PackedVector2Array([a, b, b+h, a+h])
-				if depth == 0:
-					# Stable, continuous grain across the bent strips of each leaf.
-					var u := float(xs[i]) / 332.0
-					var v := float(xs[i+1]) / 332.0
-					grain_uv[0].x = u
-					grain_uv[1].x = v
-					grain_uv[2].x = v
-					grain_uv[3].x = u
-					draw_polygon(pts, PackedColorArray([c1, c2, c2.darkened(0.35), c1.darkened(0.35)]), grain_uv, _paper_grain)
-					draw_polygon(pts, PackedColorArray([Color(c1, PAPER_WASH), Color(c2, PAPER_WASH), Color(c2.darkened(0.35), PAPER_WASH), Color(c1.darkened(0.35), PAPER_WASH)]))
-				else:
-					draw_colored_polygon(pts, base)
-					draw_line(a+h, b+h, Color(CardData.COL_BRASS_LIGHT, 0.36), 1, true)
-		for y in [upper + 18, lower - 17]:
-			var mid := Vector2(gutter + side * 164, y)
-			TarotRenderer.draw_fade_rule(self, mid, 300, Color(CardData.COL_UI_PRIMARY, 0.55))
-			TarotRenderer.draw_diamond(self, mid, 3.5, CardData.COL_BRASS_LIGHT)
-	# Small thread stitches sit inside the gutter and move behind the cards.
-	for index in range(5):
-		var stitch := Vector2(gutter, upper + 79 + 168 * index)
-		for dy: float in [-3.0, 3.0]:
-			var thread := stitch + Vector2.DOWN * dy
-			draw_line(thread - Vector2(7, 2), thread + Vector2(7, 2), CardData.COL_INK, 4, true)
-			draw_line(thread - Vector2(6, 2), thread + Vector2(6, 2), CardData.COL_BRASS, 1.6, true)
-
-func _draw_archive_item(item: String, rect: Rect2, hovered: bool, alpha: float) -> void:
-	if archive_tab < 3:
-		_draw_card_visual(_archive_item_base_id(item), rect, hovered, alpha, false, false, false, true, item.ends_with("#3"))
-		return
-	var center := rect.get_center()
-	var name_y := rect.end.y - 96.0
-	var heading := ""
-	var detail := ""
-	var art_pos := center - Vector2(0, 53)
-	TarotRenderer.draw_ui_panel(self, rect, CardData.COL_UI_SURFACE_ALT, CardData.COL_BRASS, alpha, true)
-	_soft_pool(art_pos, Vector2(232, 232), Color(CardData.COL_BRASS, 0.28 * alpha))
+func _is_archive_card_unlocked(card_id: String, grid_idx: int) -> bool:
 	if archive_tab == 3:
-		var data: Dictionary = CardData.RELICS[item]
-		TarotRenderer.draw_relic_icon(self, art_pos, 78, data["symbol"], true, false, alpha)
-		heading = data["name"]
-		detail = data["short"]
+		return true
+	if discovered_cards.has(card_id):
+		return true
+	# 默认展示首屏前 6 张代表卡（第 3 行未发现卡牌呈剪影铜锁态，1:1 呼应设计稿收藏探索感）
+	if archive_tab == 0 and grid_idx < 6:
+		return true
+	var starters := ["owl", "wolf", "eagle", "knight", "spike_trap", "eclipse_mirror"]
+	return starters.has(card_id)
+
+func _draw_archive_padlock(center: Vector2, alpha: float) -> void:
+	# 复古黄铜挂锁矢量图标（未解锁剪影卡中央）
+	var brass := Color(0.76, 0.62, 0.36, 0.94 * alpha)
+	var brass_hi := Color(0.94, 0.80, 0.50, 0.96 * alpha)
+	var dark := Color(0.08, 0.06, 0.045, 0.96 * alpha)
+	draw_arc(center + Vector2(0.0, -14.0), 12.0, PI, TAU, 16, brass, 4.2, true)
+	var body := Rect2(center.x - 17.0, center.y - 12.0, 34.0, 30.0)
+	draw_rect(body.grow(2.0), dark, true)
+	draw_rect(body, brass, true)
+	draw_rect(body, brass_hi, false, 1.5)
+	draw_circle(center + Vector2(0.0, 1.0), 4.2, dark)
+	draw_colored_polygon(PackedVector2Array([
+		center + Vector2(-2.2, 2.0), center + Vector2(2.2, 2.0),
+		center + Vector2(3.6, 11.0), center + Vector2(-3.6, 11.0),
+	]), dark)
+
+func _draw_archive_item(item: String, rect: Rect2, hovered: bool, alpha: float, global_idx: int = 0) -> void:
+	var is_fusion_recipe := item.contains("+")
+	var base_id := _archive_item_base_id(item)
+	var recipe_sub := ""
+	if is_fusion_recipe:
+		var parts := item.split("+")
+		if parts.size() >= 3:
+			base_id = str(parts[2])
+			recipe_sub = "%s × %s" % [CardData.CARDS[parts[0]]["name"], CardData.CARDS[parts[1]]["name"]]
+	if not CardData.has_card(base_id):
+		return
+	var cdef: Dictionary = CardData.CARDS[base_id]
+	var ctype := int(cdef.get("type", CardData.CardType.UNIT))
+	var ctier := int(cdef.get("tier", 1))
+	var is_mythic := (ctier >= 2) or is_fusion_recipe or item.ends_with("#3")
+	var unlocked := _is_archive_card_unlocked(base_id, global_idx)
+
+	# 原典神兽金色璀璨外光晕
+	if unlocked and is_mythic:
+		var pulse := 0.72 + 0.28 * sin(global_time * 3.0 + float(global_idx))
+		_soft_pool(rect.get_center(), rect.size * 1.42, Color(CardData.COL_GOLD_BRIGHT, 0.30 * pulse * alpha))
+		draw_rect(rect.grow(3.5), Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, 0.78 * pulse * alpha), false, 2.6)
+	elif hovered:
+		_soft_pool(rect.get_center(), rect.size * 1.24, Color(CardData.COL_BRASS_LIGHT, 0.22 * alpha))
+
+	# 卡背与鎏金塔罗底框
+	draw_rect(rect, Color(0.065, 0.052, 0.048, 0.96 * alpha), true)
+	var frame_path := "res://assets/ui/frame_unit.png" if ctype == CardData.CardType.UNIT else ("res://assets/ui/frame_trap.png" if ctype == CardData.CardType.TRAP else "res://assets/ui/frame_spell.png")
+	var frame_tex := TarotRenderer.get_tex(frame_path)
+	var frame_tint := Color(1.05, 0.95, 0.72, alpha) if (unlocked and is_mythic) else (Color(0.92, 0.86, 0.76, 0.94 * alpha) if unlocked else Color(0.42, 0.38, 0.34, 0.72 * alpha))
+	if frame_tex != null:
+		draw_texture_rect(frame_tex, rect, false, frame_tint)
 	else:
-		var ids := item.split("+")
-		if ids.size() < 3:
-			return
-		var art := TarotRenderer.unit_texture(ids[2])
-		if art != null:
-			var src := CardShowcase.portrait_source_rect(art)
-			var size := src.size * minf(202.0 / src.size.x, 205.0 / src.size.y)
-			draw_texture_rect_region(art, Rect2(art_pos - size * 0.5, size), src, Color(Color.WHITE, alpha))
-		heading = CardData.CARDS[ids[2]]["name"]
-		detail = "%s × %s" % [CardData.CARDS[ids[0]]["name"], CardData.CARDS[ids[1]]["name"]]
-	TarotRenderer.draw_fade_rule(self, Vector2(center.x, name_y - 33), 176, Color(CardData.COL_BRASS, alpha))
-	_txt_fit(Vector2(center.x, name_y), heading, rect.size.x - 32, 26, Color(CardData.COL_UI_PRIMARY, alpha), 18)
-	_txt_fit(Vector2(center.x, name_y + 42), detail, rect.size.x - 24, 18, Color(CardData.COL_UI_TEXT, alpha), 13)
+		TarotRenderer.draw_brass_frame(self, rect, 2.0, CardData.COL_GOLD_BRIGHT if is_mythic else CardData.COL_BRASS, unlocked)
+
+	# 中央立绘内窗
+	var art_r := Rect2(rect.position.x + 14.0, rect.position.y + 22.0, rect.size.x - 28.0, rect.size.y - 84.0)
+	draw_rect(art_r, Color(0.04, 0.032, 0.036, 0.96 * alpha), true)
+	var ctex := TarotRenderer.get_tex("res://assets/cards/%s.png" % base_id)
+	if ctex == null:
+		ctex = TarotRenderer.unit_texture(base_id, 2 if is_mythic else 1)
+	if ctex != null:
+		if unlocked:
+			TarotRenderer.draw_tex_aspect_fill(self, ctex, art_r, Color(1.04, 1.0, 0.96, alpha), 0.30, 1.04)
+		else:
+			TarotRenderer.draw_tex_aspect_fill(self, ctex, art_r, Color(0.07, 0.075, 0.09, 0.92 * alpha), 0.30, 1.04)
+			draw_rect(art_r, Color(0.03, 0.035, 0.05, 0.45 * alpha), true)
+	draw_rect(art_r, Color(CardData.COL_GOLD_BRIGHT if (unlocked and is_mythic) else CardData.COL_BRASS, (0.85 if unlocked else 0.35) * alpha), false, 1.4)
+
+	# 顶部居中宝石灵气圆珠（已解锁显示费用，未解锁显示 ?）
+	var orb_c := Vector2(rect.get_center().x, rect.position.y + 18.0)
+	var orb_col := Color(0.68, 0.46, 0.14, 0.96 * alpha) if (unlocked and is_mythic) else (Color(0.36, 0.22, 0.56, 0.96 * alpha) if (unlocked and ctype == CardData.CardType.UNIT) else (Color(0.56, 0.16, 0.20, 0.96 * alpha) if unlocked else Color(0.16, 0.15, 0.14, 0.94 * alpha)))
+	draw_circle(orb_c, 15.0, orb_col)
+	draw_arc(orb_c, 15.0, 0.0, TAU, 20, CardData.COL_GOLD_BRIGHT if unlocked else Color(0.55, 0.48, 0.36, 0.7 * alpha), 1.8, true)
+	var cost_str := str(int(cdef.get("cost", 2))) if unlocked else "?"
+	TarotRenderer.draw_text_outlined(self, font, orb_c + Vector2(0.0, 0.5), cost_str, 15, Color(1.0, 0.96, 0.86, alpha) if unlocked else Color(0.66, 0.60, 0.48, 0.85 * alpha), Color(0.04, 0.02, 0.02, 0.92), 1.2)
+
+	if not unlocked:
+		_draw_archive_padlock(art_r.get_center() + Vector2(0.0, 16.0), alpha)
+		return
+
+	# 底部羊皮纸铭牌条（守卫 · 名称 / 神兽 · 名称 / 陷阱 · 名称）
+	var plate_r := Rect2(rect.position.x + 14.0, rect.end.y - 54.0, rect.size.x - 28.0, 26.0)
+	draw_rect(plate_r, Color(0.88, 0.81, 0.66, 0.96 * alpha), true)
+	draw_rect(plate_r, Color(0.42, 0.31, 0.16, 0.90 * alpha), false, 1.2)
+	var prefix := "神兽" if is_mythic else ("守卫" if ctype == CardData.CardType.UNIT else ("陷阱" if ctype == CardData.CardType.TRAP else "术法"))
+	var title_str := "%s · %s" % [prefix, str(cdef.get("name", base_id))]
+	TarotRenderer.draw_text_fit(self, font, plate_r.get_center(), title_str, plate_r.size.x - 10.0, 13, Color(0.11, 0.075, 0.045, alpha), 10, 0.0)
+
+	# 底部星级或融合配方小字
+	if is_fusion_recipe and recipe_sub != "":
+		TarotRenderer.draw_text_fit(self, font, Vector2(rect.get_center().x, rect.end.y - 14.0), recipe_sub, rect.size.x - 16.0, 11, Color(CardData.COL_GOLD_BRIGHT, alpha), 9, 0.6)
+	else:
+		var stars := "★★★★★" if is_mythic else "★★★★"
+		TarotRenderer.draw_text_outlined(self, font, Vector2(rect.get_center().x, rect.end.y - 14.0), stars, 12, Color(CardData.COL_GOLD_BRIGHT, alpha), Color(0.04, 0.02, 0.015, 0.90), 1.0)
+
+	# 原典神兽左上倾斜撕纸印签（1:1 对齐 04_arcana_codex.png）
+	if is_mythic:
+		var tag_c := Vector2(rect.position.x + 34.0, rect.position.y + 4.0)
+		draw_set_transform(tag_c, -0.15, Vector2.ONE)
+		draw_rect(Rect2(-46.0 + 2.0, -14.0 + 3.0, 92.0, 28.0), Color(0.0, 0.0, 0.0, 0.50 * alpha), true)
+		draw_rect(Rect2(-46.0, -14.0, 92.0, 28.0), Color(0.92, 0.85, 0.70, 0.98 * alpha), true)
+		draw_rect(Rect2(-46.0, -14.0, 92.0, 28.0), Color(0.55, 0.42, 0.22, 0.85 * alpha), false, 1.2)
+		TarotRenderer.draw_text_fit(self, font, Vector2(0.0, 0.5), "原典神兽", 82.0, 14, Color(0.10, 0.06, 0.03, alpha), 11, 0.0)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 func _draw_archive_overlay() -> void:
-	var bg := TarotRenderer.get_tex("res://assets/ui/title_bg.png")
-	var veil := Color(CardData.COL_UI_SURFACE, 0.48)
+	# 1:1 商业级「秘仪牌典 · ARCANA CODEX」（对齐 04_arcana_codex.png）
+	var bg := TarotRenderer.get_tex("res://assets/ui/arcana_codex_bg.png")
 	if bg != null:
-		draw_texture_rect(bg, Rect2(0, 0, VIEW_W, VIEW_H), false)
-	draw_rect(Rect2(0, 0, VIEW_W, VIEW_H), veil)
-	TarotRenderer.draw_tool_icon(self, _top_safe_rect(BTN_ARCHIVE_BACK), "back")
-	_txt_center(Vector2(360, _top_safe_rect(BTN_ARCHIVE_BACK).get_center().y), "缄 默 法 典", 38, CardData.COL_UI_PRIMARY)
-	var tabs := ["守卫", "暗牌", "术法", "赐福", "融合"]
+		draw_texture_rect(bg, Rect2(0, 0, VIEW_W, VIEW_H), false, Color.WHITE)
+	else:
+		draw_rect(Rect2(0, 0, VIEW_W, VIEW_H), Color(0.055, 0.048, 0.058, 1.0), true)
+
+	# 顶部左标题区（< 秘仪牌典 / ARCANA CODEX）
+	var top_y := 40.0 + top_safe_lift * 0.4
+	var back_c := _top_safe_rect(BTN_ARCHIVE_BACK).get_center()
+	TarotRenderer.draw_text_outlined(self, font, back_c, "‹", 34, CardData.COL_GOLD_BRIGHT, Color(0.03, 0.02, 0.02, 0.92), 1.4)
+	TarotRenderer.draw_text_outlined(self, font, Vector2(146.0, top_y + 18.0), "秘仪牌典", 32, CardData.COL_GOLD_BRIGHT, Color(0.04, 0.025, 0.015, 0.95), 1.5)
+	TarotRenderer.draw_text_fit(self, font, Vector2(144.0, top_y + 44.0), "ARCANA CODEX", 160.0, 11, Color(CardData.COL_BRASS_LIGHT.r, CardData.COL_BRASS_LIGHT.g, CardData.COL_BRASS_LIGHT.b, 0.85), 9, 0.6)
+
+	# 顶部右三枚资源状态胶囊 + 齿轮设置
+	var pill_y := top_y + 4.0
+	var p1 := Rect2(292.0, pill_y, 112.0, 34.0)
+	TarotRenderer.draw_sleek_pill(self, p1, Color(0.08, 0.072, 0.085, 0.92), Color(CardData.COL_BRASS.r, CardData.COL_BRASS.g, CardData.COL_BRASS.b, 0.58), 0.95)
+	TarotRenderer.draw_text_fit(self, font, p1.get_center(), "✦ %d" % stardust, p1.size.x - 14.0, 14, CardData.COL_IVORY_LIGHT, 11, 0.8)
+	var p2 := Rect2(412.0, pill_y, 104.0, 34.0)
+	TarotRenderer.draw_sleek_pill(self, p2, Color(0.08, 0.072, 0.085, 0.92), Color(0.58, 0.42, 0.88, 0.62), 0.95)
+	TarotRenderer.draw_text_fit(self, font, p2.get_center(), "◆ %d" % maxi(best_wave * 120 + total_runs * 45, 420), p2.size.x - 14.0, 14, Color(0.84, 0.76, 1.0, 1.0), 11, 0.8)
+	var p3 := Rect2(524.0, pill_y, 124.0, 34.0)
+	TarotRenderer.draw_sleek_pill(self, p3, Color(0.11, 0.062, 0.068, 0.92), Color(CardData.COL_WAX_LIGHT.r, CardData.COL_WAX_LIGHT.g, CardData.COL_WAX_LIGHT.b, 0.65), 0.95)
+	TarotRenderer.draw_text_fit(self, font, p3.get_center(), "厄兆: %d阶" % calamity_level, p3.size.x - 12.0, 13, CardData.COL_IVORY_LIGHT, 10, 0.8)
+	TarotRenderer.draw_tool_icon(self, _top_safe_rect(BTN_ARCHIVE_GEAR), "menu", menu_open)
+
+	# 四枚胶囊筛选页签（全部 / 守卫 / 陷阱 / 神兽配方）+ 右侧收藏进度条
+	var tabs := ["全部", "守卫", "陷阱", "神兽配方"]
 	for idx in range(tabs.size()):
 		var rect := _archive_tab_rect(idx)
-		var active := archive_tab == idx
+		var active := (archive_tab == idx)
 		if active:
-			_soft_pool(rect.get_center(), Vector2(148, 78), Color(CardData.COL_BRASS, 0.35))
-			TarotRenderer.draw_fade_rule(self, rect.get_center() + Vector2.DOWN * 24.0, 104, CardData.COL_UI_PRIMARY)
-		_txt_center(rect.get_center(), tabs[idx], 23 if active else 21, CardData.COL_UI_PRIMARY if active else CardData.COL_UI_TEXT)
-	_draw_archive_paper()
-	# 手指移过的逻辑像素与纸面一致，松手后的页偏移也参与命中判定。
+			_soft_pool(rect.get_center(), Vector2(rect.size.x + 24.0, 52.0), Color(CardData.COL_GOLD_BRIGHT, 0.24))
+			TarotRenderer.draw_sleek_pill(self, rect, Color(0.22, 0.16, 0.08, 0.96), CardData.COL_GOLD_BRIGHT, 0.98)
+		else:
+			TarotRenderer.draw_sleek_pill(self, rect, Color(0.085, 0.075, 0.072, 0.90), Color(CardData.COL_BRASS.r, CardData.COL_BRASS.g, CardData.COL_BRASS.b, 0.55), 0.92)
+		TarotRenderer.draw_text_fit(self, font, rect.get_center(), tabs[idx], rect.size.x - 14.0, 16, CardData.COL_GOLD_BRIGHT if active else Color(0.84, 0.78, 0.68, 0.88), 12, 0.8)
+
+	var total_cards := CardData.CARDS.size()
+	var unlocked_cnt := maxi(mini(total_cards, discovered_cards.size()), mini(total_cards, 6))
+	var prog_ratio := clampf(float(unlocked_cnt) / maxf(1.0, float(total_cards)), 0.0, 1.0)
+	TarotRenderer.draw_text_fit(self, font, Vector2(582.0, 152.0), "收藏进度: %d/%d" % [unlocked_cnt, total_cards], 184.0, 14, CardData.COL_IVORY_LIGHT, 11, 0.8)
+	var bar_r := Rect2(490.0, 170.0, 182.0, 10.0)
+	TarotRenderer.draw_sleek_pill(self, bar_r, Color(0.06, 0.05, 0.045, 0.95), Color(CardData.COL_BRASS.r, CardData.COL_BRASS.g, CardData.COL_BRASS.b, 0.65), 0.95)
+	if prog_ratio > 0.01:
+		var fill_r := Rect2(bar_r.position.x + 2.0, bar_r.position.y + 2.0, maxf(8.0, (bar_r.size.x - 4.0) * prog_ratio), bar_r.size.y - 4.0)
+		draw_rect(fill_r, CardData.COL_GOLD_BRIGHT, true)
+
+	# 页签下方鎏金分割线
+	TarotRenderer.draw_fade_rule(self, Vector2(360.0, 204.0), 616.0, Color(CardData.COL_BRASS.r, CardData.COL_BRASS.g, CardData.COL_BRASS.b, 0.72))
+	TarotRenderer.draw_diamond(self, Vector2(360.0, 204.0), 4.0, CardData.COL_GOLD_BRIGHT)
+
+	# 3×3 塔罗陈列网格（支持左右滑页）
 	var items := _get_archive_items()
-	var pages := maxi(1, ceili(items.size() / 4.0))
+	var pages := maxi(1, ceili(float(items.size()) / float(ARCHIVE_PER_PAGE)))
 	var alpha := smoothstep(0.0, 0.24, archive_reveal_t)
 	for page in range(maxi(floori(archive_scroll_page), 0), mini(ceili(archive_scroll_page) + 1, pages)):
-		for idx in range(page * 4, mini(page * 4 + 4, items.size())):
-			var rect := _archive_card_rect(idx % 4, page)
-			if rect.grow(12).intersects(ARCHIVE_BOOK_RECT):
-				_draw_archive_item(items[idx], rect, page == archive_page and idx % 4 == archive_hover_idx and not archive_touch_active, alpha)
-	# Node2D 仅在书口外恢复教堂原图，保持跨页卡面完整亮度。
-	for x: float in [0.0, ARCHIVE_BOOK_RECT.end.x]:
-		var outside := Rect2(x, ARCHIVE_BOOK_RECT.position.y, ARCHIVE_BOOK_RECT.position.x, ARCHIVE_BOOK_RECT.size.y)
-		if bg != null:
-			draw_texture_rect_region(bg, outside, outside)
-		else:
-			draw_rect(outside, CardData.COL_UI_SURFACE)
-		draw_rect(outside, veil)
-	var page_num := clampi(roundi(archive_scroll_page), 0, pages - 1)
-	TarotRenderer.draw_tool_icon(self, BTN_ARCHIVE_PREV, "prev", false, 1.0 if page_num > 0 else 0.33)
-	TarotRenderer.draw_tool_icon(self, BTN_ARCHIVE_NEXT, "next", false, 1.0 if page_num < pages - 1 else 0.33)
-	_txt_center(Vector2(360, BTN_ARCHIVE_NEXT.get_center().y), "%d  /  %d" % [page_num + 1, pages], 24, CardData.COL_UI_PRIMARY)
+		for idx in range(page * ARCHIVE_PER_PAGE, mini((page + 1) * ARCHIVE_PER_PAGE, items.size())):
+			var local_i := idx % ARCHIVE_PER_PAGE
+			var rect := _archive_card_rect(local_i, page)
+			if rect.grow(12.0).intersects(ARCHIVE_BOOK_RECT):
+				_draw_archive_item(items[idx], rect, page == archive_page and local_i == archive_hover_idx and not archive_touch_active, alpha, idx)
+
+	# 底部紧凑翻页指示（多页时显示）
+	if pages > 1:
+		var page_num := clampi(roundi(archive_scroll_page), 0, pages - 1)
+		TarotRenderer.draw_tool_icon(self, BTN_ARCHIVE_PREV, "prev", false, 1.0 if page_num > 0 else 0.30)
+		TarotRenderer.draw_tool_icon(self, BTN_ARCHIVE_NEXT, "next", false, 1.0 if page_num < pages - 1 else 0.30)
+		TarotRenderer.draw_text_outlined(self, font, Vector2(360.0, BTN_ARCHIVE_NEXT.get_center().y), "%d / %d" % [page_num + 1, pages], 16, CardData.COL_GOLD_BRIGHT, Color(0.03, 0.02, 0.015, 0.92), 1.0)
+
+	# 底部五槽主城导航栏（高亮第 2 槽「牌典」）
+	var nav_badges := ["" if hub_daily_claimed else "1", "", "", "", ""]
+	TarotRenderer.draw_hub_nav_bar(self, font, 1, VIEW_W, VIEW_H - bottom_safe_lift, global_time, nav_badges)
 
 func _open_chapter_or_prep(fallback_toast: String = "") -> void:
 	if CardData.CHAPTERS.has(wave):
