@@ -208,47 +208,27 @@ var pending_record: Dictionary = {}
 var last_combo_banner: Dictionary = {}
 var rng := RandomNumberGenerator.new()
 
-# 典藏古典衬线字体缓存（罗马铜版衬线数字 Baskerville/Bodoni + 古籍雕版粗宋 Songti SC）
+# 竞速模式字体缓存：严格基于项目内置打包字体（禁止 SystemFont 多层嵌套，避免 Android/iOS 真机文字丢失）
+const RACE_BUNDLED_FONT_PATH := "res://assets/fonts/LXGWWenKaiLite-Medium.ttf"
 var _font_ui: Font = null
 var _font_display: Font = null
 
 func _ensure_fonts(fallback_font: Font) -> void:
-	if _font_ui != null:
+	if _font_ui != null and _font_display != null:
 		return
-	var cn_serif := SystemFont.new()
-	cn_serif.font_names = PackedStringArray([
-		"Songti SC", "STSong", "Noto Serif CJK SC", "Source Han Serif SC",
-		"Source Han Serif CN", "SimSun", "FangSong", "PingFang SC", "Serif"
-	])
-	cn_serif.font_weight = 700
-	cn_serif.antialiasing = TextServer.FONT_ANTIALIASING_GRAY
-	if fallback_font != null:
-		cn_serif.fallbacks = [fallback_font]
-
-	var cn_var := FontVariation.new()
-	cn_var.base_font = cn_serif
-	cn_var.variation_embolden = 0.14
-	cn_var.spacing_glyph = 1
-
-	var latin_serif := SystemFont.new()
-	latin_serif.font_names = PackedStringArray([
-		"Baskerville", "Bodoni 72", "Palatino", "Georgia", "Times New Roman", "Noto Serif", "Serif"
-	])
-	latin_serif.font_weight = 700
-	latin_serif.antialiasing = TextServer.FONT_ANTIALIASING_GRAY
-	latin_serif.fallbacks = [cn_var]
-
-	var ui_var := FontVariation.new()
-	ui_var.base_font = latin_serif
-	ui_var.variation_embolden = 0.10
-	ui_var.spacing_glyph = 0
-	_font_ui = ui_var
-
+	var base_font: Font = fallback_font
+	if base_font == null and ResourceLoader.exists(RACE_BUNDLED_FONT_PATH):
+		base_font = load(RACE_BUNDLED_FONT_PATH) as Font
+	if base_font == null:
+		base_font = ThemeDB.fallback_font
+	# UI 正文直接复用打包 FontFile，与主界面共享字形图集，真机零丢失且小字最锐利
+	_font_ui = base_font
+	# 标题/牌面数字基于同一打包 FontFile 做单层微粗变体，不依赖任何系统字体
 	var disp_var := FontVariation.new()
-	disp_var.base_font = latin_serif
-	disp_var.variation_embolden = 0.24
-	disp_var.spacing_glyph = 2
-	_font_display = disp_var
+	disp_var.base_font = base_font
+	disp_var.variation_embolden = 0.14
+	disp_var.spacing_glyph = 1
+	_font_display = disp_var if not disp_var.get_rids().is_empty() else base_font
 
 func _init() -> void:
 	rng.randomize()
@@ -3587,16 +3567,28 @@ func _draw_guide_modal(ci: CanvasItem, font: Font) -> void:
 func _draw_left_text(ci: CanvasItem, font: Font, pos: Vector2, txt: String, fs: int, col: Color) -> void:
 	if font == null or txt == "":
 		return
-	var base := Vector2(pos.x, pos.y + float(fs) * 0.36)
-	ci.draw_string_outline(font, base, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0.02, 0.015, 0.01, 0.96))
+	var ascent := font.get_ascent(fs)
+	var base := Vector2(pos.x, pos.y + ascent * 0.35)
+	var ocol := Color(0.02, 0.015, 0.01, 0.94 * col.a)
+	ci.draw_string(font, base + Vector2(-1.5, 0.0), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, ocol)
+	ci.draw_string(font, base + Vector2(1.5, 0.0), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, ocol)
+	ci.draw_string(font, base + Vector2(0.0, -1.5), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, ocol)
+	ci.draw_string(font, base + Vector2(0.0, 1.5), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, ocol)
+	ci.draw_string(font, base + Vector2(1.1, 1.4), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, ocol)
 	ci.draw_string(font, base, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
 
 func _draw_right_text(ci: CanvasItem, font: Font, pos: Vector2, txt: String, fs: int, col: Color) -> void:
 	if font == null or txt == "":
 		return
 	var w := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-	var base := Vector2(pos.x - w, pos.y + float(fs) * 0.36)
-	ci.draw_string_outline(font, base, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0.02, 0.015, 0.01, 0.96))
+	var ascent := font.get_ascent(fs)
+	var base := Vector2(pos.x - w, pos.y + ascent * 0.35)
+	var ocol := Color(0.02, 0.015, 0.01, 0.94 * col.a)
+	ci.draw_string(font, base + Vector2(-1.5, 0.0), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, ocol)
+	ci.draw_string(font, base + Vector2(1.5, 0.0), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, ocol)
+	ci.draw_string(font, base + Vector2(0.0, -1.5), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, ocol)
+	ci.draw_string(font, base + Vector2(0.0, 1.5), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, ocol)
+	ci.draw_string(font, base + Vector2(1.1, 1.4), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, ocol)
 	ci.draw_string(font, base, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
 
 # ── 6. 破音障气浪锥 & 六大秘仪专属法术渲染 ────────────────────────────────────
