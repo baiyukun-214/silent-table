@@ -1,0 +1,680 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>《灰雾之上：第零牌局》整套商业级 UI 视觉规范与界面架构</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Noto+Serif+SC:wght@500;700;900&family=Noto+Sans+SC:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* Expressive · Gaming UI Design System · Split Hero (Title Left + Resolution/Ratio Spec Right) · Aesthetic Ruling → Color & Material Tokens → 3 Portrait Screen Blueprints (Hub / Battle / Card & Cut-in) → Component & Motion Contract → Engineering Handoff · Fonts: Noto Serif SC + Cinzel + Noto Sans SC + JetBrains Mono · Palette: Deep Obsidian #0E1014 + Warm Parchment #F3EDE2 + Gilded Amber #E5B85B + Wax Crimson #D94A4A · Image Radius: 0 · Emphasis Moment: 9:16 Portrait Grid Spec · Signature Element: 3-Screen Vertical UI Blueprint SVG · Chart Types: Inline SVG UI Wireframes & Card Anatomy Diagrams */
+
+:root {
+  --paper: #0E1014;
+  --band: #151820;
+  --ink: #F3EDE2;
+  --ink2: #D8D0C3;
+  --mute: #A39B8F;
+  --hair: rgba(243, 237, 226, 0.14);
+  --accent: #E5B85B;
+  --accent-text: #F2CC7B;
+  --accent-2: #D94A4A;
+  --accent-2-text: #F27979;
+  --pad-x: clamp(24px, 8vw, 104px);
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body {
+  background: var(--paper);
+  color: var(--ink);
+  font-family: 'Noto Sans SC', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: 16px;
+  line-height: 1.72;
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  padding: 64px var(--pad-x) 96px;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 24px;
+}
+
+.col-12 { grid-column: 1 / -1; }
+.col-8 { grid-column: span 8; }
+.col-7 { grid-column: span 7; }
+.col-5 { grid-column: span 5; }
+.col-4 { grid-column: span 4; }
+.col-6 { grid-column: span 6; }
+
+.measure { max-width: 66ch; }
+
+/* Typography */
+h1 {
+  font-family: 'Noto Serif SC', serif;
+  font-weight: 900;
+  font-size: clamp(42px, 5.4vw, 72px);
+  line-height: 1.12;
+  letter-spacing: -0.02em;
+  text-wrap: pretty;
+  color: var(--ink);
+}
+
+h2 {
+  font-family: 'Noto Serif SC', serif;
+  font-weight: 700;
+  font-size: clamp(26px, 3vw, 38px);
+  line-height: 1.24;
+  letter-spacing: -0.015em;
+  text-wrap: pretty;
+  color: var(--ink);
+  margin-bottom: 18px;
+}
+
+h3 {
+  font-family: 'Noto Serif SC', serif;
+  font-weight: 700;
+  font-size: 20px;
+  line-height: 1.35;
+  color: var(--accent-text);
+  margin-bottom: 8px;
+}
+
+p {
+  color: var(--ink2);
+  margin-bottom: 14px;
+}
+
+p:last-child { margin-bottom: 0; }
+
+strong { color: var(--ink); font-weight: 700; }
+
+.deck {
+  font-size: 18px;
+  line-height: 1.65;
+  color: var(--ink2);
+  margin-top: 18px;
+  max-width: 58ch;
+}
+
+.hero-stat {
+  border-left: 1px solid var(--hair);
+  padding-left: 28px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+.hero-num {
+  font-family: 'Cinzel', serif;
+  font-weight: 700;
+  font-size: clamp(44px, 5vw, 68px);
+  line-height: 1.05;
+  color: var(--accent-text);
+  letter-spacing: -0.02em;
+}
+
+.hero-note {
+  margin-top: 10px;
+  font-size: 14px;
+  color: var(--mute);
+  line-height: 1.55;
+}
+
+/* Sections */
+.sec {
+  margin-top: 88px;
+  padding-top: 32px;
+  border-top: 1px solid var(--hair);
+}
+
+.full-band {
+  margin-top: 88px;
+  margin-inline: calc(-1 * var(--pad-x));
+  padding: 56px var(--pad-x);
+  background: var(--band);
+  border-top: 1px solid var(--hair);
+  border-bottom: 1px solid var(--hair);
+}
+
+/* Open Strips */
+.strip-item {
+  border-top: 1px solid var(--hair);
+  padding-top: 18px;
+}
+
+.verdict-tag {
+  display: inline-block;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 8px;
+  margin-bottom: 10px;
+  border: 1px solid var(--hair);
+  color: var(--accent-text);
+}
+
+.verdict-tag.warn {
+  color: var(--accent-2-text);
+  border-color: rgba(242, 121, 121, 0.35);
+}
+
+/* Swatches - open inline row, no cards */
+.swatch-row {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 20px;
+  margin-top: 24px;
+}
+
+.swatch {
+  border-top: 1px solid var(--hair);
+  padding-top: 14px;
+}
+
+.swatch-bar {
+  height: 28px;
+  width: 100%;
+  margin-bottom: 10px;
+  border: 1px solid rgba(255,255,255,0.12);
+}
+
+.swatch-hex {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 13px;
+  color: var(--ink);
+  display: block;
+}
+
+.swatch-name {
+  font-size: 14px;
+  color: var(--ink2);
+  font-weight: 700;
+  margin-top: 2px;
+}
+
+.swatch-role {
+  font-size: 13px;
+  color: var(--mute);
+  margin-top: 4px;
+  line-height: 1.45;
+}
+
+/* Figures & SVGs */
+figure {
+  margin-top: 28px;
+}
+
+.fig-title {
+  font-family: 'Noto Serif SC', serif;
+  font-weight: 700;
+  font-size: 20px;
+  line-height: 1.35;
+  color: var(--ink);
+  margin-bottom: 16px;
+}
+
+figcaption {
+  margin-top: 12px;
+  font-size: 13px;
+  color: var(--mute);
+  line-height: 1.5;
+}
+
+svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.svg-zone {
+  transition: opacity 0.16s ease;
+  cursor: default;
+}
+
+svg:hover .svg-zone { opacity: 0.78; }
+svg .svg-zone:hover { opacity: 1; }
+
+/* Tables */
+.table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  margin-top: 20px;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+th {
+  font-family: 'JetBrains Mono', 'Noto Sans SC', monospace;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  color: var(--mute);
+  padding: 12px 14px 12px 0;
+  border-bottom: 1px solid rgba(243, 237, 226, 0.28);
+}
+
+td {
+  padding: 13px 14px 13px 0;
+  border-bottom: 1px solid var(--hair);
+  color: var(--ink2);
+  vertical-align: top;
+}
+
+td.num {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 13px;
+  color: var(--accent-text);
+  white-space: nowrap;
+}
+
+td strong { color: var(--ink); }
+
+/* Lists */
+ul.clean {
+  list-style: none;
+  margin-top: 12px;
+}
+
+ul.clean li {
+  position: relative;
+  padding-left: 18px;
+  margin-bottom: 10px;
+  color: var(--ink2);
+}
+
+ul.clean li::before {
+  content: "◆";
+  position: absolute;
+  left: 0;
+  top: 1px;
+  font-size: 10px;
+  color: var(--accent);
+}
+
+blockquote.pull {
+  margin-top: 40px;
+  padding-left: 24px;
+  border-left: 3px solid var(--accent);
+  font-family: 'Noto Serif SC', serif;
+  font-size: clamp(22px, 2.5vw, 30px);
+  line-height: 1.45;
+  color: var(--ink);
+  max-width: 44ch;
+}
+
+@media screen and (max-width: 860px) {
+  .col-8, .col-7, .col-6, .col-5, .col-4 { grid-column: 1 / -1; }
+  .hero-stat { border-left: none; border-top: 1px solid var(--hair); padding-left: 0; padding-top: 20px; }
+  .swatch-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media print {
+  @page { size: A4; margin: 12mm 8mm; background: var(--paper, #fff); }
+  :root { --pad-x: 4mm; }
+  html, body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { margin: 0 !important; padding: 0 var(--pad-x) !important; }
+  *:not(.img-wrap) { overflow: visible !important; }
+  * { white-space: normal !important; }
+  section, .sec, .sec-s { margin-top: 32px !important; }
+  table { display: table !important; width: 100% !important; max-width: 100% !important; table-layout: auto !important; border-collapse: collapse; font-size: 12px; }
+  thead { display: table-header-group; }
+  tfoot { display: table-row-group; }
+  th, td { overflow-wrap: break-word; padding: 6px 8px !important; }
+  img, svg { max-width: 100% !important; max-height: 185mm; height: auto; }
+  pre, code { white-space: pre-wrap !important; overflow-wrap: break-word; }
+  tr, li, dt, dd, img, svg, figure, blockquote, pre, article, section > div > div, section > div:has(> h2:last-child, > h3:last-child) { break-inside: avoid; }
+  h1, h2, h3, h4, h5, h6, dt, :first-child:has(+ h2, + h3, + h4) { break-after: avoid; break-inside: avoid; }
+  p { orphans: 3; widows: 3; }
+  main > :last-child, section:last-child, ol:last-child, ul:last-child, li:last-child { margin-bottom: 0 !important; }
+  .swatch-row { break-inside: avoid; }
+}
+</style>
+</head>
+<body>
+
+<header class="grid">
+  <div class="col-8">
+    <h1>《灰雾之上：第零牌局》整套商业级 UI 设计规范</h1>
+    <p class="deck">以“第一人称暗室聚光灯牌桌”为空间骨架，将破框新艺术塔罗、彩窗剪影纹章与降饱和撕纸张力融为一套零对话框、单手可操的 720×1280 竖屏视觉系统，作为 Sprint 1–3 开发的唯一工程蓝本。</p>
+  </div>
+  <div class="col-4 hero-stat">
+    <div class="hero-num">720×1280</div>
+    <p class="hero-note">基准逻辑分辨率（9:16 竖屏）· 底层压黑明度 ≤ 18% · 零 AVG 对话框 · 5 槽拇指黄金底栏 · 单手触控热区 ≥ 88px。</p>
+  </div>
+</header>
+
+<section class="sec">
+  <div class="grid">
+    <div class="col-4">
+      <h2>四组视觉参考的主理人裁决</h2>
+      <p class="measure">风格统一比堆砌炫技更重要。对 6 张参考图做精准取舍，让每一类视觉语言只承担一个明确的功能角色。</p>
+    </div>
+    <div class="col-8">
+      <div class="grid">
+        <div class="col-6 strip-item">
+          <span class="verdict-tag">图 1 · 空间与光影采纳</span>
+          <h3>暗室聚光灯 + 对坐凝视视角</h3>
+          <p>保留“对面黑暗中有存在注视你”的压迫感与底缘扇形手牌的实体出牌手感，但<strong>绝不照搬横向 1×5 扑克排布</strong>——将光影语言移植到我们的 5×6 梯形透视塔防棋盘，顶部 18% 留给暗影庄家/Boss 凝视，四角压暗入黑。</p>
+        </div>
+        <div class="col-6 strip-item">
+          <span class="verdict-tag">图 2–3 · 守卫卡面标准</span>
+          <h3>新艺术拱形框 × 破框厚涂</h3>
+          <p>直接定为<strong>守卫英雄与 3★ 冠位觉醒</strong>的统一卡框规范：顶部拱形英文大阿卡那牌名 + 底部名牌缎带，角色武器、流光与星轨大胆冲出暗金边框，在牌典与棋盘鉴赏中拉满商业级收藏价值。</p>
+        </div>
+        <div class="col-6 strip-item">
+          <span class="verdict-tag">图 4–5 · 暗牌与仪式标准</span>
+          <h3>彩窗剪影 × 鎏金星轨纹章</h3>
+          <p>绝不与守卫立绘混用，专门用于<strong>封蜡暗牌、术法、上古法器与开场 3 张序幕大牌</strong>。玩家扫一眼手牌即可凭“具象破框 vs 彩窗剪影”0.3 秒区分守卫与陷阱，兼顾识别度与神秘学高级感。</p>
+        </div>
+        <div class="col-6 strip-item">
+          <span class="verdict-tag warn">图 6 · 严禁全盘照搬，局部借骨</span>
+          <h3>酸性撕纸拼贴（降饱和改造）</h3>
+          <p>图 6 属于<strong>达达勒索信拼贴 / 酸性 Zine Grunge</strong>，荧光黄黑撞色直接放进古典塔罗会严重割裂。我们只偷它的<strong>撕裂纸边纹理、褶皱阴影与错位冲击排版</strong>，色相改为羊皮米白与暗血猩红，专供按钮条与高 Chain 暴击词条。</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <h2>色彩、明度分层与材质 Token</h2>
+  <p class="measure">6 寸竖屏暗黑游戏最忌讳“全屏一样灰”。全项目锁死三层明度纪律：背景与空格压在 18% 明度以下，把最高亮度 100% 让给火漆暗牌、3★ 觉醒边缘光与暴击反馈。</p>
+
+  <div class="swatch-row">
+    <div class="swatch">
+      <div class="swatch-bar" style="background:#0B0C10;"></div>
+      <span class="swatch-hex">#0B0C10</span>
+      <div class="swatch-name">深渊曜石</div>
+      <div class="swatch-role">底层暗室背景、四周暗角与主城深空，严禁杂色干扰。</div>
+    </div>
+    <div class="swatch">
+      <div class="swatch-bar" style="background:#1A1D24;"></div>
+      <span class="swatch-hex">#1A1D24</span>
+      <div class="swatch-name">灰雾石板</div>
+      <div class="swatch-role">5×6 透视棋盘格底与底栏暗面，配 12% 透明暗金细框。</div>
+    </div>
+    <div class="swatch">
+      <div class="swatch-bar" style="background:#E5B85B;"></div>
+      <span class="swatch-hex">#E5B85B</span>
+      <div class="swatch-name">鎏金星轨</div>
+      <div class="swatch-role">2★/3★ 边缘光、完美破印准星环、命运连线与主按钮高光。</div>
+    </div>
+    <div class="swatch">
+      <div class="swatch-bar" style="background:#C83E3B;"></div>
+      <span class="swatch-hex">#C83E3B</span>
+      <div class="swatch-name">封蜡猩红</div>
+      <div class="swatch-role">暗牌火漆印、底线漏怪警报、第零筹码加注与高危按钮。</div>
+    </div>
+    <div class="swatch">
+      <div class="swatch-bar" style="background:#EAE0CC;"></div>
+      <span class="swatch-hex">#EAE0CC</span>
+      <div class="swatch-name">陈旧羊皮</div>
+      <div class="swatch-role">撕裂毛边按钮底、大号衬线碑文、主标题与高可读数值。</div>
+    </div>
+  </div>
+</section>
+
+<section class="full-band">
+  <h2>三大核心竖屏界面 1:1 架构蓝图</h2>
+  <p class="measure">以下三幅 9:16 线框直接对应 Godot 4 的 720×1280 逻辑画布。所有主交互均落在屏幕下半区单手拇指热区内，彻底消灭 AVG 对话框与满屏红点。</p>
+
+  <figure>
+    <div class="fig-title">主城「缄默密室」、聚光灯 5×6 牌桌与牌典/抉择界面形成统一的第一人称暗黑塔罗空间</div>
+    <svg viewBox="0 0 1080 640" width="100%" role="img" aria-label="三大核心竖屏界面 9:16 线框蓝图">
+      <defs>
+        <radialGradient id="spot1" cx="50%" cy="40%" r="55%">
+          <stop offset="0%" stop-color="#3A2D1E" stop-opacity="0.72"/>
+          <stop offset="60%" stop-color="#14161D" stop-opacity="0.92"/>
+          <stop offset="100%" stop-color="#090A0D" stop-opacity="1"/>
+        </radialGradient>
+        <radialGradient id="spot2" cx="50%" cy="46%" r="52%">
+          <stop offset="0%" stop-color="#332719" stop-opacity="0.75"/>
+          <stop offset="68%" stop-color="#12141A" stop-opacity="0.96"/>
+          <stop offset="100%" stop-color="#08090C" stop-opacity="1"/>
+        </radialGradient>
+        <linearGradient id="goldGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#C9963B"/>
+          <stop offset="50%" stop-color="#F2CC7B"/>
+          <stop offset="100%" stop-color="#B8842E"/>
+        </linearGradient>
+        <linearGradient id="waxGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#9A2624"/>
+          <stop offset="50%" stop-color="#D94A4A"/>
+          <stop offset="100%" stop-color="#8C201E"/>
+        </linearGradient>
+      </defs>
+
+      <!-- SCREEN 1: HUB -->
+      <g class="svg-zone" transform="translate(20, 16)">
+        <title>界面一：主城「缄默密室」——顶部双货币、中央活体庄家舞台、章节卷轴与底部 5 槽导航</title>
+        <rect x="0" y="0" width="320" height="568" rx="18" fill="url(#spot1)" stroke="#E5B85B" stroke-opacity="0.35" stroke-width="1.5"/>
+        <text x="160" y="600" text-anchor="middle" fill="#F3EDE2" font-family="Noto Serif SC, serif" font-size="15" font-weight="700">01 · 主城「缄默密室」</text>
+
+        <!-- Top Bar -->
+        <rect x="14" y="16" width="110" height="28" rx="4" fill="#12141A" stroke="#E5B85B" stroke-opacity="0.3"/>
+        <text x="24" y="34" fill="#F2CC7B" font-size="12" font-family="Noto Sans SC">◆ 灾厄 Ⅲ阶</text>
+        <rect x="144" y="16" width="76" height="28" rx="4" fill="#12141A" stroke="#E5B85B" stroke-opacity="0.3"/>
+        <text x="154" y="34" fill="#EAE0CC" font-size="12" font-family="JetBrains Mono">✦ 1,280</text>
+        <rect x="228" y="16" width="78" height="28" rx="4" fill="#12141A" stroke="#D94A4A" stroke-opacity="0.4"/>
+        <text x="238" y="34" fill="#F27979" font-size="12" font-family="JetBrains Mono">◈ 5/5 ⚙</text>
+
+        <!-- Dealer Living Stage -->
+        <ellipse cx="160" cy="195" rx="92" ry="118" fill="none" stroke="#E5B85B" stroke-opacity="0.22" stroke-dasharray="4 4"/>
+        <path d="M160 95 L205 170 L185 268 L135 268 L115 170 Z" fill="#1E212B" stroke="#E5B85B" stroke-opacity="0.45"/>
+        <circle cx="151" cy="154" r="3" fill="#F2CC7B"/>
+        <circle cx="169" cy="154" r="3" fill="#F2CC7B"/>
+        <text x="160" y="216" text-anchor="middle" fill="#A39B8F" font-size="12">庄家 / 3★ 看板动态舞台</text>
+        <!-- Smoke Whisper -->
+        <text x="160" y="294" text-anchor="middle" fill="#F2CC7B" font-family="Noto Serif SC, serif" font-size="13" opacity="0.9">“火漆未冷，今夜可愿再赌一局？”</text>
+        <text x="160" y="312" text-anchor="middle" fill="#A39B8F" font-size="11">（无框烟雾低语，1.8s 自然消散）</text>
+
+        <!-- Chapter Scroll -->
+        <polygon points="34,340 286,336 280,384 38,388" fill="#181B23" stroke="#E5B85B" stroke-opacity="0.5"/>
+        <text x="160" y="358" text-anchor="middle" fill="#F3EDE2" font-family="Noto Serif SC, serif" font-size="14" font-weight="700">◀  第一幕 · 灰烬回廊  ▶</text>
+        <text x="160" y="377" text-anchor="middle" fill="#A39B8F" font-size="12">首通奖励：大阿卡那残印 · 愚者</text>
+
+        <!-- Torn Parchment CTA -->
+        <polygon points="56,412 264,408 258,454 62,458" fill="url(#waxGrad)"/>
+        <text x="160" y="439" text-anchor="middle" fill="#F3EDE2" font-family="Noto Serif SC, serif" font-size="17" font-weight="900">入座开局 · 续局 W6</text>
+
+        <!-- 5-Slot Bottom Nav -->
+        <line x1="12" y1="496" x2="308" y2="496" stroke="#E5B85B" stroke-opacity="0.28"/>
+        <text x="38" y="534" text-anchor="middle" fill="#A39B8F" font-size="12">密藏</text>
+        <text x="98" y="534" text-anchor="middle" fill="#A39B8F" font-size="12">牌典</text>
+        <circle cx="160" cy="526" r="24" fill="#1C2029" stroke="#E5B85B" stroke-width="1.5"/>
+        <text x="160" y="531" text-anchor="middle" fill="#F2CC7B" font-size="13" font-weight="700">牌局</text>
+        <text x="222" y="534" text-anchor="middle" fill="#A39B8F" font-size="12">竞速</text>
+        <circle cx="236" cy="518" r="3" fill="#E5B85B"/>
+        <text x="282" y="534" text-anchor="middle" fill="#A39B8F" font-size="12">残章</text>
+      </g>
+
+      <!-- SCREEN 2: BATTLE -->
+      <g class="svg-zone" transform="translate(380, 16)">
+        <title>界面二：聚光灯 5×6 牌桌战斗——顶部 Boss 凝视、中部透视棋盘与完美破印、底部第一人称手牌扇</title>
+        <rect x="0" y="0" width="320" height="568" rx="18" fill="url(#spot2)" stroke="#E5B85B" stroke-opacity="0.35" stroke-width="1.5"/>
+        <text x="160" y="600" text-anchor="middle" fill="#F3EDE2" font-family="Noto Serif SC, serif" font-size="15" font-weight="700">02 · 聚光灯 5×6 牌桌战斗</text>
+
+        <!-- Top Boss Gaze Zone (18%) -->
+        <text x="160" y="34" text-anchor="middle" fill="#F2CC7B" font-family="Noto Serif SC, serif" font-size="13">第 5 波 · 蚀骨裁判官凝视牌局</text>
+        <circle cx="152" cy="54" r="3.5" fill="#D94A4A"/>
+        <circle cx="168" cy="54" r="3.5" fill="#D94A4A"/>
+        <!-- Relic strip + Recipe hint -->
+        <text x="20" y="78" fill="#A39B8F" font-size="12">法器槽 [◈][◈][◈][ ][ ]</text>
+        <rect x="196" y="64" width="110" height="20" rx="3" fill="#1D1A14" stroke="#E5B85B" stroke-opacity="0.6"/>
+        <text x="251" y="78" text-anchor="middle" fill="#F2CC7B" font-size="11">原典天鹰 1/2 ✦</text>
+
+        <!-- Perspective 5x6 Board (58%) -->
+        <polygon points="48,100 272,100 302,374 18,374" fill="#151820" stroke="#E5B85B" stroke-opacity="0.32" stroke-width="1.2"/>
+        <!-- Grid lines -->
+        <line x1="93" y1="100" x2="75" y2="374" stroke="#F3EDE2" stroke-opacity="0.1"/>
+        <line x1="138" y1="100" x2="132" y2="374" stroke="#F3EDE2" stroke-opacity="0.1"/>
+        <line x1="182" y1="100" x2="188" y2="374" stroke="#F3EDE2" stroke-opacity="0.1"/>
+        <line x1="227" y1="100" x2="245" y2="374" stroke="#F3EDE2" stroke-opacity="0.1"/>
+        <line x1="42" y1="154" x2="278" y2="154" stroke="#F3EDE2" stroke-opacity="0.1"/>
+        <line x1="36" y1="210" x2="284" y2="210" stroke="#F3EDE2" stroke-opacity="0.1"/>
+        <line x1="30" y1="266" x2="290" y2="266" stroke="#F3EDE2" stroke-opacity="0.1"/>
+        <line x1="24" y1="322" x2="296" y2="322" stroke="#F3EDE2" stroke-opacity="0.1"/>
+
+        <!-- Guardian 2-star with Golden Fate Line -->
+        <circle cx="105" cy="238" r="18" fill="#232836" stroke="#E5B85B" stroke-width="2"/>
+        <text x="105" y="242" text-anchor="middle" fill="#F2CC7B" font-size="12" font-weight="700">★★</text>
+        <!-- Wax Trap with Perfect Seal Ring + Swipe Trail -->
+        <circle cx="215" cy="238" r="22" fill="none" stroke="#F2CC7B" stroke-width="1.8" stroke-dasharray="5 3"/>
+        <circle cx="215" cy="238" r="12" fill="#C83E3B"/>
+        <text x="215" y="242" text-anchor="middle" fill="#F3EDE2" font-size="11" font-weight="700">印</text>
+        <circle cx="215" cy="294" r="12" fill="#C83E3B"/>
+        <path d="M215 238 L215 294" stroke="#F2CC7B" stroke-width="2.5" stroke-linecap="round"/>
+        <text x="234" y="270" fill="#F2CC7B" font-size="11" font-weight="700">划爆 ×3</text>
+
+        <!-- Fate Line from Hand to Board -->
+        <path d="M160 448 Q125 360 105 258" fill="none" stroke="#E5B85B" stroke-width="2" stroke-dasharray="6 4"/>
+        <text x="112" y="346" fill="#F2CC7B" font-size="11">命运连线 · 合成预览</text>
+
+        <!-- Bottom Hand Fan + Torn Buttons (24%) -->
+        <rect x="20" y="394" width="76" height="24" rx="3" fill="#12141A" stroke="#E5B85B" stroke-opacity="0.35"/>
+        <text x="28" y="410" fill="#F2CC7B" font-size="12" font-family="JetBrains Mono">灵气 6/10</text>
+        <rect x="226" y="394" width="74" height="24" rx="3" fill="#12141A" stroke="#D94A4A" stroke-opacity="0.45"/>
+        <text x="234" y="410" fill="#F27979" font-size="12" font-family="JetBrains Mono">命数 8/10</text>
+
+        <!-- 3 Fanned Cards -->
+        <g transform="translate(88, 434) rotate(-8)">
+          <rect x="0" y="0" width="66" height="96" rx="4" fill="#1E222E" stroke="#E5B85B" stroke-width="1.2"/>
+          <text x="33" y="54" text-anchor="middle" fill="#EAE0CC" font-size="11">守卫卡</text>
+        </g>
+        <g transform="translate(128, 424)">
+          <rect x="0" y="0" width="68" height="100" rx="4" fill="#2A1B24" stroke="#F2CC7B" stroke-width="1.8"/>
+          <text x="34" y="54" text-anchor="middle" fill="#F2CC7B" font-size="11" font-weight="700">原典坯子</text>
+        </g>
+        <g transform="translate(172, 434) rotate(8)">
+          <rect x="0" y="0" width="66" height="96" rx="4" fill="#241519" stroke="#C83E3B" stroke-width="1.2"/>
+          <text x="33" y="54" text-anchor="middle" fill="#F27979" font-size="11">封蜡暗牌</text>
+        </g>
+
+        <!-- Bottom Action Strip -->
+        <polygon points="18,534 102,532 98,558 20,558" fill="#EAE0CC"/>
+        <text x="60" y="549" text-anchor="middle" fill="#0E1014" font-size="12" font-weight="700">抽牌 (2)</text>
+        <polygon points="114,532 214,532 210,558 118,558" fill="url(#waxGrad)"/>
+        <text x="164" y="549" text-anchor="middle" fill="#F3EDE2" font-size="12" font-weight="700">开启波次</text>
+        <polygon points="226,534 302,532 300,558 228,558" fill="#1E222D" stroke="#E5B85B" stroke-opacity="0.4"/>
+        <text x="264" y="549" text-anchor="middle" fill="#EAE0CC" font-size="12">1× / 2×</text>
+      </g>
+
+      <!-- SCREEN 3: CARD & EVENT / CUT-IN -->
+      <g class="svg-zone" transform="translate(740, 16)">
+        <title>界面三：双轨卡面语言 + 倾斜抉择事件卡 + 斜切撕纸暴击 Cut-in</title>
+        <rect x="0" y="0" width="320" height="568" rx="18" fill="#111319" stroke="#E5B85B" stroke-opacity="0.35" stroke-width="1.5"/>
+        <text x="160" y="600" text-anchor="middle" fill="#F3EDE2" font-family="Noto Serif SC, serif" font-size="15" font-weight="700">03 · 双轨卡面与非对话框演出</text>
+
+        <!-- Diagonal Cut-in Banner (Top) -->
+        <polygon points="0,42 320,18 320,96 0,120" fill="#1E1418" stroke="#E5B85B" stroke-width="1.5"/>
+        <polygon points="16,56 120,48 114,98 12,104" fill="#EAE0CC"/>
+        <text x="65" y="82" text-anchor="middle" fill="#0E1014" font-family="Noto Serif SC, serif" font-size="18" font-weight="900">焚尽 ×5</text>
+        <text x="218" y="64" text-anchor="middle" fill="#F2CC7B" font-family="Noto Serif SC, serif" font-size="15" font-weight="700">斜切海报 Cut-in</text>
+        <text x="218" y="84" text-anchor="middle" fill="#A39B8F" font-size="11">Boss 登场 / 3★ 觉醒（1.2s）</text>
+
+        <!-- Dual Card System Comparison -->
+        <text x="20" y="150" fill="#A39B8F" font-size="12">双轨手牌视觉（0.3 秒零文字区分）</text>
+        <!-- Guard Arch Card -->
+        <rect x="24" y="164" width="124" height="176" rx="6" fill="#191D28" stroke="#E5B85B" stroke-width="1.5"/>
+        <path d="M36 218 A50 44 0 0 1 136 218" fill="none" stroke="#F2CC7B" stroke-width="1.2"/>
+        <text x="86" y="186" text-anchor="middle" fill="#F2CC7B" font-family="Cinzel, serif" font-size="11">THE TOWER</text>
+        <polygon points="86,196 116,282 56,282" fill="#2A3142" stroke="#F2CC7B" stroke-opacity="0.6"/>
+        <line x1="126" y1="210" x2="156" y2="196" stroke="#F2CC7B" stroke-width="2"/>
+        <text x="86" y="316" text-anchor="middle" fill="#F3EDE2" font-size="12" font-weight="700">守卫：破框油画</text>
+        <text x="86" y="332" text-anchor="middle" fill="#A39B8F" font-size="11">对标图 2–3</text>
+
+        <!-- Trap Stained Glass Card -->
+        <rect x="172" y="164" width="124" height="176" rx="6" fill="#1E1729" stroke="#C83E3B" stroke-width="1.5"/>
+        <rect x="180" y="172" width="108" height="160" fill="none" stroke="#E5B85B" stroke-opacity="0.4" stroke-dasharray="3 2"/>
+        <circle cx="234" cy="236" r="30" fill="#2E2240" stroke="#F2CC7B" stroke-width="1.2"/>
+        <circle cx="234" cy="236" r="14" fill="#C83E3B"/>
+        <text x="234" y="316" text-anchor="middle" fill="#F3EDE2" font-size="12" font-weight="700">暗牌：彩窗剪影</text>
+        <text x="234" y="332" text-anchor="middle" fill="#A39B8F" font-size="11">对标图 4–5</text>
+
+        <!-- Tilt-to-Decide Event Card -->
+        <text x="20" y="376" fill="#A39B8F" font-size="12">奇遇 / 第零筹码：左右倾斜抉择</text>
+        <text x="48" y="458" text-anchor="middle" fill="#F27979" font-size="12" font-weight="700">◀ 献祭命数</text>
+        <text x="48" y="476" text-anchor="middle" fill="#A39B8F" font-size="11">左倾加注</text>
+        <g transform="translate(114, 396) rotate(-6)">
+          <rect x="0" y="0" width="94" height="134" rx="6" fill="#1C1A22" stroke="#F2CC7B" stroke-width="1.8"/>
+          <text x="47" y="64" text-anchor="middle" fill="#F2CC7B" font-family="Noto Serif SC, serif" font-size="13" font-weight="700">第零筹码</text>
+          <text x="47" y="88" text-anchor="middle" fill="#A39B8F" font-size="11">按住倾斜</text>
+        </g>
+        <text x="272" y="458" text-anchor="middle" fill="#F2CC7B" font-size="12" font-weight="700">稳守灵气 ▶</text>
+        <text x="272" y="476" text-anchor="middle" fill="#A39B8F" font-size="11">右倾落印</text>
+      </g>
+    </svg>
+    <figcaption>三幅线框严格按 720×1280（9:16）等比设计，悬停任意界面可聚焦查看分区说明。所有战斗与主城高频操作均落在屏幕下方 45% 拇指热区。</figcaption>
+  </figure>
+</section>
+
+<section class="sec">
+  <h2>字体层级、触控热区与动效工程契约</h2>
+  <p class="measure">进 Godot 4 写代码前锁死这 6 条硬指标，避免真机测试时再次出现字体太小、误触或转场生硬的问题（字体文件全部绑定项目内置的 <code>LXGWWenKaiLite-Medium.ttf</code> 及大号衬线标题字体）。</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>UI 模块</th>
+          <th>视觉与材质规范</th>
+          <th>字号 / 触控硬指标</th>
+          <th>核心动效与反馈</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>主城「缄默密室」</strong></td>
+          <td>暗室聚光灯 + 活体庄家/3★ 看板 + 羊皮卷轴章节切换</td>
+          <td class="num">底栏高 112px · 5 槽均分</td>
+          <td>点击【入座开局】触发 0.45s 镜头俯冲 + 灰雾散开转场，零黑屏割裂。</td>
+        </tr>
+        <tr>
+          <td><strong>开场 3 牌序幕</strong></td>
+          <td>桌面依次滑出 3 张彩窗剪影大阿卡那牌 + 实体火漆印</td>
+          <td class="num">碑文 ≤ 12 字 · 24px 衬线</td>
+          <td>拇指左右划翻牌面，第 3 张按碎火漆印触发裂纹音效 + 震动直接开打。</td>
+        </tr>
+        <tr>
+          <td><strong>5×6 聚光灯棋盘</strong></td>
+          <td>石板底明度 ≤ 18%，四角暗角衰减，顶栏 18% 留白给 Boss 凝视</td>
+          <td class="num">单格 ≥ 110×96px · 零误触</td>
+          <td>暗牌临爆火漆发红冒火星；黄金 0.6s 亮起完美破印环；支持一指连划引爆。</td>
+        </tr>
+        <tr>
+          <td><strong>双轨手牌扇</strong></td>
+          <td>守卫用拱形破框油画；暗牌/术法用彩窗剪影金线</td>
+          <td class="num">费用徽章 22px · 零小作文</td>
+          <td>拖拽原典坯子时，棋盘可合成守卫脚下拉出金色命运连线与结果剪影。</td>
+        </tr>
+        <tr>
+          <td><strong>按钮与暴击词条</strong></td>
+          <td>降饱和撕纸毛边（羊皮米白 / 封蜡猩红），局部引入图 6 张力</td>
+          <td class="num">主按钮 ≥ 360×88px</td>
+          <td>按下微缩 0.96× + 纸张摩擦声；Chain ≥ 4 触发 0.22s 顿帧与撕纸大字拍屏。</td>
+        </tr>
+        <tr>
+          <td><strong>非对话框事件</strong></td>
+          <td>斜切海报 Cut-in（Boss/3★）+ 左右倾斜抉择卡（奇遇/筹码）</td>
+          <td class="num">Cut-in ≤ 1.2s · 自动收尾</td>
+          <td>彻底零 AVG 对话框与打字机；主城与战局低语统一为 1.8s 无框烟雾字。</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <blockquote class="pull">把古典神秘学的仪式感留给常驻画面，把撕纸拼贴的荷尔蒙张力留给爆发瞬间——克制与失控的反差，才是顶级暗黑游戏的质感。</blockquote>
+</section>
+
+</body>
+</html>

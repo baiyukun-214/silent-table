@@ -2323,15 +2323,20 @@ static func draw_torn_strip_button(ci: CanvasItem, rect: Rect2, font: Font, labe
 		draw_r = rect.grow(2.5)
 	var cta_tex := get_tex("res://assets/ui/ui_torn_parchment_cta.png")
 	if cta_tex != null and style == "crimson" and enabled:
-		var tex_r := draw_r.grow_individual(22.0, 18.0, 22.0, 18.0)
+		var tex_r := draw_r.grow_individual(24.0, 20.0, 24.0, 20.0)
 		if glow > 0.02:
-			ci.draw_rect(draw_r.grow(4.0), Color(0.86, 0.24, 0.18, 0.16 * glow * alpha), true)
+			ci.draw_rect(draw_r.grow(4.0), Color(0.86, 0.24, 0.18, 0.14 * glow * alpha), true)
 		var tint := Color(1.06, 1.03, 0.98, alpha) if hov else Color(0.98, 0.96, 0.92, alpha)
 		ci.draw_texture_rect(cta_tex, tex_r, false, tint)
-		var seal_r := clampf(draw_r.size.y * 0.48, 18.0, 34.0)
-		draw_wax_seal(ci, Vector2(draw_r.position.x + 14.0, draw_r.get_center().y - 2.0), seal_r)
+		var seal_r := clampf(draw_r.size.y * 0.50, 18.0, 36.0)
+		draw_wax_seal(ci, Vector2(draw_r.position.x + 12.0, draw_r.get_center().y - 2.0), seal_r)
 		var ink_col := Color(0.11, 0.06, 0.04, alpha)
-		draw_text_fit(ci, font, draw_r.get_center() + Vector2(12.0, 0.0), label, draw_r.size.x - 68.0, font_size, ink_col, 13, 0.0)
+		var has_sub := (label == "开启第零牌局" or label == "碾碎火漆 · 入局")
+		var title_off := Vector2(14.0, -7.0 if has_sub else 0.0)
+		draw_text_fit(ci, font, draw_r.get_center() + title_off, label, draw_r.size.x - 74.0, font_size, ink_col, 13, 0.0)
+		if has_sub:
+			var sub_en := "START THE ZERO HAND" if label == "开启第零牌局" else "BREAK THE SEAL · ENTER"
+			draw_text_fit(ci, font, draw_r.get_center() + Vector2(14.0, 16.0), sub_en, draw_r.size.x - 84.0, 11, Color(0.36, 0.24, 0.16, 0.88 * alpha), 9, 0.0)
 		return
 	var seed_val := int(rect.position.x * 0.37 + rect.position.y * 0.71) + label.length() * 13
 	var poly := _torn_paper_poly(draw_r, seed_val, 3.8)
@@ -2422,42 +2427,62 @@ static func hub_nav_slot_rect(idx: int, view_w: float, bottom_y: float) -> Rect2
 	return Rect2(slot_w * float(idx), y, slot_w, bar_h)
 
 
+static func _draw_hub_nav_icon(ci: CanvasItem, idx: int, c: Vector2, col: Color) -> void:
+	match idx:
+		0: # 密藏：暗金保险匣
+			var r := Rect2(c.x - 13.0, c.y - 12.0, 26.0, 24.0)
+			ci.draw_rect(r, col, false, 1.8)
+			ci.draw_circle(c, 5.5, Color(col.r, col.g, col.b, 0.25))
+			ci.draw_arc(c, 5.5, 0.0, TAU, 16, col, 1.6)
+			ci.draw_circle(c, 2.0, col)
+		1: # 牌典：精装塔罗典籍
+			var b := Rect2(c.x - 11.0, c.y - 13.0, 22.0, 26.0)
+			ci.draw_rect(b, col, false, 1.8)
+			ci.draw_line(Vector2(b.position.x + 5.0, b.position.y), Vector2(b.position.x + 5.0, b.end.y), col, 1.4)
+			draw_diamond(ci, c + Vector2(2.0, 0.0), 4.2, col)
+		2: # 牌局：烛火祭坛牌桌
+			ci.draw_rect(Rect2(c.x - 16.0, c.y - 6.0, 32.0, 6.0), col, true)
+			ci.draw_line(Vector2(c.x - 12.0, c.y), Vector2(c.x - 12.0, c.y + 12.0), col, 2.2)
+			ci.draw_line(Vector2(c.x + 12.0, c.y), Vector2(c.x + 12.0, c.y + 12.0), col, 2.2)
+			ci.draw_rect(Rect2(c.x - 6.0, c.y - 13.0, 12.0, 5.0), col, false, 1.4)
+		3: # 竞速：星轨秒表
+			ci.draw_arc(c + Vector2(0.0, 2.0), 11.5, 0.0, TAU, 24, col, 1.8)
+			ci.draw_line(c + Vector2(0.0, 2.0), c + Vector2(5.5, -3.5), col, 1.8)
+			ci.draw_line(c + Vector2(-4.0, -12.5), c + Vector2(4.0, -12.5), col, 2.0)
+			ci.draw_line(c + Vector2(-18.0, -1.0), c + Vector2(-14.0, -1.0), col, 1.4)
+			ci.draw_line(c + Vector2(-17.0, 4.0), c + Vector2(-13.5, 4.0), col, 1.4)
+		_: # 残章：撕裂羊皮书页
+			var pts := PackedVector2Array([c + Vector2(-10, -13), c + Vector2(8, -13), c + Vector2(11, -7), c + Vector2(11, 13), c + Vector2(-10, 13), c + Vector2(-10, -13)])
+			ci.draw_polyline(pts, col, 1.8, true)
+			ci.draw_line(c + Vector2(-5, -4), c + Vector2(5, -4), col, 1.4)
+			ci.draw_line(c + Vector2(-5, 2), c + Vector2(4, 2), col, 1.4)
+			ci.draw_line(c + Vector2(-5, 7), c + Vector2(2, 7), col, 1.4)
+
+
 static func draw_hub_nav_bar(ci: CanvasItem, font: Font, active_idx: int, view_w: float, bottom_y: float, anim_t: float, badges: Array = []) -> void:
-	var bar_h := 96.0
+	var bar_h := 94.0
 	var bar_y := bottom_y - bar_h
-	var bar_r := Rect2(0.0, bar_y, view_w, bar_h + 24.0)
-	ci.draw_rect(bar_r, Color(0.055, 0.044, 0.036, 0.96), true)
+	var bar_r := Rect2(0.0, bar_y, view_w, bar_h + 26.0)
+	ci.draw_rect(bar_r, Color(0.052, 0.042, 0.034, 0.97), true)
 	ci.draw_line(Vector2(0.0, bar_y), Vector2(view_w, bar_y), Color(CardData.COL_BRASS.r, CardData.COL_BRASS.g, CardData.COL_BRASS.b, 0.78), 1.6)
-	ci.draw_line(Vector2(0.0, bar_y + 3.0), Vector2(view_w, bar_y + 3.0), Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, 0.24), 1.0)
+	ci.draw_line(Vector2(0.0, bar_y + 2.5), Vector2(view_w, bar_y + 2.5), Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, 0.20), 1.0)
+	draw_diamond(ci, Vector2(view_w * 0.5, bar_y), 4.5, CardData.COL_GOLD_BRIGHT)
 
 	var labels: Array[String] = ["密藏", "牌典", "牌局", "竞速", "残章"]
-	var glyphs: Array[String] = ["◈", "❖", "✦", "⚔", "✒"]
 	for i in range(5):
 		var sr := hub_nav_slot_rect(i, view_w, bottom_y)
 		var is_act := (i == active_idx)
-		var is_center := (i == 2)
 		var cx := sr.get_center().x
-		if is_center:
-			var pulse := 0.5 + 0.5 * sin(anim_t * 3.0)
-			var crest_c := Vector2(cx, bar_y + 26.0)
-			ci.draw_circle(crest_c, 34.0, Color(0.08, 0.055, 0.040, 0.98))
-			ci.draw_circle(crest_c, 30.0, Color(0.50, 0.13, 0.11, 0.92) if is_act else Color(0.16, 0.12, 0.08, 0.95))
-			ci.draw_arc(crest_c, 33.5, 0.0, TAU, 36, CardData.COL_GOLD_BRIGHT if is_act else CardData.COL_BRASS, 2.2)
-			if is_act:
-				ci.draw_circle(crest_c, 38.0, Color(CardData.COL_GOLD_FX.r, CardData.COL_GOLD_FX.g, CardData.COL_GOLD_FX.b, 0.14 + 0.10 * pulse))
-			draw_text_outlined(ci, font, crest_c + Vector2(0.0, 1.0), glyphs[i], 24, CardData.COL_GOLD_BRIGHT, Color(0.04, 0.02, 0.02, 0.92), 1.5)
-			draw_text_outlined(ci, font, Vector2(cx, bar_y + 74.0), labels[i], 15, CardData.COL_GOLD_BRIGHT if is_act else CardData.COL_IVORY_LIGHT, Color(0.04, 0.02, 0.02, 0.92), 1.2)
-		else:
-			if is_act:
-				var hi := Rect2(sr.position.x + 8.0, bar_y + 6.0, sr.size.x - 16.0, bar_h - 14.0)
-				ci.draw_rect(hi, Color(CardData.COL_GOLD_FX.r, CardData.COL_GOLD_FX.g, CardData.COL_GOLD_FX.b, 0.12), true)
-				ci.draw_line(Vector2(hi.position.x + 12.0, bar_y + 1.5), Vector2(hi.end.x - 12.0, bar_y + 1.5), CardData.COL_GOLD_BRIGHT, 2.6)
-			var g_col := CardData.COL_GOLD_BRIGHT if is_act else Color(CardData.COL_BRASS_LIGHT.r, CardData.COL_BRASS_LIGHT.g, CardData.COL_BRASS_LIGHT.b, 0.85)
-			var t_col := CardData.COL_GOLD_BRIGHT if is_act else Color(CardData.COL_IVORY_LIGHT.r, CardData.COL_IVORY_LIGHT.g, CardData.COL_IVORY_LIGHT.b, 0.78)
-			draw_text_outlined(ci, font, Vector2(cx, bar_y + 32.0), glyphs[i], 22, g_col, Color(0.04, 0.03, 0.02, 0.88), 1.2)
-			draw_text_outlined(ci, font, Vector2(cx, bar_y + 68.0), labels[i], 14, t_col, Color(0.04, 0.03, 0.02, 0.88), 1.0)
+		if is_act:
+			var hi := Rect2(sr.position.x + 6.0, bar_y + 2.0, sr.size.x - 12.0, bar_h - 6.0)
+			ci.draw_rect(hi, Color(CardData.COL_GOLD_FX.r, CardData.COL_GOLD_FX.g, CardData.COL_GOLD_FX.b, 0.14), true)
+			ci.draw_line(Vector2(hi.position.x + 10.0, bar_y + 1.5), Vector2(hi.end.x - 10.0, bar_y + 1.5), CardData.COL_GOLD_BRIGHT, 2.8)
+		var g_col := CardData.COL_GOLD_BRIGHT if is_act else Color(CardData.COL_BRASS_LIGHT.r, CardData.COL_BRASS_LIGHT.g, CardData.COL_BRASS_LIGHT.b, 0.82)
+		var t_col := CardData.COL_GOLD_BRIGHT if is_act else Color(CardData.COL_IVORY_LIGHT.r, CardData.COL_IVORY_LIGHT.g, CardData.COL_IVORY_LIGHT.b, 0.76)
+		_draw_hub_nav_icon(ci, i, Vector2(cx, bar_y + 34.0), g_col)
+		draw_text_outlined(ci, font, Vector2(cx, bar_y + 68.0), labels[i], 14, t_col, Color(0.04, 0.03, 0.02, 0.90), 1.0)
 		if i < badges.size() and str(badges[i]) != "":
-			var b_pos := Vector2(cx + 22.0, bar_y + (6.0 if is_center else 16.0))
-			ci.draw_circle(b_pos, 7.0, CardData.COL_WAX_LIGHT)
-			ci.draw_arc(b_pos, 7.0, 0.0, TAU, 16, CardData.COL_GOLD_BRIGHT, 1.2)
+			var b_pos := Vector2(cx + 22.0, bar_y + 16.0)
+			ci.draw_circle(b_pos, 6.5, CardData.COL_WAX_LIGHT)
+			ci.draw_arc(b_pos, 6.5, 0.0, TAU, 16, CardData.COL_GOLD_BRIGHT, 1.2)
 
