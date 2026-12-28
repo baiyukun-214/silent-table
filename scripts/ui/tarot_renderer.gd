@@ -2278,3 +2278,167 @@ static func draw_weapon_emblem(ci: CanvasItem, center: Vector2, weapon_id: Strin
 			ci.draw_line(center + Vector2(-radius * 0.78, 0), center + Vector2(radius * 0.78, 0), gold, 1.8)
 			ci.draw_line(center + Vector2(0, -radius * 0.78), center + Vector2(0, radius * 0.78), gold, 1.8)
 			ci.draw_circle(center, radius * 0.12, ac)
+
+
+# ── Commercial Dark-Tarot & Torn-Parchment UI Primitives ─────────────────────
+
+static func _torn_paper_poly(rect: Rect2, seed_val: int = 17, jagged: float = 4.2) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	var steps_x := clampi(int(rect.size.x / 26.0), 6, 18)
+	var steps_y := clampi(int(rect.size.y / 18.0), 3, 8)
+	# Top edge (left -> right)
+	for i in range(steps_x + 1):
+		var u := float(i) / float(steps_x)
+		var jitter := sin(float(i * 7 + seed_val) * 1.93) * jagged * (0.35 if (i == 0 or i == steps_x) else 1.0)
+		pts.append(Vector2(lerpf(rect.position.x, rect.end.x, u), rect.position.y + jitter))
+	# Right edge (top -> bottom)
+	for j in range(1, steps_y):
+		var v := float(j) / float(steps_y)
+		var jitter := cos(float(j * 11 + seed_val * 3) * 2.17) * (jagged * 1.25)
+		pts.append(Vector2(rect.end.x + jitter, lerpf(rect.position.y, rect.end.y, v)))
+	# Bottom edge (right -> left)
+	for i in range(steps_x, -1, -1):
+		var u := float(i) / float(steps_x)
+		var jitter := sin(float(i * 13 + seed_val * 5) * 2.31) * jagged * (0.35 if (i == 0 or i == steps_x) else 1.0)
+		pts.append(Vector2(lerpf(rect.position.x, rect.end.x, u), rect.end.y + jitter))
+	# Left edge (bottom -> top)
+	for j in range(steps_y - 1, 0, -1):
+		var v := float(j) / float(steps_y)
+		var jitter := cos(float(j * 17 + seed_val * 7) * 1.87) * (jagged * 1.25)
+		pts.append(Vector2(rect.position.x + jitter, lerpf(rect.position.y, rect.end.y, v)))
+	return pts
+
+
+static func draw_torn_strip_button(ci: CanvasItem, rect: Rect2, font: Font, label: String, font_size: int = 22, style: String = "crimson", enabled: bool = true, glow: float = 0.0, alpha: float = 1.0) -> void:
+	var hov := enabled and _button_hover(ci, rect)
+	var draw_r := rect
+	if hov:
+		draw_r = rect.grow(2.5)
+	var seed_val := int(rect.position.x * 0.37 + rect.position.y * 0.71) + label.length() * 13
+	var poly := _torn_paper_poly(draw_r, seed_val, 3.8)
+	# Crumpled drop shadow
+	var sh_poly := PackedVector2Array()
+	for p in poly:
+		sh_poly.append(p + Vector2(2.0, 5.5))
+	ci.draw_colored_polygon(sh_poly, Color(0.0, 0.0, 0.0, 0.56 * alpha))
+
+	var fill_col: Color
+	var edge_col: Color
+	var txt_col: Color
+	var out_col: Color
+	if not enabled:
+		fill_col = Color(0.18, 0.16, 0.14, 0.72 * alpha)
+		edge_col = Color(0.36, 0.32, 0.28, 0.55 * alpha)
+		txt_col = Color(0.56, 0.52, 0.46, 0.75 * alpha)
+		out_col = Color(0.03, 0.02, 0.02, 0.75 * alpha)
+	elif style == "parchment":
+		fill_col = Color(0.92, 0.88, 0.80, 0.96 * alpha) if not hov else Color(0.97, 0.93, 0.85, 0.98 * alpha)
+		edge_col = Color(0.72, 0.62, 0.46, 0.92 * alpha)
+		txt_col = Color(0.10, 0.07, 0.05, alpha)
+		out_col = Color(0.96, 0.92, 0.84, 0.35 * alpha)
+	elif style == "gold":
+		fill_col = Color(0.24, 0.18, 0.10, 0.96 * alpha) if not hov else Color(0.32, 0.24, 0.13, 0.98 * alpha)
+		edge_col = Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, 0.95 * alpha)
+		txt_col = Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, alpha)
+		out_col = Color(0.04, 0.03, 0.02, 0.92 * alpha)
+	else: # crimson wax strip
+		fill_col = Color(0.56, 0.13, 0.12, 0.97 * alpha) if not hov else Color(0.72, 0.19, 0.17, 0.99 * alpha)
+		edge_col = Color(0.92, 0.74, 0.48, 0.86 * alpha)
+		txt_col = Color(0.98, 0.94, 0.86, alpha)
+		out_col = Color(0.08, 0.02, 0.02, 0.92 * alpha)
+
+	if enabled and glow > 0.02:
+		var glow_c := Color(0.86, 0.24, 0.20, 0.22 * glow * alpha) if style == "crimson" else Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, 0.20 * glow * alpha)
+		var g_poly := _torn_paper_poly(draw_r.grow(5.5), seed_val, 4.6)
+		ci.draw_colored_polygon(g_poly, glow_c)
+
+	ci.draw_colored_polygon(poly, fill_col)
+	# Subtle paper fold / bevel sheen across upper half
+	var hi_r := Rect2(draw_r.position + Vector2(6.0, 4.0), Vector2(draw_r.size.x - 12.0, draw_r.size.y * 0.42))
+	ci.draw_rect(hi_r, Color(1.0, 0.98, 0.92, (0.14 if style == "parchment" else 0.09) * alpha), true)
+	var closed := PackedVector2Array(poly)
+	closed.append(poly[0])
+	ci.draw_polyline(closed, edge_col, 1.8 if hov else 1.3, true)
+	if style == "crimson" and enabled:
+		draw_wax_seal(ci, Vector2(draw_r.position.x + 28.0, draw_r.get_center().y), minf(11.0, draw_r.size.y * 0.22))
+		draw_diamond(ci, Vector2(draw_r.end.x - 24.0, draw_r.get_center().y), 4.2, edge_col)
+	draw_text_fit(ci, font, draw_r.get_center(), label, draw_r.size.x - 54.0, font_size, txt_col, 12, 1.1 if style != "parchment" else 0.0)
+
+
+static func draw_kinetic_stamp(ci: CanvasItem, font: Font, center: Vector2, text: String, font_size: int = 20, bg_col: Color = Color(0.78, 0.22, 0.20, 0.96), txt_col: Color = Color(0.98, 0.94, 0.86, 1.0), tilt_rad: float = -0.07, alpha: float = 1.0) -> void:
+	var tw := maxf(88.0, float(text.length()) * float(font_size) * 0.88 + 34.0)
+	var th := float(font_size) + 18.0
+	var local_r := Rect2(-tw * 0.5, -th * 0.5, tw, th)
+	var poly := _torn_paper_poly(local_r, text.length() * 19 + 5, 3.2)
+	ci.draw_set_transform(center, tilt_rad, Vector2.ONE)
+	var sh := PackedVector2Array()
+	for p in poly:
+		sh.append(p + Vector2(2.0, 4.0))
+	ci.draw_colored_polygon(sh, Color(0.0, 0.0, 0.0, 0.52 * alpha))
+	ci.draw_colored_polygon(poly, Color(bg_col.r, bg_col.g, bg_col.b, bg_col.a * alpha))
+	var closed := PackedVector2Array(poly)
+	closed.append(poly[0])
+	ci.draw_polyline(closed, Color(0.95, 0.84, 0.62, 0.82 * alpha), 1.5, true)
+	draw_text_outlined(ci, font, Vector2.ZERO, text, font_size, Color(txt_col.r, txt_col.g, txt_col.b, alpha), Color(0.05, 0.02, 0.02, 0.88 * alpha), 1.4)
+	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+static func draw_smoke_whisper(ci: CanvasItem, font: Font, center: Vector2, text: String, font_size: int = 17, alpha: float = 1.0, max_width: float = 560.0) -> void:
+	if text == "" or alpha <= 0.01:
+		return
+	var band_w := minf(max_width + 64.0, 660.0)
+	var band_h := float(font_size) * 2.15
+	_fade_band(ci, center, band_w, band_h, Color(0.02, 0.016, 0.014, 0.56 * alpha))
+	draw_fade_rule(ci, Vector2(center.x, center.y - band_h * 0.44), band_w * 0.66, Color(CardData.COL_GOLD_FX.r, CardData.COL_GOLD_FX.g, CardData.COL_GOLD_FX.b, 0.34 * alpha))
+	draw_fade_rule(ci, Vector2(center.x, center.y + band_h * 0.44), band_w * 0.66, Color(CardData.COL_GOLD_FX.r, CardData.COL_GOLD_FX.g, CardData.COL_GOLD_FX.b, 0.34 * alpha))
+	draw_text_fit(ci, font, center, text, max_width, font_size, Color(0.95, 0.88, 0.72, 0.94 * alpha), 12, 1.2)
+
+
+static func hub_nav_slot_rect(idx: int, view_w: float, bottom_y: float) -> Rect2:
+	var bar_h := 96.0
+	var slot_w := view_w / 5.0
+	var y := bottom_y - bar_h
+	if idx == 2:
+		return Rect2(slot_w * 2.0 - 6.0, y - 16.0, slot_w + 12.0, bar_h + 16.0)
+	return Rect2(slot_w * float(idx), y, slot_w, bar_h)
+
+
+static func draw_hub_nav_bar(ci: CanvasItem, font: Font, active_idx: int, view_w: float, bottom_y: float, anim_t: float, badges: Array = []) -> void:
+	var bar_h := 96.0
+	var bar_y := bottom_y - bar_h
+	var bar_r := Rect2(0.0, bar_y, view_w, bar_h + 24.0)
+	ci.draw_rect(bar_r, Color(0.055, 0.044, 0.036, 0.96), true)
+	ci.draw_line(Vector2(0.0, bar_y), Vector2(view_w, bar_y), Color(CardData.COL_BRASS.r, CardData.COL_BRASS.g, CardData.COL_BRASS.b, 0.78), 1.6)
+	ci.draw_line(Vector2(0.0, bar_y + 3.0), Vector2(view_w, bar_y + 3.0), Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, 0.24), 1.0)
+
+	var labels: Array[String] = ["密藏", "牌典", "牌局", "竞速", "残章"]
+	var glyphs: Array[String] = ["◈", "❖", "✦", "⚔", "✒"]
+	for i in range(5):
+		var sr := hub_nav_slot_rect(i, view_w, bottom_y)
+		var is_act := (i == active_idx)
+		var is_center := (i == 2)
+		var cx := sr.get_center().x
+		if is_center:
+			var pulse := 0.5 + 0.5 * sin(anim_t * 3.0)
+			var crest_c := Vector2(cx, bar_y + 26.0)
+			ci.draw_circle(crest_c, 34.0, Color(0.08, 0.055, 0.040, 0.98))
+			ci.draw_circle(crest_c, 30.0, Color(0.50, 0.13, 0.11, 0.92) if is_act else Color(0.16, 0.12, 0.08, 0.95))
+			ci.draw_arc(crest_c, 33.5, 0.0, TAU, 36, CardData.COL_GOLD_BRIGHT if is_act else CardData.COL_BRASS, 2.2)
+			if is_act:
+				ci.draw_circle(crest_c, 38.0, Color(CardData.COL_GOLD_FX.r, CardData.COL_GOLD_FX.g, CardData.COL_GOLD_FX.b, 0.14 + 0.10 * pulse))
+			draw_text_outlined(ci, font, crest_c + Vector2(0.0, 1.0), glyphs[i], 24, CardData.COL_GOLD_BRIGHT, Color(0.04, 0.02, 0.02, 0.92), 1.5)
+			draw_text_outlined(ci, font, Vector2(cx, bar_y + 74.0), labels[i], 15, CardData.COL_GOLD_BRIGHT if is_act else CardData.COL_IVORY_LIGHT, Color(0.04, 0.02, 0.02, 0.92), 1.2)
+		else:
+			if is_act:
+				var hi := Rect2(sr.position.x + 8.0, bar_y + 6.0, sr.size.x - 16.0, bar_h - 14.0)
+				ci.draw_rect(hi, Color(CardData.COL_GOLD_FX.r, CardData.COL_GOLD_FX.g, CardData.COL_GOLD_FX.b, 0.12), true)
+				ci.draw_line(Vector2(hi.position.x + 12.0, bar_y + 1.5), Vector2(hi.end.x - 12.0, bar_y + 1.5), CardData.COL_GOLD_BRIGHT, 2.6)
+			var g_col := CardData.COL_GOLD_BRIGHT if is_act else Color(CardData.COL_BRASS_LIGHT.r, CardData.COL_BRASS_LIGHT.g, CardData.COL_BRASS_LIGHT.b, 0.85)
+			var t_col := CardData.COL_GOLD_BRIGHT if is_act else Color(CardData.COL_IVORY_LIGHT.r, CardData.COL_IVORY_LIGHT.g, CardData.COL_IVORY_LIGHT.b, 0.78)
+			draw_text_outlined(ci, font, Vector2(cx, bar_y + 32.0), glyphs[i], 22, g_col, Color(0.04, 0.03, 0.02, 0.88), 1.2)
+			draw_text_outlined(ci, font, Vector2(cx, bar_y + 68.0), labels[i], 14, t_col, Color(0.04, 0.03, 0.02, 0.88), 1.0)
+		if i < badges.size() and str(badges[i]) != "":
+			var b_pos := Vector2(cx + 22.0, bar_y + (6.0 if is_center else 16.0))
+			ci.draw_circle(b_pos, 7.0, CardData.COL_WAX_LIGHT)
+			ci.draw_arc(b_pos, 7.0, 0.0, TAU, 16, CardData.COL_GOLD_BRIGHT, 1.2)
+
