@@ -12,22 +12,28 @@ const VIEW_W := 720.0
 const VIEW_H := 1280.0
 const COLS := 5
 const ROWS := 6
-const GRID_RECT := Rect2(81.0, 354.0, 558.0, 492.0)
-const ROW_YS: Array[float] = [354.0, 436.0, 518.0, 600.0, 682.0, 764.0, 846.0]
-const GRID_TOP_LEFT_X := 118.0
-const GRID_TOP_RIGHT_X := 602.0
-const GRID_BOT_LEFT_X := 81.0
-const GRID_BOT_RIGHT_X := 639.0
-const CELL_W := 104.0
-const CELL_H := 96.5
+# 60%+ 竖屏大纵深战场：外环 15 格 U 形石板妖道 + 内核 3x5 黑曜石祭坛（y = 180..948, 高 768px）
+const GRID_RECT := Rect2(34.0, 180.0, 652.0, 768.0)
+const ROW_YS: Array[float] = [180.0, 308.0, 436.0, 564.0, 692.0, 820.0, 948.0]
+const GRID_TOP_LEFT_X := 58.0
+const GRID_TOP_RIGHT_X := 662.0
+const GRID_BOT_LEFT_X := 34.0
+const GRID_BOT_RIGHT_X := 686.0
+const CELL_W := 126.0
+const CELL_H := 128.0
+const U_ROAD_CELLS: Array[Vector2i] = [
+	Vector2i(0, 0), Vector2i(0, 1), Vector2i(0, 2), Vector2i(0, 3), Vector2i(0, 4), Vector2i(0, 5),
+	Vector2i(1, 5), Vector2i(2, 5), Vector2i(3, 5), Vector2i(4, 5),
+	Vector2i(4, 4), Vector2i(4, 3), Vector2i(4, 2), Vector2i(4, 1), Vector2i(4, 0),
+]
 const MAX_HAND := 5
 const MAX_RELICS := 5
 const MAX_WAVES := 10
 const MAX_HP := 4000
 const DRAW_COST := 2
-const HAND_CARD_W := 232.0
-const HAND_CARD_H := 340.0
-const HAND_BASE_Y := 886.0
+const HAND_CARD_W := 224.0
+const HAND_CARD_H := 326.0
+const HAND_BASE_Y := 982.0
 const HAND_CANCEL_ZONE_H := 110.0
 const HAND_SPRING_STIFFNESS := 210.0
 const HAND_SPRING_DAMPING := 28.0
@@ -35,18 +41,17 @@ const HAND_ROT_SPRING_STIFFNESS := 260.0
 const HAND_ROT_SPRING_DAMPING := 32.0
 const HAND_MAX_DRAG_TILT := 0.27925268 # 16 degrees in radians
 
-# The banner and the two HUD wings share one baseline. The controls also
-# determine safe-area displacement for the health bar and the relics.
-const BTN_CODEX := Rect2(466.0, 37.0, 60.0, 56.0)
-const BTN_RESET := Rect2(534.0, 37.0, 60.0, 56.0)
-const BTN_MUTE := Rect2(602.0, 37.0, 60.0, 56.0)
-const BOSS_BAR := Rect2(138.0, 236.0, 444.0, 36.0)
+# 压缩顶部 HUD 至 y = 0..176，把 60% 竖屏视觉空间还给战术战场
+const BTN_CODEX := Rect2(492.0, 26.0, 54.0, 48.0)
+const BTN_RESET := Rect2(552.0, 26.0, 54.0, 48.0)
+const BTN_MUTE := Rect2(612.0, 26.0, 54.0, 48.0)
+const BOSS_BAR := Rect2(138.0, 136.0, 444.0, 34.0)
 const BTN_INSPECT_STAR := Rect2(242.0, 158.0, 236.0, 54.0)
 
-# 底部核心操作栏（紧贴棋盘下沿宽金框 y=852..894，与下方大尺寸折页手牌互不遮挡）
-const BTN_DRAW := Rect2(72.0, 852.0, 132.0, 66.0)
-const BTN_WAVE := Rect2(239.0, 850.0, 276.0, 68.0)
-const BTN_SPEED := Rect2(574.0, 850.0, 76.0, 68.0)
+# 底部紧凑操作栏（紧贴大棋盘下沿 y=954..1014，半潜扇形手牌顺势承接）
+const BTN_DRAW := Rect2(48.0, 956.0, 138.0, 56.0)
+const BTN_WAVE := Rect2(204.0, 954.0, 312.0, 60.0)
+const BTN_SPEED := Rect2(534.0, 956.0, 138.0, 56.0)
 
 const BTN_TITLE_START := Rect2(160.0, 1110.0, 400.0, 62.0)
 const BTN_TITLE_CONTINUE := Rect2(200.0, 1182.0, 320.0, 48.0)
@@ -74,7 +79,7 @@ const BTN_ARCHIVE_BACK := Rect2(606.0, 60.0, 60.0, 56.0)
 const BTN_ARCHIVE_PREV := Rect2(208.0, 1084.0, 72.0, 68.0)
 const BTN_ARCHIVE_NEXT := Rect2(440.0, 1084.0, 72.0, 68.0)
 const BTN_CARD_SKIP := Rect2(195.0, 868.0, 330.0, 56.0)
-const BTN_TUT_SKIP := Rect2(532.0, 227.0, 132.0, 50.0)
+const BTN_TUT_SKIP := Rect2(548.0, 132.0, 126.0, 40.0)
 const CODEX_RECT := Rect2(28.0, 166.0, 664.0, 884.0)
 const ARCHIVE_BOOK_RECT := Rect2(28.0, 220.0, 664.0, 830.0)
 const CHRONICLE_BOOK_RECT := Rect2(46.0, 204.0, 628.0, 820.0)
@@ -1426,17 +1431,19 @@ func _update_battle(delta: float) -> void:
 		return
 	wave_timer += delta
 
-	# 刷怪（沿微透视列中心进入，Boss/终局魔王降临带全屏血裂警报与震屏）
+	# 刷怪（从左上灰雾裂隙 (0,0) 沿 15 格外环 U 形石板妖道行军，总路径 ~1800px，滞留 20~26s）
 	while spawn_queue.size() > 0 and wave_timer >= float(spawn_queue[0]["delay"]):
 		var item: Dictionary = spawn_queue.pop_front()
-		var col: int = int(item.get("col", rng.randi_range(0, COLS - 1)))
-		var spawn_y := ROW_YS[0] - 12.0
-		var pos := Vector2(_lane_x(col, spawn_y), spawn_y)
+		var col: int = int(item.get("col", 0))
+		var jitter := rng.randf_range(-13.0, 13.0)
+		var pos := _road_pos_at_progress(-0.22, jitter)
 		var kind: String = item["kind"]
 		var is_boss := (kind == "boss" or kind == "boss_final")
 		enemies.append({
 			"kind": kind,
 			"col": col,
+			"road_prog": -0.22,
+			"lane_jitter": jitter,
 			"pos": pos,
 			"hp": float(item["hp"]),
 			"max_hp": float(item["hp"]),
@@ -1464,7 +1471,7 @@ func _update_battle(delta: float) -> void:
 			"boss_half_warned": false,
 		})
 		if vfx != null:
-			vfx.add_ring(pos + Vector2(0, 18.0), 8.0, 64.0 if is_boss else 34.0, CardData.COL_WAX_LIGHT, 0.32, 3.2)
+			vfx.add_ring(pos + Vector2(0, 12.0), 8.0, 64.0 if is_boss else 34.0, CardData.COL_WAX_LIGHT, 0.32, 3.2)
 		if is_boss:
 			_add_shake(0.42 if kind == "boss_final" else 0.35, 13.0 if kind == "boss_final" else 11.0)
 			if sfx != null:
@@ -1472,15 +1479,19 @@ func _update_battle(delta: float) -> void:
 			if vfx != null:
 				vfx.trigger_boss_alert(pos.x, _boss_title(), "")
 
-	# 重置骑士阻挡计数
+	# 重置阻挡计数：内环祭坛边缘重装守卫向相邻外环妖道投射黄金阻挡结界
 	var blocked_by: Dictionary = {}
 	for key: Vector2i in grid_units.keys():
 		var u: Dictionary = grid_units[key]
 		var block_cap: int = int(_unit_stats(u).get("block", 0))
 		if block_cap > 0:
-			blocked_by[key] = block_cap
+			var proj := _blocker_projected_road_cell(key)
+			if proj.x >= 0:
+				blocked_by[proj] = {"cap": block_cap, "unit_cell": key}
+			else:
+				blocked_by[key] = {"cap": block_cap, "unit_cell": key}
 
-	# 敌人移动（含猎犬突袭 / 石魔免控 / 焚咒加速 / 终局魔王裂隙召唤）& 触发盖卡
+	# 敌人沿外环 U 形妖道行进（含猎犬突袭 / 石魔免控 / 焚咒加速 / 终局魔王裂隙召唤）& 触发盖卡
 	var summoned_this_tick: Array[Dictionary] = []
 	for e: Dictionary in enemies:
 		if bool(e["dead"]):
@@ -1512,16 +1523,17 @@ func _update_battle(delta: float) -> void:
 			if bool(e["dead"]):
 				continue
 
-		# 终局魔王周期裂隙召唤：每 5.5 秒在邻列唤出 1 只黑墨猎犬
-		if e["kind"] == "boss_final" and float(e["pos"].y) > ROW_YS[0] + 40.0:
+		# 终局魔王周期裂隙召唤：每 5.5 秒在身侧妖道唤出 1 只黑墨猎犬
+		var cur_prog := float(e.get("road_prog", 0.0))
+		if e["kind"] == "boss_final" and cur_prog > 0.8:
 			e["boss_skill_cd"] = float(e.get("boss_skill_cd", 5.5)) - delta
 			if float(e["boss_skill_cd"]) <= 0.0:
 				e["boss_skill_cd"] = 5.6
-				var s_col := (int(e["col"]) + (1 if rng.randf() < 0.5 else 2)) % COLS
-				var sy := maxf(ROW_YS[0] + 10.0, float(e["pos"].y) - 24.0)
-				var spos := Vector2(_lane_x(s_col, sy), sy)
+				var s_prog := maxf(0.0, cur_prog - 0.65)
+				var s_jit := rng.randf_range(-14.0, 14.0)
+				var spos := _road_pos_at_progress(s_prog, s_jit)
 				summoned_this_tick.append({
-					"kind": "hound", "col": s_col, "pos": spos,
+					"kind": "hound", "col": int(e["col"]), "road_prog": s_prog, "lane_jitter": s_jit, "pos": spos,
 					"hp": roundf(58.0 * (1.0 + float(wave - 1) * 0.30)),
 					"max_hp": roundf(58.0 * (1.0 + float(wave - 1) * 0.30)),
 					"speed": 72.0, "dmg": 190, "slow_immune": false,
@@ -1534,20 +1546,22 @@ func _update_battle(delta: float) -> void:
 					vfx.add_ring(spos, 10.0, 62.0, CardData.COL_WAX_LIGHT, 0.35, 3.2)
 				_add_floater(e["pos"] + Vector2(0, -56.0), "蚀日裂隙 · 召唤!", CardData.COL_WAX_LIGHT, 20)
 
-		var cell := _pos_to_cell(e["pos"])
+		var cell := _road_progress_to_cell(cur_prog)
 		var is_blocked := false
-		if cell.x >= 0 and blocked_by.has(cell) and int(blocked_by[cell]) > 0:
+		if cell.x >= 0 and blocked_by.has(cell) and int(blocked_by[cell]["cap"]) > 0:
 			is_blocked = true
-			blocked_by[cell] = int(blocked_by[cell]) - 1
-			var knight: Dictionary = grid_units[cell]
-			var b_tick := float(e.get("block_tick", 0.0)) + delta
-			if b_tick >= 0.85:
-				b_tick -= 0.85
-				var thorn_dmg := maxf(18.0, float(_unit_stats(knight).get("dmg", 24.0)) * 0.65) * _unit_dmg_mult(knight)
-				_damage_enemy(e, thorn_dmg, false, str(knight.get("id", "knight")), _cell_center(cell))
-				if vfx != null:
-					vfx.add_sparks(e["pos"] + Vector2(0, 8.0), CardData.COL_BRASS_LIGHT, 4, 45.0, 125.0, 0.20)
-			e["block_tick"] = b_tick
+			blocked_by[cell]["cap"] = int(blocked_by[cell]["cap"]) - 1
+			var u_cell: Vector2i = blocked_by[cell]["unit_cell"]
+			if grid_units.has(u_cell):
+				var knight: Dictionary = grid_units[u_cell]
+				var b_tick := float(e.get("block_tick", 0.0)) + delta
+				if b_tick >= 0.85:
+					b_tick -= 0.85
+					var thorn_dmg := maxf(18.0, float(_unit_stats(knight).get("dmg", 24.0)) * 0.65) * _unit_dmg_mult(knight)
+					_damage_enemy(e, thorn_dmg, false, str(knight.get("id", "knight")), _cell_center(u_cell))
+					if vfx != null:
+						vfx.add_sparks(e["pos"] + Vector2(0, 8.0), CardData.COL_BRASS_LIGHT, 4, 45.0, 125.0, 0.20)
+				e["block_tick"] = b_tick
 			if bool(e["dead"]):
 				continue
 
@@ -1563,11 +1577,12 @@ func _update_battle(delta: float) -> void:
 			var cur_slow := clampf(float(e.get("slow_pct", 0.45)), 0.20, 0.68)
 			var freeze_mult := 1.0 if bool(e.get("slow_immune", false)) else ((1.0 - cur_slow) if float(e["freeze"]) > 0.0 else 1.0)
 			var spd := float(e["speed"]) * dash_mult * haste_mult * freeze_mult
-			var ny := float(e["pos"].y) + spd * delta
-			e["pos"] = Vector2(_lane_x(int(e["col"]), ny), ny)
+			cur_prog += (spd / CELL_H) * delta
+			e["road_prog"] = cur_prog
+			e["pos"] = _road_pos_at_progress(cur_prog, float(e.get("lane_jitter", 0.0)))
 
-		# 检查踩到盖卡
-		cell = _pos_to_cell(e["pos"])
+		# 检查踩到外环妖道封蜡暗牌
+		cell = _road_progress_to_cell(cur_prog)
 		if cell.x >= 0 and grid_traps.has(cell):
 			var tr: Dictionary = grid_traps[cell]
 			var tid: String = tr["id"]
@@ -1577,8 +1592,8 @@ func _update_battle(delta: float) -> void:
 			elif trigger == "low_hp" and float(e["hp"]) <= float(e["max_hp"]) * 0.55:
 				_trigger_trap(cell, e)
 
-		# 抵达底线扣道心
-		if float(e["pos"].y) >= ROW_YS[ROWS] + 6.0 and not bool(e["dead"]):
+		# 抵达右上钟楼圣门 (4,0) 扣道心
+		if cur_prog >= float(U_ROAD_CELLS.size()) - 0.15 and not bool(e["dead"]):
 			e["dead"] = true
 			_take_core_damage(int(e["dmg"]))
 
@@ -1965,8 +1980,9 @@ func _trigger_trap(cell: Vector2i, trigger_enemy: Dictionary, source_pos := Vect
 						var ekind := str(e.get("kind", ""))
 						var is_boss_e: bool = (ekind == "boss" or ekind == "boss_final")
 						var knock_px := 95.0 if is_boss_e else 210.0
-						var ny := maxf(ROW_YS[0] + 10.0, float(e["pos"].y) - knock_px)
-						e["pos"] = Vector2(_lane_x(int(e["col"]), ny), ny)
+						var nprog := maxf(0.0, float(e.get("road_prog", 0.0)) - knock_px / CELL_H)
+						e["road_prog"] = nprog
+						e["pos"] = _road_pos_at_progress(nprog, float(e.get("lane_jitter", 0.0)))
 						if is_boss_e:
 							e["vuln"] = maxf(float(e["vuln"]), 1.25)
 						_damage_enemy(e, base_dmg * mult, true, base_tid, c_pos)
@@ -2477,6 +2493,12 @@ func _try_play_card(idx: int, cell: Vector2i) -> void:
 		return
 
 	if ctype == CardData.CardType.UNIT:
+		if not _is_altar_cell(cell):
+			_last_play_origin = Vector2.ZERO
+			_show_toast("守卫须部署于中央黑曜祭坛（3×5）")
+			if sfx != null:
+				sfx.play_deny()
+			return
 		var card_tier := int(data.get("tier", 1))
 		if not grid_units.has(cell):
 			mana -= cost
@@ -2568,6 +2590,12 @@ func _try_play_card(idx: int, cell: Vector2i) -> void:
 					sfx.play_deny()
 
 	elif ctype == CardData.CardType.TRAP:
+		if not _is_road_cell(cell):
+			_last_play_origin = Vector2.ZERO
+			_show_toast("封蜡暗牌须埋设于外环石板妖道")
+			if sfx != null:
+				sfx.play_deny()
+			return
 		if grid_traps.has(cell):
 			_last_play_origin = Vector2.ZERO
 			_show_toast("此格已埋有暗牌")
@@ -2660,11 +2688,9 @@ func _try_play_card(idx: int, cell: Vector2i) -> void:
 				_show_toast("%s：全屏 %d 伤，斩杀回灵 +%d" % [str(data["name"]), int(sh_dmg), harvested])
 			"trap_echo":
 				var empty_cells: Array[Vector2i] = []
-				for rr in [2, 3, 4, 1, 5, 0]:
-					for cc_i in range(COLS):
-						var c_try := Vector2i(cc_i, rr)
-						if not grid_traps.has(c_try):
-							empty_cells.append(c_try)
+				for c_try: Vector2i in U_ROAD_CELLS:
+					if not grid_traps.has(c_try):
+						empty_cells.append(c_try)
 				if empty_cells.is_empty():
 					_last_play_origin = Vector2.ZERO
 					_show_toast("棋盘暗牌已满，无法发动暗牌回响")
@@ -3917,18 +3943,17 @@ func _hud_baseline() -> float:
 	return _top_safe_rect(BTN_RESET).get_center().y
 
 func _relic_hit_rect(i: int) -> Rect2:
-	# Give the full name a hit target too when there is room to show it.
 	var count := clampi(relics.size(), 1, MAX_RELICS)
-	var item_width := 240.0 / count
-	var y := _hud_baseline() + 85.0
-	return Rect2(444.0 + i * item_width, y - 28.0, item_width, 56.0)
+	var item_width := 228.0 / count
+	var y := _hud_baseline() + 56.0
+	return Rect2(464.0 + i * item_width, y - 22.0, item_width, 44.0)
 
 func _relic_slot_center(i: int) -> Vector2:
 	var hit := _relic_hit_rect(i)
 	if relics.size() == 1:
-		return hit.get_center() - Vector2(73, 0)
+		return hit.get_center() - Vector2(68, 0)
 	if relics.size() == 2:
-		return hit.get_center() - Vector2(37, 0)
+		return hit.get_center() - Vector2(34, 0)
 	return hit.get_center()
 
 func _relic_at(pos: Vector2) -> int:
@@ -3943,6 +3968,45 @@ func _inspect_relic_at(pos: Vector2) -> bool:
 		return false
 	_open_card_inspector(relics[i], true)
 	return true
+
+# ── 外环 U 形石板妖道（15 格）与内核 3×5 黑曜祭坛（15 格）几何判定 ───────────
+func _is_road_cell(cell: Vector2i) -> bool:
+	return cell.x == 0 or cell.x == COLS - 1 or cell.y == ROWS - 1
+
+func _is_altar_cell(cell: Vector2i) -> bool:
+	return cell.x >= 1 and cell.x <= COLS - 2 and cell.y >= 0 and cell.y <= ROWS - 2
+
+func _road_pos_at_progress(prog: float, lane_jitter: float = 0.0) -> Vector2:
+	var max_idx := U_ROAD_CELLS.size() - 1
+	if prog <= 0.0:
+		var p0 := _cell_center(U_ROAD_CELLS[0])
+		return p0 + Vector2(lane_jitter, prog * CELL_H)
+	if prog >= float(max_idx):
+		var pe := _cell_center(U_ROAD_CELLS[max_idx])
+		return pe + Vector2(lane_jitter, -(prog - float(max_idx)) * CELL_H)
+	var i0 := clampi(int(floor(prog)), 0, max_idx - 1)
+	var frac := prog - float(i0)
+	var a := _cell_center(U_ROAD_CELLS[i0])
+	var b := _cell_center(U_ROAD_CELLS[i0 + 1])
+	var dir := (b - a).normalized()
+	var perp := Vector2(-dir.y, dir.x)
+	return a.lerp(b, frac) + perp * lane_jitter
+
+func _road_progress_to_cell(prog: float) -> Vector2i:
+	if prog < -0.45 or prog > float(U_ROAD_CELLS.size()) - 0.1:
+		return Vector2i(-1, -1)
+	return U_ROAD_CELLS[clampi(int(round(prog)), 0, U_ROAD_CELLS.size() - 1)]
+
+func _blocker_projected_road_cell(unit_cell: Vector2i) -> Vector2i:
+	if not _is_altar_cell(unit_cell):
+		return Vector2i(-1, -1)
+	if unit_cell.y == ROWS - 2:
+		return Vector2i(unit_cell.x, ROWS - 1)
+	if unit_cell.x == 1:
+		return Vector2i(0, unit_cell.y)
+	if unit_cell.x == COLS - 2:
+		return Vector2i(COLS - 1, unit_cell.y)
+	return Vector2i(-1, -1)
 
 func _grid_x_bounds(y: float) -> Vector2:
 	var t := clampf((y - ROW_YS[0]) / (ROW_YS[ROWS] - ROW_YS[0]), 0.0, 1.0)
@@ -4610,23 +4674,22 @@ func _draw_menu_overlay() -> void:
 	TarotRenderer.draw_ornate_button(self, BTN_MENU_CLOSE, font, "返回大厅" if phase == Phase.WORLD_HUB else "继续对局", 23, "crimson", true)
 
 func _draw_battle_header() -> void:
-	# The original board has empty brass sockets baked into its upper 286 px.
-	# The nave fades into the same tablecloth just above the brass board lip.
+	# 紧凑型商业顶部 HUD（压缩至 y = 0..176，把 60% 竖屏面积还给主战场）
 	var backdrop := TarotRenderer.get_tex("res://assets/ui/battle/nave.webp")
-	var header := Rect2(0, 0, VIEW_W, 316)
+	var header := Rect2(0, 0, VIEW_W, 178)
 	if backdrop != null:
-		draw_texture_rect(backdrop, header, false)
+		draw_texture_rect(backdrop, header, false, Color(0.86, 0.82, 0.78, 1.0))
 	else:
 		draw_rect(header, CardData.COL_UI_SURFACE)
-	var standard := TarotRenderer.get_tex("res://assets/ui/battle/standard.webp")
-	var dy := (_hud_baseline() - BTN_RESET.get_center().y) * 0.55
-	if standard != null:
-		draw_texture_rect(standard, Rect2(259, -36 + dy, 202, 262), false)
-	var center := Vector2(360, 83 + dy)
+	draw_line(Vector2(0.0, 177.0), Vector2(VIEW_W, 177.0), Color(CardData.COL_BRASS.r, CardData.COL_BRASS.g, CardData.COL_BRASS.b, 0.55), 1.5)
+	var dy := (_hud_baseline() - BTN_RESET.get_center().y) * 0.45
+	var crest := Rect2(284.0, 16.0 + dy, 152.0, 92.0)
+	TarotRenderer.draw_ui_panel(self, crest, Color(0.11, 0.08, 0.056, 0.94), CardData.COL_GOLD_FX, 0.96, false)
+	var center := Vector2(360.0, 50.0 + dy)
 	for side in [-1, 1]:
-		_txt_center(center + Vector2(side * 39, 5), "第" if side < 0 else "波", 19, CardData.COL_UI_PRIMARY)
-	_txt_fit(center, str(wave), 54, 42, CardData.COL_GOLD_BRIGHT, 34)
-	_txt_center(center + Vector2.DOWN * 35, "备 战" if phase == Phase.PREP else "交 战", 17, CardData.COL_UI_TEXT)
+		_txt_center(center + Vector2(side * 36.0, 3.0), "第" if side < 0 else "波", 16, CardData.COL_UI_PRIMARY)
+	_txt_fit(center, str(wave), 48.0, 34, CardData.COL_GOLD_BRIGHT, 26)
+	_txt_center(center + Vector2(0.0, 32.0), "备 战" if phase == Phase.PREP else "交 战", 14, CardData.COL_UI_TEXT)
 
 func _relic_spent(rid: String) -> bool:
 	return (rid == "hourglass" and hourglass_used_this_wave) or (rid == "bell" and bell_used)
@@ -4635,36 +4698,31 @@ func _draw_relic_bar() -> void:
 	var count := mini(relics.size(), MAX_RELICS)
 	if count == 0:
 		return
-	var label := Vector2(564, _hud_baseline() + 42)
-	if count > 1:
-		for side in [-1, 1]:
-			TarotRenderer.draw_fade_rule(self, label + Vector2(73 * side, 0), 76, Color(CardData.COL_BRASS_LIGHT, 0.74))
-		_txt_center(label, "赐 福", 18, CardData.COL_UI_PRIMARY)
 	_draw_relic_resonance_links()
 	for i in range(count):
 		var rc := _relic_slot_center(i)
 		var pulse := _relic_slot_pulse(i)
-		var radius := 27.0 if count == 1 else (20.5 if count == 2 or count == 5 else 23.5)
+		var radius := 21.0 if count == 1 else (17.5 if count <= 3 else 15.5)
 		var active := i == hover_relic_idx
 		var rid := relics[i]
 		var data: Dictionary = CardData.RELICS[rid]
 		var spent := _relic_spent(rid)
 		if active or pulse > 0.01:
-			_soft_pool(rc, Vector2.ONE * radius * 4.0, Color(CardData.COL_UI_PRIMARY, 0.28 if active else 0.50 * pulse))
+			_soft_pool(rc, Vector2.ONE * radius * 3.6, Color(CardData.COL_UI_PRIMARY, 0.28 if active else 0.50 * pulse))
 		TarotRenderer.draw_relic_icon(self, rc, radius * (1.0 + 0.35 * pulse), data["symbol"], true, true)
 		if spent and pulse <= 0.01:
 			draw_circle(rc, radius, Color(CardData.COL_INK, 0.60), true, -1, true)
-			draw_line(rc + Vector2(-14, 14), rc + Vector2(14, -14), CardData.COL_UI_MUTED, 2.4, true)
+			draw_line(rc + Vector2(-12, 12), rc + Vector2(12, -12), CardData.COL_UI_MUTED, 2.2, true)
 		var ink := CardData.COL_GOLD_BRIGHT if active else CardData.COL_UI_TEXT
 		if count == 1:
-			var title := "赐福 · " + str(data["name"])
+			var title := str(data["name"])
 			var benefit := str(data["short"])
 			if spent:
 				benefit = "下波恢复" if rid == "hourglass" else "本局已用"
-			_txt_fit(rc + Vector2(100, -15), title, 156, 20, CardData.COL_UI_PRIMARY, 17)
-			_txt_fit(rc + Vector2(100, 13), benefit, 156, 18, ink, 15)
+			_txt_fit(rc + Vector2(88, -11), title, 140, 15, CardData.COL_UI_PRIMARY, 13)
+			_txt_fit(rc + Vector2(88, 10), benefit, 140, 13, ink, 11)
 		elif count == 2:
-			_txt_fit(rc + Vector2(58, 0), str(data["name"]), 72, 17, ink, 16)
+			_txt_fit(rc + Vector2(48, 0), str(data["name"]), 66, 13, ink, 11)
 
 func _relic_slot_pulse(index: int) -> float:
 	var best := 0.0
@@ -4703,16 +4761,16 @@ func _draw_audio_icon(rect: Rect2, alpha: float = 1.0) -> void:
 
 func _draw_status_strip() -> void:
 	var y := _hud_baseline()
-	var meter := Rect2(48, y + 18, 214, 14)
+	var meter := Rect2(38, y + 12, 212, 12)
 	if hp <= MAX_HP * 0.35:
-		_soft_pool(meter.get_center(), Vector2(248, 74), Color(CardData.COL_UI_DANGER, 0.30 + 0.10 * sin(global_time * 4.0)))
-	_txt_center(Vector2(76, y - 6), "道心", 21, CardData.COL_UI_PRIMARY)
-	_txt_fit(Vector2(188, y - 6), "%d / %d" % [hp, MAX_HP], 150, 22, CardData.COL_UI_TEXT, 16)
+		_soft_pool(meter.get_center(), Vector2(236, 56), Color(CardData.COL_UI_DANGER, 0.30 + 0.10 * sin(global_time * 4.0)))
+	_txt_center(Vector2(62, y - 8), "道心", 17, CardData.COL_UI_PRIMARY)
+	_txt_fit(Vector2(174, y - 8), "%d / %d" % [hp, MAX_HP], 144, 18, CardData.COL_UI_TEXT, 14)
 	TarotRenderer.draw_vitality_meter(self, meter, float(hp) / MAX_HP, hp_display / MAX_HP, global_time)
-	TarotRenderer.draw_mana_orb(self, font, Vector2(68, y + 82), 26, mana)
-	_txt_center(Vector2(122, y + 82), "灵气", 19, CardData.COL_UI_TEXT)
-	TarotRenderer.draw_icon_star(self, Vector2(184, y + 82), 12, CardData.COL_UI_PRIMARY)
-	_txt_fit(Vector2(229, y + 82), str(stardust), 64, 24, CardData.COL_UI_TEXT, 15)
+	TarotRenderer.draw_mana_orb(self, font, Vector2(58, y + 54), 21, mana)
+	_txt_center(Vector2(104, y + 54), "灵气", 16, CardData.COL_UI_TEXT)
+	TarotRenderer.draw_icon_star(self, Vector2(158, y + 54), 10, CardData.COL_UI_PRIMARY)
+	_txt_fit(Vector2(198, y + 54), str(stardust), 58, 19, CardData.COL_UI_TEXT, 14)
 	TarotRenderer.draw_tool_icon(self, _top_safe_rect(BTN_CODEX), "book", codex_open)
 	TarotRenderer.draw_tool_icon(self, _top_safe_rect(BTN_RESET), "gear")
 	_draw_audio_icon(BTN_MUTE)
@@ -4731,12 +4789,10 @@ func _draw_info_banner() -> void:
 		return
 	var tut := _get_tutorial_guide_info()
 	if not tut.is_empty():
-		_soft_pool(Vector2(360, 252), Vector2(448, 106), Color(CardData.COL_INK, 0.96))
-		_txt_center(Vector2(360, 252), str(tut["tip"]), 21, CardData.COL_UI_PRIMARY)
-		TarotRenderer.draw_ornate_button(self, _top_safe_rect(BTN_TUT_SKIP), font, "跳过指引", 16, "slate", true)
+		TarotRenderer.draw_smoke_whisper(self, font, Vector2(360, 150), str(tut["tip"]), 18, 0.96, 360.0)
+		TarotRenderer.draw_ornate_button(self, _top_safe_rect(BTN_TUT_SKIP), font, "跳过指引", 14, "slate", true)
 	elif toast_timer > 0.0 and toast_text != "" and not is_dragging:
-		_soft_pool(Vector2(360, 252), Vector2(634, 106), Color(CardData.COL_INK, 0.94 * smoothstep(0.0, 0.32, toast_timer)))
-		_txt_fit(Vector2(360, 252), toast_text, 570, 19, Color(CardData.COL_UI_TEXT, smoothstep(0.0, 0.32, toast_timer)), 14)
+		TarotRenderer.draw_smoke_whisper(self, font, Vector2(360, 152), toast_text, 16, smoothstep(0.0, 0.32, toast_timer), 560.0)
 
 func _relic_status(rid: String) -> String:
 	if phase in [Phase.PREP, Phase.BATTLE] and rid in relics and _relic_spent(rid):
@@ -4786,29 +4842,36 @@ func _draw_grid() -> void:
 		sel_cid = hand[active_idx]
 		sel_type = int(_card_def(sel_cid).get("type", -1))
 
-	# 底线濒危红光告警（有敌人进入最后 2 行时强烈脉动）
+	# 圣门濒危红光告警（有敌人逼近右上终末三格时强烈脉动）
 	var danger := false
 	for e: Dictionary in enemies:
-		if not bool(e["dead"]) and float(e["pos"].y) >= ROW_YS[ROWS - 2]:
+		if not bool(e["dead"]) and float(e.get("road_prog", 0.0)) >= float(U_ROAD_CELLS.size()) - 3.5:
 			danger = true
 			break
 	if danger:
 		var dp := 0.45 + 0.45 * sin(global_time * 9.0)
-		draw_rect(Rect2(GRID_BOT_LEFT_X, ROW_YS[ROWS] - 12.0, GRID_BOT_RIGHT_X - GRID_BOT_LEFT_X, 16.0), Color(CardData.COL_WAX_LIGHT.r, CardData.COL_WAX_LIGHT.g, CardData.COL_WAX_LIGHT.b, 0.55 * dp), true)
-		draw_line(Vector2(GRID_BOT_LEFT_X, ROW_YS[ROWS]), Vector2(GRID_BOT_RIGHT_X, ROW_YS[ROWS]), Color(CardData.COL_WAX_LIGHT.r, CardData.COL_WAX_LIGHT.g, CardData.COL_WAX_LIGHT.b, dp), 4.0)
-		# 左右下缘呼吸心跳红光，强化底线危急感且不遮挡操作
-		draw_rect(Rect2(0.0, ROW_YS[ROWS - 2], 14.0, ROW_YS[ROWS] - ROW_YS[ROWS - 2] + 18.0), Color(CardData.COL_WAX_LIGHT.r, CardData.COL_WAX_LIGHT.g, CardData.COL_WAX_LIGHT.b, 0.30 * dp), true)
-		draw_rect(Rect2(VIEW_W - 14.0, ROW_YS[ROWS - 2], 14.0, ROW_YS[ROWS] - ROW_YS[ROWS - 2] + 18.0), Color(CardData.COL_WAX_LIGHT.r, CardData.COL_WAX_LIGHT.g, CardData.COL_WAX_LIGHT.b, 0.30 * dp), true)
+		var gate_c := _cell_center(U_ROAD_CELLS[U_ROAD_CELLS.size() - 1])
+		draw_circle(gate_c, 68.0, Color(CardData.COL_WAX_LIGHT.r, CardData.COL_WAX_LIGHT.g, CardData.COL_WAX_LIGHT.b, 0.34 * dp))
+		draw_rect(Rect2(VIEW_W - 14.0, ROW_YS[0], 14.0, ROW_YS[3] - ROW_YS[0]), Color(CardData.COL_WAX_LIGHT.r, CardData.COL_WAX_LIGHT.g, CardData.COL_WAX_LIGHT.b, 0.36 * dp), true)
 
+	# 先绘制外环 15 格 U 形石板妖道与内核 3×5 黑曜祭坛，0.2 秒视觉分区
 	for r in range(ROWS):
 		for c in range(COLS):
 			var cell := Vector2i(c, r)
-			var quad := _cell_quad(cell, 4.0)
-			var tile_fill := Color(0.08, 0.075, 0.07, 0.10) if (r + c) % 2 == 0 else Color(0.12, 0.11, 0.10, 0.06)
-			if not has_bg:
-				tile_fill = CardData.COL_SLATE_MID if (r + c) % 2 == 0 else CardData.COL_SLATE_ALT
+			var quad := _cell_quad(cell, 3.5)
+			var is_road := _is_road_cell(cell)
+			var tile_fill: Color
+			var rim_col: Color
+			if is_road:
+				# 外环石板妖道：深冷青灰石板，专供敌军行军与封蜡暗牌
+				tile_fill = Color(0.085, 0.082, 0.098, 0.52) if (r + c) % 2 == 0 else Color(0.11, 0.105, 0.125, 0.44)
+				rim_col = Color(0.58, 0.50, 0.44, 0.36)
+			else:
+				# 内核 3×5 黑曜祭坛：温润黑曜鎏金祭台，专供守卫驻守与融合
+				tile_fill = Color(0.14, 0.105, 0.072, 0.38) if (r + c) % 2 == 0 else Color(0.11, 0.082, 0.056, 0.32)
+				rim_col = Color(CardData.COL_GOLD_FX.r, CardData.COL_GOLD_FX.g, CardData.COL_GOLD_FX.b, 0.38)
 			draw_colored_polygon(quad, tile_fill)
-			draw_polyline(PackedVector2Array([quad[0], quad[1], quad[2], quad[3], quad[0]]), Color(CardData.COL_BRASS.r, CardData.COL_BRASS.g, CardData.COL_BRASS.b, 0.24 if has_bg else 0.42), 1.25)
+			draw_polyline(PackedVector2Array([quad[0], quad[1], quad[2], quad[3], quad[0]]), rim_col, 1.4)
 
 			# 悬停或选中守卫时，醒目脉动标出场上所有可融合（1阶）或可升华（2阶）的格
 			if sel_type == CardData.CardType.UNIT and grid_units.has(cell):
@@ -4819,38 +4882,78 @@ func _draw_grid() -> void:
 					if not fres.is_empty():
 						var is_m := bool(fres.get("is_mythic", false))
 						var f_ac: Color = fres.get("accent", CardData.COL_GOLD_BRIGHT)
-
 						var pulse := 0.65 + 0.35 * sin(global_time * 6.5)
 						draw_colored_polygon(quad, Color(f_ac.r, f_ac.g, f_ac.b, (0.26 if is_m else 0.16) * pulse))
 						draw_polyline(PackedVector2Array([quad[0], quad[1], quad[2], quad[3], quad[0]]), Color(f_ac.r, f_ac.g, f_ac.b, pulse), 3.8 if is_m else 2.8)
 				elif ex_st == 2:
-
 					var pulse := 0.65 + 0.35 * sin(global_time * 6.8)
 					draw_colored_polygon(quad, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, 0.22 * pulse))
 					draw_polyline(PackedVector2Array([quad[0], quad[1], quad[2], quad[3], quad[0]]), Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, pulse), 3.6)
 
-			# 选中/拖拽时的有效落格高亮。所有可落格保持低亮，悬停格再加一层高亮。
+			# 选中/拖拽时的分区落格高亮（守卫仅亮内坛，暗牌仅亮外道）
 			if selected_hand_idx >= 0:
 				var valid := false
 				if sel_type == CardData.CardType.UNIT:
-					valid = (not grid_units.has(cell)) or _unit_star(grid_units[cell]) <= 2
+					valid = _is_altar_cell(cell) and ((not grid_units.has(cell)) or _unit_star(grid_units[cell]) <= 2)
 				elif sel_type == CardData.CardType.TRAP:
-					valid = not grid_traps.has(cell)
+					valid = _is_road_cell(cell) and not grid_traps.has(cell)
 				elif sel_type == CardData.CardType.SPELL:
 					valid = true
 				elif sel_type == CardData.CardType.WEAPON:
 					valid = grid_units.has(cell) and (grid_units[cell].get("weapons", []) as Array).size() < CardData.MAX_EQUIP_WEAPONS
 				if valid:
 					var is_hover_drop := hover_cell == cell or (is_dragging and _pick_board_cell(drag_pos, drag_hand_idx) == cell)
-					var drop_a := 0.28 if is_hover_drop else 0.085
-					var drop_col := CardData.COL_POISON if sel_type == CardData.CardType.WEAPON else CardData.COL_GOLD_FX
+					var drop_a := 0.30 if is_hover_drop else 0.11
+					var drop_col := CardData.COL_WAX_LIGHT if sel_type == CardData.CardType.TRAP else (CardData.COL_POISON if sel_type == CardData.CardType.WEAPON else CardData.COL_GOLD_FX)
 					draw_colored_polygon(quad, Color(drop_col.r, drop_col.g, drop_col.b, drop_a))
-					draw_polyline(PackedVector2Array([quad[0], quad[1], quad[2], quad[3], quad[0]]), Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, 0.95 if is_hover_drop else 0.36), 3.2 if is_hover_drop else 1.25)
+					draw_polyline(PackedVector2Array([quad[0], quad[1], quad[2], quad[3], quad[0]]), Color(drop_col.r, drop_col.g, drop_col.b, 0.95 if is_hover_drop else 0.42), 3.2 if is_hover_drop else 1.4)
+
+	# 绘制内核 3×5 黑曜祭坛鎏金双边框 + 外环 U 形石板妖道流动路径纹与起终点传送门
+	var tl_q := _cell_quad(Vector2i(1, 0), 1.0)
+	var tr_q := _cell_quad(Vector2i(3, 0), 1.0)
+	var br_q := _cell_quad(Vector2i(3, 4), 1.0)
+	var bl_q := _cell_quad(Vector2i(1, 4), 1.0)
+	var altar_border := PackedVector2Array([tl_q[0], tr_q[1], br_q[2], bl_q[3], tl_q[0]])
+	draw_polyline(altar_border, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, 0.72), 2.6, true)
+
+	# U 形妖道微光流向箭头（备战期更清晰，交战期收敛为幽光）
+	var path_a := 0.38 if phase == Phase.PREP else 0.16
+	for ri in range(U_ROAD_CELLS.size() - 1):
+		var p_a := _cell_center(U_ROAD_CELLS[ri])
+		var p_b := _cell_center(U_ROAD_CELLS[ri + 1])
+		var mid := p_a.lerp(p_b, 0.5)
+		var dir := (p_b - p_a).normalized()
+		var perp := Vector2(-dir.y, dir.x)
+		var flow := 0.5 + 0.5 * sin(global_time * 3.2 - float(ri) * 0.55)
+		var arrow_c := Color(CardData.COL_GOLD_FX.r, CardData.COL_GOLD_FX.g, CardData.COL_GOLD_FX.b, path_a * (0.55 + 0.45 * flow))
+		draw_polyline(PackedVector2Array([mid - dir * 8.0 + perp * 7.0, mid + dir * 6.0, mid - dir * 8.0 - perp * 7.0]), arrow_c, 2.0, true)
+
+	# 左上妖潮裂隙 (0,0) & 右上钟楼圣门 (4,0) 标识
+	var rift_c := _cell_center(U_ROAD_CELLS[0])
+	var gate_pos := _cell_center(U_ROAD_CELLS[U_ROAD_CELLS.size() - 1])
+	draw_circle(rift_c, 26.0 + 3.0 * sin(global_time * 3.4), Color(CardData.COL_WAX_LIGHT.r, CardData.COL_WAX_LIGHT.g, CardData.COL_WAX_LIGHT.b, 0.20))
+	draw_arc(rift_c, 24.0, global_time * 0.9, global_time * 0.9 + TAU * 0.75, 24, CardData.COL_WAX_LIGHT, 2.0)
+	_txt_center(rift_c + Vector2(0.0, -34.0), "妖 潮 裂 隙", 12, CardData.COL_WAX_LIGHT)
+	draw_circle(gate_pos, 26.0 + 2.5 * sin(global_time * 2.8), Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, 0.18))
+	draw_arc(gate_pos, 24.0, -global_time * 0.7, -global_time * 0.7 + TAU * 0.75, 24, CardData.COL_GOLD_BRIGHT, 2.0)
+	_txt_center(gate_pos + Vector2(0.0, -34.0), "钟 楼 圣 门", 12, CardData.COL_GOLD_BRIGHT)
+
+	# 边缘重装守卫向相邻外环妖道投射的黄金阻挡结界
+	for key: Vector2i in grid_units.keys():
+		var u: Dictionary = grid_units[key]
+		if int(_unit_stats(u).get("block", 0)) > 0:
+			var proj := _blocker_projected_road_cell(key)
+			if proj.x >= 0:
+				var pq := _cell_quad(proj, 8.0)
+				var bp := 0.55 + 0.35 * sin(global_time * 3.8)
+				draw_colored_polygon(pq, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, 0.11 * bp))
+				draw_polyline(PackedVector2Array([pq[0], pq[1], pq[2], pq[3], pq[0]]), Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, 0.75 * bp), 2.2)
+				draw_line(_cell_center(key), _cell_center(proj), Color(CardData.COL_GOLD_FX.r, CardData.COL_GOLD_FX.g, CardData.COL_GOLD_FX.b, 0.42 * bp), 2.0)
 
 	# 守卫射程虚线圆环
 	if hover_cell.x >= 0:
 		if selected_hand_idx >= 0 and sel_type == CardData.CardType.UNIT:
-			var valid_unit_cell := (not grid_units.has(hover_cell)) or _unit_star(grid_units[hover_cell]) <= 2
+			var valid_unit_cell := _is_altar_cell(hover_cell) and ((not grid_units.has(hover_cell)) or _unit_star(grid_units[hover_cell]) <= 2)
 			if valid_unit_cell:
 				var range_val := float(_card_def(sel_cid)["range"])
 				if grid_units.has(hover_cell):
@@ -4864,7 +4967,7 @@ func _draw_grid() -> void:
 						range_val = float(_unit_stats(ex_u)["range"]) + 0.35
 				var range_px := range_val * CELL_H
 				_draw_dashed_circle(_cell_center(hover_cell), range_px, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, 0.55), 2.2, 56, GRID_RECT.grow(4.0))
-		elif selected_hand_idx >= 0 and sel_type == CardData.CardType.TRAP and not grid_traps.has(hover_cell):
+		elif selected_hand_idx >= 0 and sel_type == CardData.CardType.TRAP and _is_road_cell(hover_cell) and not grid_traps.has(hover_cell):
 			var t_meta: Dictionary = _card_def(sel_cid)
 			var tr_r := float(t_meta.get("radius_cells", 1.15)) * CELL_W
 			var hcenter := _cell_center(hover_cell)
@@ -5310,9 +5413,9 @@ func _get_tutorial_guide_info() -> Dictionary:
 			return {}
 		var hr := _hand_anim_rect(w_idx)
 		return {
-			"tip": "拖霜狼入中排",
+			"tip": "拖霜狼入黑曜祭坛",
 			"from": Vector2(hr.get_center().x, hr.position.y - 6.0),
-			"to": _cell_center(Vector2i(2, 3)),
+			"to": _cell_center(Vector2i(1, 3)),
 			"rect": hr,
 			"hand_idx": w_idx,
 		}
@@ -5322,10 +5425,11 @@ func _get_tutorial_guide_info() -> Dictionary:
 			tutorial_step = 2
 			return {}
 		var hr := _hand_anim_rect(t_idx)
+		var road_hint := Vector2i(0, clampi(tutorial_first_cell.y, 1, 4))
 		return {
-			"tip": "暗牌埋入前排",
+			"tip": "暗牌埋入外环妖道",
 			"from": Vector2(hr.get_center().x, hr.position.y - 6.0),
-			"to": _cell_center(Vector2i(tutorial_first_cell.x, maxi(0, tutorial_first_cell.y - 1))),
+			"to": _cell_center(road_hint),
 			"rect": hr,
 			"hand_idx": t_idx,
 		}

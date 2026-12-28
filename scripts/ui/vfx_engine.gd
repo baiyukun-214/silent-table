@@ -6,8 +6,8 @@ const FxTextures := preload("res://scripts/ui/vfx_textures.gd")
 
 # 信息带在 HUD 下方、第一格上方，不随移动端状态栏二次下移。
 const NOTICE_Y := 303.0
-const BOARD_TOP := 354.0
-const BOARD_BOTTOM := 846.0
+const BOARD_TOP := 180.0
+const BOARD_BOTTOM := 948.0
 const CardShowcase = preload("res://scripts/ui/card_showcase.gd")
 
 var foes := preload("res://scripts/ui/enemy_motion.gd").new()
