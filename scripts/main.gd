@@ -12,15 +12,15 @@ const VIEW_W := 720.0
 const VIEW_H := 1280.0
 const COLS := 5
 const ROWS := 6
-# 60%+ 竖屏大纵深战场：外环 15 格 U 形石板妖道 + 内核 3x5 黑曜石祭坛（y = 180..948, 高 768px）
-const GRID_RECT := Rect2(34.0, 180.0, 652.0, 768.0)
-const ROW_YS: Array[float] = [180.0, 308.0, 436.0, 564.0, 692.0, 820.0, 948.0]
-const GRID_TOP_LEFT_X := 58.0
-const GRID_TOP_RIGHT_X := 662.0
-const GRID_BOT_LEFT_X := 34.0
-const GRID_BOT_RIGHT_X := 686.0
-const CELL_W := 126.0
-const CELL_H := 128.0
+# 竖屏大纵深战场：外环 15 格 U 形石板妖道 + 内核 3x5 黑曜石祭坛（像素级贴合 battle_uroad_altar_bg.png 透视格线）
+const GRID_RECT := Rect2(40.0, 344.0, 640.0, 582.0)
+const ROW_YS: Array[float] = [352.0, 431.0, 510.0, 594.0, 683.0, 776.0, 922.0]
+const GRID_TOP_LEFT_X := 132.0
+const GRID_TOP_RIGHT_X := 588.0
+const GRID_BOT_LEFT_X := 44.0
+const GRID_BOT_RIGHT_X := 676.0
+const CELL_W := 112.0
+const CELL_H := 92.0
 const U_ROAD_CELLS: Array[Vector2i] = [
 	Vector2i(0, 0), Vector2i(0, 1), Vector2i(0, 2), Vector2i(0, 3), Vector2i(0, 4), Vector2i(0, 5),
 	Vector2i(1, 5), Vector2i(2, 5), Vector2i(3, 5), Vector2i(4, 5),
@@ -33,7 +33,7 @@ const MAX_HP := 4000
 const DRAW_COST := 2
 const HAND_CARD_W := 224.0
 const HAND_CARD_H := 326.0
-const HAND_BASE_Y := 982.0
+const HAND_BASE_Y := 964.0
 const HAND_CANCEL_ZONE_H := 110.0
 const HAND_SPRING_STIFFNESS := 210.0
 const HAND_SPRING_DAMPING := 28.0
@@ -59,7 +59,7 @@ const BTN_TITLE_MUTE := Rect2(612.0, 62.0, 64.0, 58.0)
 const BTN_HUB_TABLE := Rect2(138.0, 932.0, 444.0, 76.0)
 const BTN_HUB_NEW := Rect2(218.0, 1022.0, 284.0, 46.0)
 const BTN_HUB_CHAPTER_SCROLL := Rect2(64.0, 838.0, 592.0, 70.0)
-const BTN_HUB_STAGE_SWAP := Rect2(522.0, 140.0, 152.0, 40.0)
+const BTN_HUB_STAGE_SWAP := Rect2(546.0, 118.0, 142.0, 38.0)
 const BTN_HUB_VAULT_GIFT := Rect2(110.0, 454.0, 500.0, 74.0)
 const BTN_HUB_VAULT_CLOSE := Rect2(220.0, 944.0, 280.0, 56.0)
 const BTN_HUB_BACK := Rect2(32.0, 54.0, 54.0, 50.0)
@@ -4512,9 +4512,15 @@ func _draw_world_hub_overlay() -> void:
 	if vfx != null:
 		vfx.draw_background_fx(self, VIEW_W, VIEW_H, global_time, 1, 26)
 
-	# 中央 65% 活体舞台：默认「缄默庄家」牌桌对视，可一键切换 3★ 守卫看板
+	# 中央 65% 活体舞台：默认「缄默庄家」无框透明立绘立于彩窗与烛火牌桌之间，可一键切换 3★ 守卫看板
 	var show_uid: String = HUB_SHOWCASE_IDS[int(global_time / 14.0) % HUB_SHOWCASE_IDS.size()]
-	var show_tex: Texture2D = TarotRenderer.get_tex("res://assets/ui/dealer_portrait.png") if hub_show_dealer else TarotRenderer.unit_texture(show_uid, 3)
+	var show_tex: Texture2D = null
+	if hub_show_dealer:
+		show_tex = TarotRenderer.get_tex("res://assets/ui/dealer_stage_cutout.png")
+		if show_tex == null:
+			show_tex = TarotRenderer.get_tex("res://assets/ui/dealer_portrait.png")
+	else:
+		show_tex = TarotRenderer.unit_texture(show_uid, 3)
 	if show_tex == null:
 		show_tex = TarotRenderer.unit_texture(show_uid)
 	var show_codex: Dictionary = CharacterCodex.get_dossier(show_uid)
@@ -4525,7 +4531,7 @@ func _draw_world_hub_overlay() -> void:
 	var btn_u := clampf((hub_enter_t - 0.14) / 0.46, 0.0, 1.0)
 	var btn_dy := (1.0 - (1.0 - pow(1.0 - btn_u, 3.0))) * 20.0
 	if _hub_portrait_sprite != null and show_tex != null and not menu_open and inspect_card_id == "" and not hub_intro_open and not hub_vault_open:
-		var hub_rect := Rect2(145.0, 152.0 + bob + (1.0 - hub_a) * 14.0, 430.0, 560.0) if hub_show_dealer else Rect2(170.0, 140.0 + bob + (1.0 - hub_a) * 14.0, 380.0, 530.0)
+		var hub_rect := Rect2(130.0, 178.0 + bob + (1.0 - hub_a) * 14.0, 460.0, 544.0) if hub_show_dealer else Rect2(170.0, 152.0 + bob + (1.0 - hub_a) * 14.0, 380.0, 530.0)
 		CardShowcase.configure_portrait_sprite(_hub_portrait_sprite, show_tex, hub_rect, _hub_shader_mat, global_time, CardData.COL_GOLD_BRIGHT, true)
 		_hub_portrait_sprite.modulate = Color(1.0, 1.0, 1.0, hub_a)
 		_hub_portrait_sprite.visible = true
@@ -4581,8 +4587,8 @@ func _draw_world_hub_overlay() -> void:
 	TarotRenderer.draw_text_fit(self, font, Vector2(scroll_r.position.x + 216.0, scroll_r.position.y + 49.0), "已选契约：%s  ·  点击更换誓约 ›" % pact_name, 380.0, 13, CardData.COL_IVORY_LIGHT, 11, 0.7)
 	TarotRenderer.draw_wax_seal(self, Vector2(scroll_r.end.x - 42.0, scroll_r.get_center().y), 16.0)
 
-	# 撕裂羊皮/封蜡红主 CTA（入座开局 / 续局）
-	var table_label := "续 局 · 第 %d 波" % resume_wave if resume_available else "入 座 开 局"
+	# 撕裂羊皮/封蜡红主 CTA（开启第零牌局 / 续局）
+	var table_label := "续 局 · 第 %d 波" % resume_wave if resume_available else "开启第零牌局"
 	TarotRenderer.draw_torn_strip_button(self, Rect2(BTN_HUB_TABLE.position + off_btn, BTN_HUB_TABLE.size), font, table_label, 26, "crimson", true, 0.56 + 0.30 * sin(global_time * 3.0), hub_a)
 	if resume_available:
 		TarotRenderer.draw_torn_strip_button(self, Rect2(BTN_HUB_NEW.position + off_btn, BTN_HUB_NEW.size), font, "重 开 新 牌 局", 16, "parchment", true, 0.0, hub_a)
@@ -4932,19 +4938,19 @@ func _draw_grid() -> void:
 			var tile_fill: Color
 			var rim_col: Color
 			if is_road:
-				# 外环石板妖道：深冷青灰石板，专供敌军行军与封蜡暗牌
-				var fa := 0.12 if has_uroad_art else 0.52
-				var fb := 0.08 if has_uroad_art else 0.44
+				# 外环石板妖道：有高精底图时极轻透出原画石板质感
+				var fa := 0.05 if has_uroad_art else 0.52
+				var fb := 0.03 if has_uroad_art else 0.44
 				tile_fill = Color(0.085, 0.082, 0.098, fa) if (r + c) % 2 == 0 else Color(0.11, 0.105, 0.125, fb)
-				rim_col = Color(0.58, 0.50, 0.44, 0.18 if has_uroad_art else 0.36)
+				rim_col = Color(0.58, 0.50, 0.44, 0.09 if has_uroad_art else 0.36)
 			else:
-				# 内核 3×5 黑曜祭坛：温润黑曜鎏金祭台，专供守卫驻守与融合
-				var aa := 0.10 if has_uroad_art else 0.38
-				var ab := 0.07 if has_uroad_art else 0.32
+				# 内核 3×5 黑曜祭坛：有高精底图时透出原生鎏金花纹，仅保留微弱交互格线
+				var aa := 0.04 if has_uroad_art else 0.38
+				var ab := 0.02 if has_uroad_art else 0.32
 				tile_fill = Color(0.14, 0.105, 0.072, aa) if (r + c) % 2 == 0 else Color(0.11, 0.082, 0.056, ab)
-				rim_col = Color(CardData.COL_GOLD_FX.r, CardData.COL_GOLD_FX.g, CardData.COL_GOLD_FX.b, 0.22 if has_uroad_art else 0.38)
+				rim_col = Color(CardData.COL_GOLD_FX.r, CardData.COL_GOLD_FX.g, CardData.COL_GOLD_FX.b, 0.12 if has_uroad_art else 0.38)
 			draw_colored_polygon(quad, tile_fill)
-			draw_polyline(PackedVector2Array([quad[0], quad[1], quad[2], quad[3], quad[0]]), rim_col, 1.2 if has_uroad_art else 1.4)
+			draw_polyline(PackedVector2Array([quad[0], quad[1], quad[2], quad[3], quad[0]]), rim_col, 1.0 if has_uroad_art else 1.4)
 
 			# 悬停或选中守卫时，醒目脉动标出场上所有可融合（1阶）或可升华（2阶）的格
 			if sel_type == CardData.CardType.UNIT and grid_units.has(cell):
@@ -4981,16 +4987,17 @@ func _draw_grid() -> void:
 					draw_colored_polygon(quad, Color(drop_col.r, drop_col.g, drop_col.b, drop_a))
 					draw_polyline(PackedVector2Array([quad[0], quad[1], quad[2], quad[3], quad[0]]), Color(drop_col.r, drop_col.g, drop_col.b, 0.95 if is_hover_drop else 0.42), 3.2 if is_hover_drop else 1.4)
 
-	# 绘制内核 3×5 黑曜祭坛鎏金双边框 + 外环 U 形石板妖道流动路径纹与起终点传送门
-	var tl_q := _cell_quad(Vector2i(1, 0), 1.0)
-	var tr_q := _cell_quad(Vector2i(3, 0), 1.0)
-	var br_q := _cell_quad(Vector2i(3, 4), 1.0)
-	var bl_q := _cell_quad(Vector2i(1, 4), 1.0)
-	var altar_border := PackedVector2Array([tl_q[0], tr_q[1], br_q[2], bl_q[3], tl_q[0]])
-	draw_polyline(altar_border, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, 0.72), 2.6, true)
+	# 绘制内核 3×5 黑曜祭坛鎏金边框（仅在无高精底图时绘制粗框，有底图时保留原画浮雕金边）
+	if not has_uroad_art:
+		var tl_q := _cell_quad(Vector2i(1, 0), 1.0)
+		var tr_q := _cell_quad(Vector2i(3, 0), 1.0)
+		var br_q := _cell_quad(Vector2i(3, 4), 1.0)
+		var bl_q := _cell_quad(Vector2i(1, 4), 1.0)
+		var altar_border := PackedVector2Array([tl_q[0], tr_q[1], br_q[2], bl_q[3], tl_q[0]])
+		draw_polyline(altar_border, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, 0.72), 2.6, true)
 
 	# U 形妖道微光流向箭头（备战期更清晰，交战期收敛为幽光）
-	var path_a := 0.38 if phase == Phase.PREP else 0.16
+	var path_a := 0.34 if phase == Phase.PREP else 0.14
 	for ri in range(U_ROAD_CELLS.size() - 1):
 		var p_a := _cell_center(U_ROAD_CELLS[ri])
 		var p_b := _cell_center(U_ROAD_CELLS[ri + 1])
@@ -4999,17 +5006,17 @@ func _draw_grid() -> void:
 		var perp := Vector2(-dir.y, dir.x)
 		var flow := 0.5 + 0.5 * sin(global_time * 3.2 - float(ri) * 0.55)
 		var arrow_c := Color(CardData.COL_GOLD_FX.r, CardData.COL_GOLD_FX.g, CardData.COL_GOLD_FX.b, path_a * (0.55 + 0.45 * flow))
-		draw_polyline(PackedVector2Array([mid - dir * 8.0 + perp * 7.0, mid + dir * 6.0, mid - dir * 8.0 - perp * 7.0]), arrow_c, 2.0, true)
+		draw_polyline(PackedVector2Array([mid - dir * 7.0 + perp * 6.0, mid + dir * 5.0, mid - dir * 7.0 - perp * 6.0]), arrow_c, 1.8, true)
 
-	# 左上妖潮裂隙 (0,0) & 右上钟楼圣门 (4,0) 标识
-	var rift_c := _cell_center(U_ROAD_CELLS[0])
-	var gate_pos := _cell_center(U_ROAD_CELLS[U_ROAD_CELLS.size() - 1])
-	draw_circle(rift_c, 26.0 + 3.0 * sin(global_time * 3.4), Color(CardData.COL_WAX_LIGHT.r, CardData.COL_WAX_LIGHT.g, CardData.COL_WAX_LIGHT.b, 0.20))
-	draw_arc(rift_c, 24.0, global_time * 0.9, global_time * 0.9 + TAU * 0.75, 24, CardData.COL_WAX_LIGHT, 2.0)
-	_txt_center(rift_c + Vector2(0.0, -34.0), "妖 潮 裂 隙", 12, CardData.COL_WAX_LIGHT)
-	draw_circle(gate_pos, 26.0 + 2.5 * sin(global_time * 2.8), Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, 0.18))
-	draw_arc(gate_pos, 24.0, -global_time * 0.7, -global_time * 0.7 + TAU * 0.75, 24, CardData.COL_GOLD_BRIGHT, 2.0)
-	_txt_center(gate_pos + Vector2(0.0, -34.0), "钟 楼 圣 门", 12, CardData.COL_GOLD_BRIGHT)
+	# 左上妖潮裂隙 (0,0) & 右上钟楼圣门 (4,0) 标识（对齐底图传送门与圣殿大门）
+	var rift_c := _cell_center(U_ROAD_CELLS[0]) + (Vector2(-10.0, -78.0) if has_uroad_art else Vector2.ZERO)
+	var gate_pos := _cell_center(U_ROAD_CELLS[U_ROAD_CELLS.size() - 1]) + (Vector2(10.0, -78.0) if has_uroad_art else Vector2.ZERO)
+	draw_circle(rift_c, 22.0 + 2.5 * sin(global_time * 3.4), Color(CardData.COL_WAX_LIGHT.r, CardData.COL_WAX_LIGHT.g, CardData.COL_WAX_LIGHT.b, 0.16))
+	draw_arc(rift_c, 20.0, global_time * 0.9, global_time * 0.9 + TAU * 0.75, 24, CardData.COL_WAX_LIGHT, 1.8)
+	_txt_center(rift_c + Vector2(0.0, -28.0), "妖 潮 裂 隙", 12, CardData.COL_WAX_LIGHT)
+	draw_circle(gate_pos, 22.0 + 2.5 * sin(global_time * 2.8), Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, 0.15))
+	draw_arc(gate_pos, 20.0, -global_time * 0.7, -global_time * 0.7 + TAU * 0.75, 24, CardData.COL_GOLD_BRIGHT, 1.8)
+	_txt_center(gate_pos + Vector2(0.0, -28.0), "钟 楼 圣 门", 12, CardData.COL_GOLD_BRIGHT)
 
 	# 边缘重装守卫向相邻外环妖道投射的黄金阻挡结界
 	for key: Vector2i in grid_units.keys():
