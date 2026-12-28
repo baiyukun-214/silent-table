@@ -33,38 +33,40 @@ const MAX_HP := 4000
 const DRAW_COST := 2
 const HAND_CARD_W := 224.0
 const HAND_CARD_H := 326.0
-const HAND_BASE_Y := 964.0
-const HAND_CANCEL_ZONE_H := 110.0
+const HAND_BASE_Y := 824.0
+const HAND_CANCEL_ZONE_H := 88.0
 const HAND_SPRING_STIFFNESS := 210.0
 const HAND_SPRING_DAMPING := 28.0
 const HAND_ROT_SPRING_STIFFNESS := 260.0
 const HAND_ROT_SPRING_DAMPING := 32.0
 const HAND_MAX_DRAG_TILT := 0.27925268 # 16 degrees in radians
 
-# 压缩顶部 HUD 至 y = 0..176，把 60% 竖屏视觉空间还给战术战场
-const BTN_CODEX := Rect2(492.0, 26.0, 54.0, 48.0)
-const BTN_RESET := Rect2(552.0, 26.0, 54.0, 48.0)
-const BTN_MUTE := Rect2(612.0, 26.0, 54.0, 48.0)
-const BOSS_BAR := Rect2(138.0, 136.0, 444.0, 34.0)
-const BTN_INSPECT_STAR := Rect2(486.0, 178.0, 194.0, 54.0)
+# 顶部哥特教堂石雕 HUD（y = 0..155）——立体石雕工具圆钮置于左右下侧
+const TOP_HUD_H := 155.0
+const BOT_BAR_H := 131.0
+const BTN_CODEX := Rect2(604.0, 166.0, 44.0, 44.0)
+const BTN_RESET := Rect2(24.0, 166.0, 44.0, 44.0)
+const BTN_MUTE := Rect2(656.0, 166.0, 44.0, 44.0)
+const BOSS_BAR := Rect2(138.0, 162.0, 444.0, 34.0)
+const BTN_INSPECT_STAR := Rect2(486.0, 210.0, 194.0, 54.0)
 
-# 底部紧凑操作栏（紧贴大棋盘下沿 y=954..1014，半潜扇形手牌顺势承接）
-const BTN_DRAW := Rect2(48.0, 938.0, 138.0, 56.0)
-const BTN_WAVE := Rect2(204.0, 936.0, 312.0, 60.0)
-const BTN_SPEED := Rect2(534.0, 956.0, 138.0, 56.0)
+# 底部哥特锻铁操作栏（hud_battle_bottom_bar.png，贴底 y = 1149..1280）
+const BTN_DRAW := Rect2(14.0, 1166.0, 222.0, 96.0)
+const BTN_WAVE := Rect2(242.0, 1164.0, 236.0, 98.0)
+const BTN_SPEED := Rect2(484.0, 1166.0, 222.0, 96.0)
 
-const BTN_TITLE_START := Rect2(146.0, 1020.0, 428.0, 82.0)
-const BTN_TITLE_CONTINUE := Rect2(34.0, 1172.0, 174.0, 48.0)
+const BTN_TITLE_START := Rect2(148.0, 1008.0, 424.0, 96.0)
+const BTN_TITLE_CONTINUE := Rect2(48.0, 1176.0, 148.0, 44.0)
 const BTN_TITLE_MUTE := Rect2(612.0, 62.0, 64.0, 58.0)
-const BTN_HUB_TABLE := Rect2(138.0, 932.0, 444.0, 76.0)
-const BTN_HUB_NEW := Rect2(218.0, 1022.0, 284.0, 46.0)
-const BTN_HUB_CHAPTER_SCROLL := Rect2(64.0, 838.0, 592.0, 70.0)
-const BTN_HUB_STAGE_SWAP := Rect2(546.0, 118.0, 142.0, 38.0)
+const BTN_HUB_TABLE := Rect2(166.0, 992.0, 388.0, 108.0)
+const BTN_HUB_NEW := Rect2(234.0, 1112.0, 252.0, 40.0)
+const BTN_HUB_CHAPTER_SCROLL := Rect2(0.0, 1044.0, 120.0, 54.0)
+const BTN_HUB_STAGE_SWAP := Rect2(600.0, 1044.0, 120.0, 54.0)
 const BTN_HUB_VAULT_GIFT := Rect2(110.0, 454.0, 500.0, 74.0)
 const BTN_HUB_VAULT_CLOSE := Rect2(220.0, 944.0, 280.0, 56.0)
-const BTN_HUB_BACK := Rect2(32.0, 54.0, 54.0, 50.0)
-const BTN_HUB_TOP_MENU := Rect2(566.0, 54.0, 54.0, 50.0)
-const BTN_HUB_TOP_MUTE := Rect2(628.0, 54.0, 54.0, 50.0)
+const BTN_HUB_BACK := Rect2(20.0, 16.0, 210.0, 84.0)
+const BTN_HUB_TOP_MENU := Rect2(630.0, 20.0, 42.0, 42.0)
+const BTN_HUB_TOP_MUTE := Rect2(674.0, 20.0, 38.0, 42.0)
 const BTN_MENU_CLOSE := Rect2(208.0, 748.0, 304.0, 72.0)
 const BTN_MENU_MUTE := Rect2(148.0, 412.0, 134.0, 60.0)
 const BTN_MENU_HAPTIC := Rect2(293.0, 412.0, 134.0, 60.0)
@@ -355,17 +357,21 @@ const HUB_SHOWCASE_IDS: Array[String] = ["obsidian_seraph", "prophet", "storm_ea
 
 func _ready() -> void:
 	rng.randomize()
-	var bundled_font := load(GAME_FONT_PATH) as Font
-	if bundled_font != null:
-		font = bundled_font
+	var serif_body := TarotRenderer.font_body_serif()
+	if serif_body != null:
+		font = serif_body
 	else:
-		push_warning("内置字体加载失败，回退至 SystemFont: " + GAME_FONT_PATH)
-		var sys_font := SystemFont.new()
-		sys_font.font_names = PackedStringArray([
-			"PingFang SC", "STHeiti", "Hiragino Sans GB",
-			"Noto Sans CJK SC", "Microsoft YaHei", "sans-serif"
-		])
-		font = sys_font
+		var bundled_font := load(GAME_FONT_PATH) as Font
+		if bundled_font != null:
+			font = bundled_font
+		else:
+			push_warning("内置字体加载失败，回退至 SystemFont: " + GAME_FONT_PATH)
+			var sys_font := SystemFont.new()
+			sys_font.font_names = PackedStringArray([
+				"PingFang SC", "STHeiti", "Hiragino Sans GB",
+				"Noto Sans CJK SC", "Microsoft YaHei", "sans-serif"
+			])
+			font = sys_font
 	_setup_title_art()
 	sfx = TarotSfx.new()
 	add_child(sfx)
@@ -1000,33 +1006,33 @@ func _hand_slot_fold_sx(_idx: int) -> float:
 
 func _hand_slot_scale(idx: int) -> float:
 	var total := maxi(1, hand.size())
-	var base_sc := 0.70 if total >= 5 else (0.74 if total == 4 else 0.78)
+	var base_sc := 0.62 if total >= 5 else (0.65 if total == 4 else 0.68)
 	if idx == selected_hand_idx:
-		return 0.86
+		return 0.78
 	if idx == hover_hand_idx and not is_dragging and not is_swiping_hand:
-		return 0.84
+		return 0.74
 	return base_sc
 
 func _hand_slot_target_center(idx: int, total: int) -> Vector2:
 	if total <= 0:
-		return Vector2(VIEW_W * 0.5, HAND_BASE_Y + HAND_CARD_H * 0.57 - bottom_safe_lift)
+		return Vector2(VIEW_W * 0.5, HAND_BASE_Y + HAND_CARD_H * 0.56 - bottom_safe_lift)
 	var mid := float(total - 1) * 0.5
 	var d := float(idx) - mid
-	var step := 118.0 if total >= 5 else (136.0 if total == 4 else 156.0)
+	var step := 106.0 if total >= 5 else (118.0 if total == 4 else 132.0)
 	var offset_x := d * step
 	# 殿堂级邻牌自动退让弹簧（Neighbor Parting，对标《杀戮尖塔》《炉石》）
 	var active_i := selected_hand_idx if selected_hand_idx >= 0 else (hover_hand_idx if (hover_hand_idx >= 0 and not is_dragging and not is_swiping_hand) else -1)
 	if active_i >= 0 and idx != active_i:
 		var side := signf(float(idx - active_i))
 		var dist_i := absf(float(idx - active_i))
-		var push := 42.0 if dist_i <= 1.1 else (26.0 if dist_i <= 2.1 else 16.0)
+		var push := 34.0 if dist_i <= 1.1 else (20.0 if dist_i <= 2.1 else 12.0)
 		offset_x += side * push
 	var lift := hand_lift[idx] if idx < hand_lift.size() else 0.0
-	var arch_dip := d * d * 7.5
+	var arch_dip := d * d * 6.0
 	if idx == active_i:
-		arch_dip = 0.0
-	var x := clampf(_hand_anchor_x(total) + offset_x, 86.0, VIEW_W - 86.0)
-	var y := HAND_BASE_Y + HAND_CARD_H * 0.57 - lift + arch_dip - bottom_safe_lift
+		arch_dip = -10.0
+	var x := clampf(_hand_anchor_x(total) + offset_x, 82.0, VIEW_W - 82.0)
+	var y := HAND_BASE_Y + HAND_CARD_H * 0.56 - lift + arch_dip - bottom_safe_lift
 	return Vector2(x, y)
 
 func _hand_slot_fan_rot(idx: int, total: int) -> float:
@@ -1036,7 +1042,7 @@ func _hand_slot_fan_rot(idx: int, total: int) -> float:
 	if idx == active_i:
 		return 0.0
 	var mid := float(total - 1) * 0.5
-	return (float(idx) - mid) * 0.055
+	return (float(idx) - mid) * 0.068
 
 func _spring_scalar(current: float, velocity: float, target: float, stiffness: float, damping: float, delta: float) -> Vector2:
 	# Clamp frame delta and substep semi-implicit Euler so a hitch frame cannot
@@ -4126,21 +4132,17 @@ func _has_bg() -> bool:
 	return TarotRenderer.get_tex("res://assets/ui/board_bg.png") != null
 
 func _hud_baseline() -> float:
-	return _top_safe_rect(BTN_RESET).get_center().y
+	return 42.0 + top_safe_lift
 
 func _relic_hit_rect(i: int) -> Rect2:
-	var count := clampi(relics.size(), 1, MAX_RELICS)
-	var item_width := 228.0 / count
-	var y := _hud_baseline() + 56.0
-	return Rect2(464.0 + i * item_width, y - 22.0, item_width, 44.0)
+	# 精确对齐 hud_battle_top_frame.png 右下角 5 个石雕法器方槽（0px 贴合）
+	var xs: Array[float] = [478.0, 523.0, 568.0, 613.0, 657.0]
+	var idx := clampi(i, 0, MAX_RELICS - 1)
+	var sy := 95.0 + top_safe_lift
+	return Rect2(xs[idx], sy, 37.0, 37.0)
 
 func _relic_slot_center(i: int) -> Vector2:
-	var hit := _relic_hit_rect(i)
-	if relics.size() == 1:
-		return hit.get_center() - Vector2(68, 0)
-	if relics.size() == 2:
-		return hit.get_center() - Vector2(34, 0)
-	return hit.get_center()
+	return _relic_hit_rect(i).get_center()
 
 func _relic_at(pos: Vector2) -> int:
 	for i in range(mini(relics.size(), MAX_RELICS)):
@@ -4543,8 +4545,8 @@ func _draw() -> void:
 		_draw_battle_header()
 		_draw_status_strip()
 		_draw_relic_bar()
-		_draw_action_bar()
 		_draw_hand()
+		_draw_action_bar()
 		_draw_info_banner()
 		_draw_tutorial_guide()
 		_draw_unit_inspector()
@@ -4655,73 +4657,112 @@ func _draw_world_hub_overlay() -> void:
 		show_tex = TarotRenderer.unit_texture(show_uid)
 	var show_codex: Dictionary = CharacterCodex.get_dossier(show_uid)
 	var bob := sin(global_time * 1.25) * 3.5
-	_soft_pool(Vector2(360.0, 390.0), Vector2(580.0, 680.0), theme_glows[t_idx])
-	_soft_pool(Vector2(360.0, 660.0), Vector2(640.0, 180.0), Color(CardData.COL_INK, 0.76))
+	_soft_pool(Vector2(360.0, 370.0), Vector2(560.0, 620.0), theme_glows[t_idx])
 	var hub_a := clampf(hub_enter_t / 0.42, 0.0, 1.0)
 	var btn_u := clampf((hub_enter_t - 0.14) / 0.46, 0.0, 1.0)
 	var btn_dy := (1.0 - (1.0 - pow(1.0 - btn_u, 3.0))) * 20.0
 	if _hub_portrait_sprite != null and show_tex != null and not menu_open and inspect_card_id == "" and not hub_intro_open and not hub_vault_open:
-		var hub_rect := Rect2(130.0, 178.0 + bob + (1.0 - hub_a) * 14.0, 460.0, 544.0) if hub_show_dealer else Rect2(170.0, 152.0 + bob + (1.0 - hub_a) * 14.0, 380.0, 530.0)
+		var hub_rect := Rect2(138.0, 174.0 + bob + (1.0 - hub_a) * 14.0, 444.0, 540.0) if hub_show_dealer else Rect2(174.0, 152.0 + bob + (1.0 - hub_a) * 14.0, 372.0, 520.0)
 		CardShowcase.configure_portrait_sprite(_hub_portrait_sprite, show_tex, hub_rect, _hub_shader_mat, global_time, CardData.COL_GOLD_BRIGHT, true)
 		_hub_portrait_sprite.modulate = Color(1.0, 1.0, 1.0, hub_a)
 		_hub_portrait_sprite.visible = true
 	elif _hub_portrait_sprite != null:
 		_hub_portrait_sprite.visible = false
 
-	# 底部牌桌暗影渐变承托区
-	var clear := Color(CardData.COL_INK, 0.0)
-	var shade := Color(CardData.COL_INK, 0.84)
-	draw_polygon(PackedVector2Array([Vector2(0, 540), Vector2(VIEW_W, 540), Vector2(VIEW_W, VIEW_H), Vector2(0, VIEW_H)]), PackedColorArray([clear, clear, shade, shade]))
+	# 顶部与底部柔和暗影承托（完整露出木桌牌阵，仅压暗底部前景文字/按钮区）
+	var clear := Color(TarotRenderer.DS_OBSIDIAN, 0.0)
+	var top_shade := Color(TarotRenderer.DS_OBSIDIAN, 0.86)
+	draw_polygon(PackedVector2Array([Vector2(0, 0), Vector2(VIEW_W, 0), Vector2(VIEW_W, 118), Vector2(0, 118)]), PackedColorArray([top_shade, top_shade, clear, clear]))
+	draw_line(Vector2(0.0, 102.0 + top_safe_lift), Vector2(VIEW_W, 102.0 + top_safe_lift), Color(TarotRenderer.DS_GILDED.r, TarotRenderer.DS_GILDED.g, TarotRenderer.DS_GILDED.b, 0.24), 1.0)
+	var bot_shade := Color(TarotRenderer.DS_OBSIDIAN, 0.84)
+	draw_polygon(PackedVector2Array([Vector2(0, 820), Vector2(VIEW_W, 820), Vector2(VIEW_W, VIEW_H), Vector2(0, VIEW_H)]), PackedColorArray([clear, clear, bot_shade, bot_shade]))
 
-	# 顶部紧凑商业状态栏（仅 2 种核心资源 + 灾厄等级 + 设置）
-	var top_y := 54.0 + top_safe_lift
-	TarotRenderer.draw_tool_icon(self, _top_safe_rect(BTN_HUB_BACK), "back")
-	var cal_pill := Rect2(96.0, top_y + 4.0, 152.0, 42.0)
-	TarotRenderer.draw_sleek_pill(self, cal_pill, Color(0.14, 0.08, 0.07, 0.90), CardData.COL_WAX_LIGHT if calamity_level > 0 else CardData.COL_BRASS, 0.96)
-	TarotRenderer.draw_text_fit(self, font, cal_pill.get_center(), "蚀日 · 灾厄 %d" % calamity_level, cal_pill.size.x - 16.0, 14, CardData.COL_GOLD_BRIGHT, 11, 0.9)
+	# 左上主城品牌铭牌（点击可返回标题页，复用 BTN_HUB_BACK 热区）
+	var brand_x := 28.0
+	var top_off := top_safe_lift
+	var hub_black_f := TarotRenderer.font_display_black()
+	var hub_bold_f := TarotRenderer.font_display_bold()
+	var hub_latin_f := TarotRenderer.font_latin_caps()
+	draw_string(font, Vector2(brand_x, 36.0 + top_off), "灰雾之上：第零牌局", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, TarotRenderer.DS_MUTED)
+	draw_string_outline(hub_black_f, Vector2(brand_x, 73.0 + top_off), "缄默密室", HORIZONTAL_ALIGNMENT_LEFT, -1, 36, 4, Color(0.03, 0.02, 0.015, 0.92))
+	draw_string(hub_black_f, Vector2(brand_x, 73.0 + top_off), "缄默密室", HORIZONTAL_ALIGNMENT_LEFT, -1, 36, TarotRenderer.DS_GILDED_TEXT)
+	draw_string(hub_latin_f, Vector2(brand_x, 95.0 + top_off), "THE SILENT CHAMBER", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(TarotRenderer.DS_GILDED.r, TarotRenderer.DS_GILDED.g, TarotRenderer.DS_GILDED.b, 0.78))
 
-	var dust_pill := Rect2(260.0, top_y + 4.0, 138.0, 42.0)
-	TarotRenderer.draw_sleek_pill(self, dust_pill, Color(0.10, 0.08, 0.06, 0.92), CardData.COL_GOLD_FX, 0.96)
-	TarotRenderer.draw_text_fit(self, font, dust_pill.get_center(), "✦ 星屑 %d" % stardust, dust_pill.size.x - 16.0, 14, CardData.COL_GOLD_BRIGHT, 11, 0.9)
+	# 右上紧凑三资源胶囊（圆角半透明深曜石胶囊 + 细鎏金/猩红描边）
+	var pill_y := 28.0 + top_off
+	var cal_roman: Array[String] = ["0阶", "I阶", "II阶", "III阶", "IV阶", "V阶"]
+	var cal_str := cal_roman[clampi(calamity_level, 0, cal_roman.size() - 1)]
+	var pill_bg := Color(TarotRenderer.DS_OBSIDIAN.r, TarotRenderer.DS_OBSIDIAN.g, TarotRenderer.DS_OBSIDIAN.b, 0.78)
+	var pill_rim := Color(TarotRenderer.DS_GILDED.r, TarotRenderer.DS_GILDED.g, TarotRenderer.DS_GILDED.b, 0.54)
 
-	var race_pill := Rect2(408.0, top_y + 4.0, 148.0, 42.0)
-	TarotRenderer.draw_sleek_pill(self, race_pill, Color(0.10, 0.08, 0.06, 0.92), CardData.COL_BRASS_LIGHT, 0.96)
-	var race_txt := "⚔ 竞速 %d胜" % race_wins if race_matches > 0 else "⚔ 最高 %d波" % highest_wave
-	TarotRenderer.draw_text_fit(self, font, race_pill.get_center(), race_txt, race_pill.size.x - 16.0, 14, CardData.COL_IVORY_LIGHT, 11, 0.9)
+	var dust_pill := Rect2(290.0, pill_y, 106.0, 34.0)
+	TarotRenderer.draw_bordered_pill(self, dust_pill, pill_bg, pill_rim, 1.2, 0.96)
+	draw_circle(Vector2(dust_pill.position.x + 17.0, dust_pill.get_center().y), 7.5, Color(0.20, 0.24, 0.34, 0.95))
+	draw_arc(Vector2(dust_pill.position.x + 17.0, dust_pill.get_center().y), 7.5, 0.0, TAU, 16, TarotRenderer.DS_GILDED, 1.2)
+	TarotRenderer.draw_icon_star(self, Vector2(dust_pill.position.x + 17.0, dust_pill.get_center().y), 4.8, TarotRenderer.DS_GILDED_TEXT)
+	TarotRenderer.draw_text_fit(self, hub_bold_f, Vector2(dust_pill.get_center().x + 10.0, dust_pill.get_center().y), "%d" % stardust, 66.0, 14, TarotRenderer.DS_INK_LIGHT, 11, 0.5)
 
-	TarotRenderer.draw_tool_icon(self, _top_safe_rect(BTN_HUB_TOP_MENU), "gear")
-	_draw_audio_icon(BTN_HUB_TOP_MUTE)
+	var race_pill := Rect2(404.0, pill_y, 96.0, 34.0)
+	TarotRenderer.draw_bordered_pill(self, race_pill, pill_bg, pill_rim, 1.2, 0.96)
+	TarotRenderer.draw_diamond(self, Vector2(race_pill.position.x + 17.0, race_pill.get_center().y), 7.2, TarotRenderer.DS_ARCANA_PURPLE)
+	TarotRenderer.draw_diamond(self, Vector2(race_pill.position.x + 17.0, race_pill.get_center().y), 3.6, Color(0.86, 0.76, 1.0, 0.95))
+	var race_txt := "%d胜" % race_wins if race_matches > 0 else "%d波" % highest_wave
+	TarotRenderer.draw_text_fit(self, hub_bold_f, Vector2(race_pill.get_center().x + 9.0, race_pill.get_center().y), race_txt, 58.0, 14, TarotRenderer.DS_INK_LIGHT, 11, 0.5)
 
-	# 右上角舞台切换轻胶囊（庄家对视 / 3★守卫）
-	var swap_r := _top_safe_rect(BTN_HUB_STAGE_SWAP)
-	TarotRenderer.draw_sleek_pill(self, swap_r, Color(0.08, 0.065, 0.052, 0.82), Color(CardData.COL_BRASS.r, CardData.COL_BRASS.g, CardData.COL_BRASS.b, 0.72), 0.95)
-	TarotRenderer.draw_text_fit(self, font, swap_r.get_center(), "❖ 切换守卫" if hub_show_dealer else "❖ 切回庄家", swap_r.size.x - 14.0, 13, CardData.COL_GOLD_BRIGHT, 11, 0.8)
+	var cal_pill := Rect2(508.0, pill_y, 112.0, 34.0)
+	TarotRenderer.draw_bordered_pill(self, cal_pill, pill_bg, Color(TarotRenderer.DS_WAX.r, TarotRenderer.DS_WAX.g, TarotRenderer.DS_WAX.b, 0.78) if calamity_level > 0 else pill_rim, 1.2, 0.96)
+	draw_circle(Vector2(cal_pill.position.x + 17.0, cal_pill.get_center().y), 6.2, Color(TarotRenderer.DS_WAX.r, TarotRenderer.DS_WAX.g, TarotRenderer.DS_WAX.b, 0.92))
+	TarotRenderer.draw_diamond(self, Vector2(cal_pill.position.x + 17.0, cal_pill.get_center().y), 3.2, Color(0.10, 0.04, 0.04, 0.96))
+	TarotRenderer.draw_text_fit(self, hub_bold_f, Vector2(cal_pill.get_center().x + 10.0, cal_pill.get_center().y), "厄兆: %s" % cal_str, 74.0, 13, TarotRenderer.DS_INK_LIGHT if calamity_level == 0 else TarotRenderer.DS_WAX_TEXT, 10, 0.5)
 
-	# 无框烟雾低语（彻底告别对话框）
-	var whisper_title := "缄 默 庄 家 · 第 零 牌 座" if hub_show_dealer else ("%s · %s" % [str(show_codex.get("true_name", "")), str(show_codex.get("title", ""))])
-	var whisper_line := "「烛火未熄，牌桌已为你留座。」" if hub_show_dealer else ("「%s」" % str(show_codex.get("deploy_line", "牌桌已为你留座，执牌人。")))
-	_txt_fit(Vector2(360.0, 728.0 + btn_dy * 0.3), whisper_title, 560.0, 22, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, hub_a), 15)
-	TarotRenderer.draw_smoke_whisper(self, font, Vector2(360.0, 774.0 + btn_dy * 0.3), whisper_line, 16, hub_a * (0.86 + 0.14 * sin(global_time * 1.8)), 560.0)
+	TarotRenderer.draw_tool_icon(self, _top_safe_rect(BTN_HUB_TOP_MENU), "gear", false, 0.92)
+	_draw_audio_icon(BTN_HUB_TOP_MUTE, 0.62)
 
-	# 章节卷轴入口条（显示当前进度与契约）
+	# 无框双行烟雾低语（精准落于木桌前裙板处，移除横条与冗余副标）
 	var off_btn := Vector2(0.0, btn_dy)
-	var scroll_r := Rect2(BTN_HUB_CHAPTER_SCROLL.position + off_btn, BTN_HUB_CHAPTER_SCROLL.size)
-	TarotRenderer.draw_ui_panel(self, scroll_r, Color(0.11, 0.082, 0.058, 0.90), CardData.COL_BRASS, 0.96, false)
-	var pact_name := "风雷誓约"
-	for pk: Dictionary in CardData.STARTER_PACTS:
-		if str(pk["id"]) == selected_pact_id:
-			pact_name = str(pk["name"])
-			break
-	var prog_txt := "当前残局 · 第 %d / %d 波" % [resume_wave, MAX_WAVES] if resume_available else "主线章节 · 灰烬回廊（10 波试炼）"
-	TarotRenderer.draw_text_fit(self, font, Vector2(scroll_r.position.x + 216.0, scroll_r.position.y + 24.0), prog_txt, 380.0, 17, CardData.COL_GOLD_BRIGHT, 12, 0.9)
-	TarotRenderer.draw_text_fit(self, font, Vector2(scroll_r.position.x + 216.0, scroll_r.position.y + 49.0), "已选契约：%s  ·  点击更换誓约 ›" % pact_name, 380.0, 13, CardData.COL_IVORY_LIGHT, 11, 0.7)
-	TarotRenderer.draw_wax_seal(self, Vector2(scroll_r.end.x - 42.0, scroll_r.get_center().y), 16.0)
+	var whisper_alpha := hub_a * (0.90 + 0.10 * sin(global_time * 1.8))
+	var line1 := "「迷雾漫过，第零牌局已至。"
+	var line2 := "你，准备好揭牌了吗？」"
+	if not hub_show_dealer:
+		var dl := str(show_codex.get("deploy_line", "牌桌已为你留座，执牌人。"))
+		var wrapped := TarotRenderer.wrap_cn_text(font, "「%s」" % dl, 21, 520.0)
+		line1 = wrapped[0] if wrapped.size() > 0 else "「执牌人，请入座。」"
+		line2 = wrapped[1] if wrapped.size() > 1 else ""
+	TarotRenderer.draw_text_outlined(self, font, Vector2(360.0, 892.0 + btn_dy * 0.25), line1, 22, Color(TarotRenderer.DS_PARCHMENT.r, TarotRenderer.DS_PARCHMENT.g, TarotRenderer.DS_PARCHMENT.b, whisper_alpha), Color(0.02, 0.015, 0.012, 0.95), 1.6)
+	if line2 != "":
+		TarotRenderer.draw_text_outlined(self, font, Vector2(360.0, 926.0 + btn_dy * 0.25), line2, 22, Color(TarotRenderer.DS_PARCHMENT.r, TarotRenderer.DS_PARCHMENT.g, TarotRenderer.DS_PARCHMENT.b, whisper_alpha), Color(0.02, 0.015, 0.012, 0.95), 1.6)
 
-	# 撕裂羊皮/封蜡红主 CTA（开启第零牌局 / 续局）
-	var table_label := "续 局 · 第 %d 波" % resume_wave if resume_available else "开启第零牌局"
-	TarotRenderer.draw_torn_strip_button(self, Rect2(BTN_HUB_TABLE.position + off_btn, BTN_HUB_TABLE.size), font, table_label, 26, "crimson", true, 0.56 + 0.30 * sin(global_time * 3.0), hub_a)
+	# 左右对称深曜石斜切次级牌（左：牌组契约；右：切换守卫 / 切回庄家）
+	var left_tab := Rect2(BTN_HUB_CHAPTER_SCROLL.position + off_btn, BTN_HUB_CHAPTER_SCROLL.size)
+	var lt_pts := PackedVector2Array([
+		left_tab.position,
+		Vector2(left_tab.end.x - 16.0, left_tab.position.y),
+		Vector2(left_tab.end.x, left_tab.get_center().y),
+		Vector2(left_tab.end.x - 16.0, left_tab.end.y),
+		Vector2(left_tab.position.x, left_tab.end.y),
+	])
+	draw_colored_polygon(lt_pts, Color(TarotRenderer.DS_OBSIDIAN.r, TarotRenderer.DS_OBSIDIAN.g, TarotRenderer.DS_OBSIDIAN.b, 0.92 * hub_a))
+	draw_polyline(lt_pts, Color(TarotRenderer.DS_GILDED.r, TarotRenderer.DS_GILDED.g, TarotRenderer.DS_GILDED.b, 0.72 * hub_a), 1.4, true)
+	TarotRenderer.draw_text_fit(self, hub_bold_f, left_tab.get_center() + Vector2(-4.0, 0.0), "牌组契约", left_tab.size.x - 24.0, 16, Color(TarotRenderer.DS_INK_LIGHT.r, TarotRenderer.DS_INK_LIGHT.g, TarotRenderer.DS_INK_LIGHT.b, hub_a), 12, 0.5)
+
+	var right_tab := Rect2(BTN_HUB_STAGE_SWAP.position + off_btn, BTN_HUB_STAGE_SWAP.size)
+	var rt_pts := PackedVector2Array([
+		Vector2(right_tab.end.x, right_tab.position.y),
+		Vector2(right_tab.position.x + 16.0, right_tab.position.y),
+		Vector2(right_tab.position.x, right_tab.get_center().y),
+		Vector2(right_tab.position.x + 16.0, right_tab.end.y),
+		right_tab.end,
+	])
+	draw_colored_polygon(rt_pts, Color(TarotRenderer.DS_OBSIDIAN.r, TarotRenderer.DS_OBSIDIAN.g, TarotRenderer.DS_OBSIDIAN.b, 0.92 * hub_a))
+	draw_polyline(rt_pts, Color(TarotRenderer.DS_GILDED.r, TarotRenderer.DS_GILDED.g, TarotRenderer.DS_GILDED.b, 0.72 * hub_a), 1.4, true)
+	TarotRenderer.draw_text_fit(self, hub_bold_f, right_tab.get_center() + Vector2(4.0, 0.0), "切换守卫" if hub_show_dealer else "切回庄家", right_tab.size.x - 24.0, 16, Color(TarotRenderer.DS_INK_LIGHT.r, TarotRenderer.DS_INK_LIGHT.g, TarotRenderer.DS_INK_LIGHT.b, hub_a), 12, 0.5)
+
+	# 黄金拇指区大号撕裂羊皮主 CTA（单枚大红火漆印在左上压角 + 厚重深墨大字 + 英文副标）
+	var table_label := "续局 · 第 %d 波" % resume_wave if resume_available else "开启第零牌局"
+	var table_r := Rect2(BTN_HUB_TABLE.position + off_btn, BTN_HUB_TABLE.size)
+	TarotRenderer.draw_torn_strip_button(self, table_r, font, table_label, 38, "crimson", true, 0.56 + 0.30 * sin(global_time * 3.0), hub_a, "left", "START THE ZERO HAND")
 	if resume_available:
-		TarotRenderer.draw_torn_strip_button(self, Rect2(BTN_HUB_NEW.position + off_btn, BTN_HUB_NEW.size), font, "重 开 新 牌 局", 16, "parchment", true, 0.0, hub_a)
+		TarotRenderer.draw_torn_strip_button(self, Rect2(BTN_HUB_NEW.position + off_btn, BTN_HUB_NEW.size), font, "重 开 新 牌 局", 15, "parchment", true, 0.0, hub_a)
 
 	# 密藏抽屉浮层（在底部导航栏之下渲染）
 	if hub_vault_open:
@@ -4820,7 +4861,7 @@ func _draw_chronicle_overlay() -> void:
 	var top_pill := Rect2(204.0, 26.0 + top_safe_lift, 268.0, 38.0)
 	draw_rect(top_pill, Color(0.09, 0.08, 0.07, 0.92), true)
 	draw_rect(top_pill, Color(0.54, 0.43, 0.25, 0.72), false, 1.4)
-	_txt_center(top_pill.get_center(), "破译残卷  %d / 4   ·   星屑 %d" % [unlocked_notes.size(), meta_shards], 14, CardData.COL_IVORY_LIGHT)
+	_txt_center(top_pill.get_center(), "破译残卷  %d / 4   ·   星屑 %d" % [unlocked_notes.size(), stardust], 14, CardData.COL_IVORY_LIGHT)
 
 	# 拼贴标题栏：缄默残章 · CHRONICLE
 	var title_bg := Rect2(64.0, 110.0, VIEW_W - 128.0, 56.0)
@@ -4988,55 +5029,52 @@ func _draw_menu_overlay() -> void:
 	TarotRenderer.draw_ornate_button(self, BTN_MENU_CLOSE, font, "返回大厅" if phase == Phase.WORLD_HUB else "继续对局", 23, "crimson", true)
 
 func _draw_battle_header() -> void:
-	# 紧凑型商业顶部 HUD（压缩至 y = 0..176，把 60% 竖屏面积还给主战场）
-	var backdrop := TarotRenderer.get_tex("res://assets/ui/battle/nave.webp")
-	var header := Rect2(0, 0, VIEW_W, 178)
-	if backdrop != null:
-		draw_texture_rect(backdrop, header, false, Color(0.86, 0.82, 0.78, 1.0))
+	# 1:1 哥特教堂石雕浮雕顶部 HUD（双石像鬼尖拱 + 圣心 + 紫金灵晶 + 5 槽石雕法器匣）
+	var top_off := top_safe_lift
+	var c_top := Color(TarotRenderer.DS_OBSIDIAN.r, TarotRenderer.DS_OBSIDIAN.g, TarotRenderer.DS_OBSIDIAN.b, 0.78)
+	var c_end := Color(TarotRenderer.DS_OBSIDIAN.r, TarotRenderer.DS_OBSIDIAN.g, TarotRenderer.DS_OBSIDIAN.b, 0.0)
+	draw_polygon(
+		PackedVector2Array([Vector2(0, 0), Vector2(VIEW_W, 0), Vector2(VIEW_W, 130.0 + top_off), Vector2(0, 130.0 + top_off)]),
+		PackedColorArray([c_top, c_top, c_end, c_end])
+	)
+	var hud_tex := TarotRenderer.get_tex("res://assets/ui/hud_battle_top_frame.png")
+	if hud_tex != null:
+		draw_texture_rect(hud_tex, Rect2(0.0, top_off, VIEW_W, TOP_HUD_H), false, Color(1.0, 1.0, 1.0, 1.0))
 	else:
-		draw_rect(header, CardData.COL_UI_SURFACE)
-	draw_line(Vector2(0.0, 177.0), Vector2(VIEW_W, 177.0), Color(CardData.COL_BRASS.r, CardData.COL_BRASS.g, CardData.COL_BRASS.b, 0.55), 1.5)
-	var dy := (_hud_baseline() - BTN_RESET.get_center().y) * 0.45
-	var crest := Rect2(284.0, 16.0 + dy, 152.0, 92.0)
-	TarotRenderer.draw_ui_panel(self, crest, Color(0.11, 0.08, 0.056, 0.94), CardData.COL_GOLD_FX, 0.96, false)
-	var center := Vector2(360.0, 50.0 + dy)
-	for side in [-1, 1]:
-		_txt_center(center + Vector2(side * 36.0, 3.0), "第" if side < 0 else "波", 16, CardData.COL_UI_PRIMARY)
-	_txt_fit(center, str(wave), 48.0, 34, CardData.COL_GOLD_BRIGHT, 26)
-	_txt_center(center + Vector2(0.0, 32.0), "备 战" if phase == Phase.PREP else "交 战", 14, CardData.COL_UI_TEXT)
+		# 缺失贴图时的兜底矢量框架
+		draw_rect(Rect2(0.0, 0.0, VIEW_W, 92.0 + top_off), Color(TarotRenderer.DS_OBSIDIAN, 0.94), true)
+		draw_line(Vector2(0.0, 68.0 + top_off), Vector2(VIEW_W, 68.0 + top_off), TarotRenderer.DS_GILDED, 1.4)
+
+	# 中央双石像鬼尖拱空白牌匾文字（0px 对齐石雕内窗）
+	var wave_cn := "第 %d/%d 波" % [wave, MAX_WAVES]
+	var phase_cn := "备战" if phase == Phase.PREP else "交战"
+	var wave_en := "WAVE %02d/%02d · %s" % [wave, MAX_WAVES, phase_cn]
+	TarotRenderer.draw_text_heavy_fit(self, TarotRenderer.font_display_bold(), Vector2(360.0, 74.0 + top_off), wave_cn, 146.0, 22, TarotRenderer.DS_INK_LIGHT, 15, 0.0)
+	TarotRenderer.draw_text_fit(self, TarotRenderer.font_latin_caps(), Vector2(360.0, 99.0 + top_off), wave_en, 150.0, 10, TarotRenderer.DS_GILDED_TEXT, 8, 0.35)
 
 func _relic_spent(rid: String) -> bool:
 	return (rid == "hourglass" and hourglass_used_this_wave) or (rid == "bell" and bell_used)
 
 func _draw_relic_bar() -> void:
-	var count := mini(relics.size(), MAX_RELICS)
-	if count == 0:
-		return
-	_draw_relic_resonance_links()
-	for i in range(count):
-		var rc := _relic_slot_center(i)
+	# 直接在 hud_battle_top_frame.png 自带的 5 个雕花石槽内镶嵌法器图标
+	for i in range(MAX_RELICS):
+		if i >= relics.size():
+			continue
+		var sr := _relic_hit_rect(i)
+		var rc := sr.get_center()
+		var active := (i == hover_relic_idx)
 		var pulse := _relic_slot_pulse(i)
-		var radius := 21.0 if count == 1 else (17.5 if count <= 3 else 15.5)
-		var active := i == hover_relic_idx
 		var rid := relics[i]
 		var data: Dictionary = CardData.RELICS[rid]
 		var spent := _relic_spent(rid)
 		if active or pulse > 0.01:
-			_soft_pool(rc, Vector2.ONE * radius * 3.6, Color(CardData.COL_UI_PRIMARY, 0.28 if active else 0.50 * pulse))
-		TarotRenderer.draw_relic_icon(self, rc, radius * (1.0 + 0.35 * pulse), data["symbol"], true, true)
+			_soft_pool(rc, Vector2.ONE * 54.0, Color(TarotRenderer.DS_GILDED_TEXT, 0.32 if active else 0.56 * pulse))
+			draw_rect(sr.grow(1.0), TarotRenderer.DS_GILDED_TEXT, false, 1.4)
+		TarotRenderer.draw_relic_icon(self, rc, 15.0 * (1.0 + 0.22 * pulse), data["symbol"], true, true)
 		if spent and pulse <= 0.01:
-			draw_circle(rc, radius, Color(CardData.COL_INK, 0.60), true, -1, true)
-			draw_line(rc + Vector2(-12, 12), rc + Vector2(12, -12), CardData.COL_UI_MUTED, 2.2, true)
-		var ink := CardData.COL_GOLD_BRIGHT if active else CardData.COL_UI_TEXT
-		if count == 1:
-			var title := str(data["name"])
-			var benefit := str(data["short"])
-			if spent:
-				benefit = "下波恢复" if rid == "hourglass" else "本局已用"
-			_txt_fit(rc + Vector2(88, -11), title, 140, 15, CardData.COL_UI_PRIMARY, 13)
-			_txt_fit(rc + Vector2(88, 10), benefit, 140, 13, ink, 11)
-		elif count == 2:
-			_txt_fit(rc + Vector2(48, 0), str(data["name"]), 66, 13, ink, 11)
+			draw_rect(sr.grow(-1.0), Color(TarotRenderer.DS_OBSIDIAN, 0.62), true)
+			draw_line(rc + Vector2(-9, 9), rc + Vector2(9, -9), TarotRenderer.DS_MUTED, 1.8, true)
+	_draw_relic_resonance_links()
 
 func _relic_slot_pulse(index: int) -> float:
 	var best := 0.0
@@ -5073,21 +5111,109 @@ func _draw_relic_resonance_links() -> void:
 func _draw_audio_icon(rect: Rect2, alpha: float = 1.0) -> void:
 	TarotRenderer.draw_tool_icon(self, _top_safe_rect(rect), "muted" if sfx != null and sfx.is_muted() else "sound", false, alpha)
 
+func _draw_round_tool_btn(rect: Rect2, kind: String, active: bool = false, alpha: float = 1.0) -> void:
+	# 立体暗青灰石雕浮雕圆环按钮（1:1 复刻设计稿左下齿轮与右下双圆钮材质）
+	var c := rect.get_center()
+	var r := minf(rect.size.x, rect.size.y) * 0.5
+	draw_circle(c + Vector2(0.0, 3.0), r + 1.5, Color(0.0, 0.0, 0.0, 0.68 * alpha), true, -1, true)
+	draw_circle(c, r, Color(0.18, 0.19, 0.21, 0.96 * alpha), true, -1, true)
+	draw_circle(c, r - 2.5, Color(0.10, 0.105, 0.125, 0.98 * alpha), true, -1, true)
+	draw_circle(c + Vector2(0.0, 0.8), r - 5.0, Color(0.06, 0.065, 0.08, 0.98 * alpha), true, -1, true)
+	# 外石雕斜边高光（左上冷银→右下暗铜）
+	draw_arc(c, r - 1.0, PI * 0.92, PI * 2.08, 24, Color(0.62, 0.60, 0.54, (0.85 if active else 0.58) * alpha), 1.6, true)
+	draw_arc(c, r - 1.0, PI * 0.08, PI * 0.92, 24, Color(0.06, 0.06, 0.07, 0.78 * alpha), 1.8, true)
+	if active:
+		draw_arc(c, r - 3.0, 0.0, TAU, 24, Color(TarotRenderer.DS_GILDED_TEXT.r, TarotRenderer.DS_GILDED_TEXT.g, TarotRenderer.DS_GILDED_TEXT.b, 0.78 * alpha), 1.2, true)
+	TarotRenderer.draw_tool_icon(self, rect.grow(-6.0), kind, active, alpha)
+
 func _draw_status_strip() -> void:
-	var y := _hud_baseline()
-	var meter := Rect2(38, y + 12, 212, 12)
+	var top_off := top_safe_lift
+	var hud_bold_f := TarotRenderer.font_display_bold()
+
+	# 1. 左上八芒星金属圆框内嵌入清晰圆形肖像（优先招牌守卫半身特写，醒目且零紫窗杂色）
+	var p_center := Vector2(47.5, 118.0 + top_off)
+	var p_r := 25.5
+	var p_tex := TarotRenderer.unit_texture("wolf", 2)
+	if p_tex == null:
+		p_tex = TarotRenderer.get_tex("res://assets/ui/dealer_portrait.png")
+	if p_tex != null:
+		draw_circle(p_center, p_r + 1.0, Color(0.04, 0.04, 0.06, 1.0), true, -1, true)
+		var seg := 28
+		var pts := PackedVector2Array()
+		var uvs := PackedVector2Array()
+		var cols := PackedColorArray()
+		for k in range(seg):
+			var ang := float(k) * TAU / float(seg)
+			pts.append(p_center + Vector2(cos(ang), sin(ang)) * p_r)
+			uvs.append(Vector2(0.50 + cos(ang) * 0.24, 0.26 + sin(ang) * 0.19))
+			cols.append(Color(1.04, 1.02, 1.0, 1.0))
+		draw_polygon(pts, cols, uvs, p_tex)
+		draw_arc(p_center, p_r, 0.0, TAU, seg, Color(0.08, 0.07, 0.06, 0.80), 1.6, true)
+
+	# 2. 左上「道心」尖矛状猩红熔岩血条（饱满填满石雕左凹槽 Rect2(75, 42, 166, 15)）
+	var hp_r := Rect2(75.0, 42.0 + top_off, 166.0, 15.0)
 	if hp <= MAX_HP * 0.35:
-		_soft_pool(meter.get_center(), Vector2(236, 56), Color(CardData.COL_UI_DANGER, 0.30 + 0.10 * sin(global_time * 4.0)))
-	_txt_center(Vector2(62, y - 8), "道心", 17, CardData.COL_UI_PRIMARY)
-	_txt_fit(Vector2(174, y - 8), "%d / %d" % [hp, MAX_HP], 144, 18, CardData.COL_UI_TEXT, 14)
-	TarotRenderer.draw_vitality_meter(self, meter, float(hp) / MAX_HP, hp_display / MAX_HP, global_time)
-	TarotRenderer.draw_mana_orb(self, font, Vector2(58, y + 54), 21, mana)
-	_txt_center(Vector2(104, y + 54), "灵气", 16, CardData.COL_UI_TEXT)
-	TarotRenderer.draw_icon_star(self, Vector2(158, y + 54), 10, CardData.COL_UI_PRIMARY)
-	_txt_fit(Vector2(198, y + 54), str(stardust), 58, 19, CardData.COL_UI_TEXT, 14)
-	TarotRenderer.draw_tool_icon(self, _top_safe_rect(BTN_CODEX), "book", codex_open)
-	TarotRenderer.draw_tool_icon(self, _top_safe_rect(BTN_RESET), "gear")
-	_draw_audio_icon(BTN_MUTE)
+		_soft_pool(hp_r.get_center(), Vector2(180, 48), Color(TarotRenderer.DS_WAX_BRIGHT, 0.28 + 0.10 * sin(global_time * 4.0)))
+	draw_string_outline(hud_bold_f, Vector2(88.0, 32.0 + top_off), "道心 %d/%d" % [hp, MAX_HP], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 3, Color(0.02, 0.015, 0.015, 0.95))
+	draw_string(hud_bold_f, Vector2(88.0, 32.0 + top_off), "道心 %d/%d" % [hp, MAX_HP], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, TarotRenderer.DS_INK_LIGHT)
+	var hp_ratio := clampf(float(hp) / maxf(1.0, float(MAX_HP)), 0.0, 1.0)
+	var tr_ratio := clampf(hp_display / maxf(1.0, float(MAX_HP)), hp_ratio, 1.0)
+	if tr_ratio > hp_ratio + 0.004:
+		var tw := hp_r.size.x * tr_ratio
+		draw_rect(Rect2(hp_r.position.x, hp_r.position.y + 1.0, tw, hp_r.size.y - 2.0), Color(1.0, 0.86, 0.48, 0.88), true)
+	if hp_ratio > 0.01:
+		var hfw := hp_r.size.x * hp_ratio
+		var tip := minf(6.0, hfw * 0.35)
+		var fill_pts := PackedVector2Array([
+			Vector2(hp_r.position.x, hp_r.position.y + 2.0),
+			Vector2(hp_r.position.x + hfw - tip, hp_r.position.y + 2.0),
+			Vector2(hp_r.position.x + hfw, hp_r.get_center().y),
+			Vector2(hp_r.position.x + hfw - tip, hp_r.end.y - 2.0),
+			Vector2(hp_r.position.x, hp_r.end.y - 2.0),
+		])
+		draw_polygon(
+			fill_pts,
+			PackedColorArray([Color(0.95, 0.36, 0.24, 1.0), Color(0.98, 0.44, 0.28, 1.0), Color(0.86, 0.16, 0.12, 1.0), Color(0.48, 0.06, 0.06, 1.0), Color(0.36, 0.05, 0.05, 1.0)])
+		)
+		# 顶部熔岩玻璃光泽丝线 + 末端亮白火花
+		draw_line(Vector2(hp_r.position.x + 2.0, hp_r.position.y + 3.6), Vector2(hp_r.position.x + hfw - tip, hp_r.position.y + 3.6), Color(1.0, 0.88, 0.72, 0.65), 1.4)
+		draw_circle(Vector2(hp_r.position.x + hfw - 2.0, hp_r.get_center().y), 3.0, Color(1.0, 0.90, 0.66, 0.60))
+
+	# 3. 右上「灵气」尖矛状紫金魔力槽（精准填入石雕右凹槽 Rect2(478, 43, 156, 14)）
+	var mana_cap := maxi(10, mana)
+	var mana_txt := "灵气 %d/%d" % [mana, maxi(10, max_mana_per_wave)]
+	var mtw := hud_bold_f.get_string_size(mana_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+	draw_string_outline(hud_bold_f, Vector2(630.0 - mtw, 32.0 + top_off), mana_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 3, Color(0.02, 0.015, 0.02, 0.95))
+	draw_string(hud_bold_f, Vector2(630.0 - mtw, 32.0 + top_off), mana_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, TarotRenderer.DS_INK_LIGHT)
+	var mana_r := Rect2(476.0, 42.0 + top_off, 162.0, 15.0)
+	var mr_fill := clampf(float(mana) / float(mana_cap), 0.0, 1.0)
+	if mr_fill > 0.01:
+		var fw := mana_r.size.x * mr_fill
+		var fx0 := mana_r.end.x - fw
+		var tip := minf(6.0, fw * 0.35)
+		var m_pts := PackedVector2Array([
+			Vector2(fx0 + tip, mana_r.position.y + 2.0),
+			Vector2(mana_r.end.x, mana_r.position.y + 2.0),
+			Vector2(mana_r.end.x, mana_r.end.y - 2.0),
+			Vector2(fx0 + tip, mana_r.end.y - 2.0),
+			Vector2(fx0, mana_r.get_center().y),
+		])
+		draw_polygon(
+			m_pts,
+			PackedColorArray([Color(0.56, 0.36, 0.94, 1.0), Color(0.76, 0.56, 1.0, 1.0), Color(0.42, 0.22, 0.72, 1.0), Color(0.28, 0.14, 0.52, 1.0), Color(0.46, 0.28, 0.86, 1.0)])
+		)
+		draw_line(Vector2(fx0 + tip, mana_r.position.y + 3.6), Vector2(mana_r.end.x - 2.0, mana_r.position.y + 3.6), Color(0.95, 0.86, 1.0, 0.72), 1.4)
+		_soft_pool(Vector2(mana_r.end.x + 8.0, mana_r.get_center().y), Vector2(46, 36), Color(0.78, 0.58, 1.0, 0.24))
+
+	# 4. 八芒星框旁紧凑星屑微标 + 3 颗立体石雕圆钮
+	var dust_mini := Rect2(90.0, 106.0 + top_off, 72.0, 24.0)
+	TarotRenderer.draw_sleek_pill(self, dust_mini, Color(TarotRenderer.DS_OBSIDIAN.r, TarotRenderer.DS_OBSIDIAN.g, TarotRenderer.DS_OBSIDIAN.b, 0.62), Color(TarotRenderer.DS_GILDED.r, TarotRenderer.DS_GILDED.g, TarotRenderer.DS_GILDED.b, 0.36), 0.92)
+	TarotRenderer.draw_icon_star(self, Vector2(dust_mini.position.x + 14.0, dust_mini.get_center().y), 5.0, TarotRenderer.DS_GILDED_TEXT)
+	TarotRenderer.draw_text_fit(self, hud_bold_f, Vector2(dust_mini.get_center().x + 8.0, dust_mini.get_center().y), str(stardust), 40.0, 13, TarotRenderer.DS_INK_LIGHT, 10, 0.4)
+
+	_draw_round_tool_btn(_top_safe_rect(BTN_RESET), "gear", false, 0.88)
+	_draw_round_tool_btn(_top_safe_rect(BTN_CODEX), "book", codex_open, 0.88)
+	_draw_round_tool_btn(_top_safe_rect(BTN_MUTE), "muted" if sfx != null and sfx.is_muted() else "sound", false, 0.88)
 
 func _boss_title() -> String:
 	return str(CardData.BOSS_INTRO_STORY.get(wave, {}).get("boss", "守关妖王"))
@@ -5139,6 +5265,28 @@ func _draw_dashed_circle(center: Vector2, radius: float, col: Color, width: floa
 				continue
 		draw_arc(center, radius, a0, a1, 3, col, width)
 
+# 仅用于视觉高亮贴合 battle_uroad_altar_bg.png 内置 3×5 金纹格透视边界（不动交互与战斗坐标）
+func _altar_visual_quad(cell: Vector2i, inset: float = 2.0) -> PackedVector2Array:
+	const A_YS: Array[float] = [362.0, 444.0, 526.0, 608.0, 692.0, 778.0]
+	var r := clampi(cell.y, 0, 4)
+	var col_idx := clampi(cell.x - 1, 0, 2)
+	var y0: float = A_YS[r] + inset
+	var y1: float = A_YS[r + 1] - inset
+	var u0 := clampf((y0 - 362.0) / (778.0 - 362.0), 0.0, 1.0)
+	var u1 := clampf((y1 - 362.0) / (778.0 - 362.0), 0.0, 1.0)
+	var l0 := lerpf(230.0, 210.0, u0)
+	var r0 := lerpf(490.0, 510.0, u0)
+	var l1 := lerpf(230.0, 210.0, u1)
+	var r1 := lerpf(490.0, 510.0, u1)
+	var w0 := (r0 - l0) / 3.0
+	var w1 := (r1 - l1) / 3.0
+	return PackedVector2Array([
+		Vector2(l0 + float(col_idx) * w0 + inset, y0),
+		Vector2(l0 + float(col_idx + 1) * w0 - inset, y0),
+		Vector2(l1 + float(col_idx + 1) * w1 - inset, y1),
+		Vector2(l1 + float(col_idx) * w1 + inset, y1),
+	])
+
 func _draw_grid() -> void:
 	var has_bg := _has_bg()
 	if not has_bg:
@@ -5165,8 +5313,7 @@ func _draw_grid() -> void:
 	if danger:
 		var dp := 0.45 + 0.45 * sin(global_time * 9.0)
 		var gate_c := _cell_center(U_ROAD_CELLS[U_ROAD_CELLS.size() - 1])
-		draw_circle(gate_c, 68.0, Color(CardData.COL_WAX_LIGHT.r, CardData.COL_WAX_LIGHT.g, CardData.COL_WAX_LIGHT.b, 0.34 * dp))
-		draw_rect(Rect2(VIEW_W - 14.0, ROW_YS[0], 14.0, ROW_YS[3] - ROW_YS[0]), Color(CardData.COL_WAX_LIGHT.r, CardData.COL_WAX_LIGHT.g, CardData.COL_WAX_LIGHT.b, 0.36 * dp), true)
+		_soft_pool(gate_c, Vector2(148.0, 148.0), Color(TarotRenderer.DS_WAX_BRIGHT.r, TarotRenderer.DS_WAX_BRIGHT.g, TarotRenderer.DS_WAX_BRIGHT.b, 0.22 * dp))
 
 	# 先绘制外环 15 格 U 形石板妖道与内核 3×5 黑曜祭坛，有高精底图时自动降为半透互动格线
 	var has_uroad_art := TarotRenderer.get_tex("res://assets/ui/battle_uroad_altar_bg.png") != null
@@ -5175,22 +5322,23 @@ func _draw_grid() -> void:
 			var cell := Vector2i(c, r)
 			var quad := _cell_quad(cell, 3.5)
 			var is_road := _is_road_cell(cell)
+			var draw_quad := _altar_visual_quad(cell, 2.5) if (has_uroad_art and not is_road) else quad
 			var tile_fill: Color
 			var rim_col: Color
 			if is_road:
 				# 外环石板妖道：有高精底图时极轻透出原画石板质感
-				var fa := 0.05 if has_uroad_art else 0.52
-				var fb := 0.03 if has_uroad_art else 0.44
+				var fa := 0.015 if has_uroad_art else 0.52
+				var fb := 0.01 if has_uroad_art else 0.44
 				tile_fill = Color(0.085, 0.082, 0.098, fa) if (r + c) % 2 == 0 else Color(0.11, 0.105, 0.125, fb)
-				rim_col = Color(0.58, 0.50, 0.44, 0.09 if has_uroad_art else 0.36)
+				rim_col = Color(0.58, 0.50, 0.44, 0.05 if has_uroad_art else 0.36)
 			else:
 				# 内核 3×5 黑曜祭坛：有高精底图时透出原生鎏金花纹，仅保留微弱交互格线
-				var aa := 0.04 if has_uroad_art else 0.38
-				var ab := 0.02 if has_uroad_art else 0.32
+				var aa := 0.012 if has_uroad_art else 0.38
+				var ab := 0.008 if has_uroad_art else 0.32
 				tile_fill = Color(0.14, 0.105, 0.072, aa) if (r + c) % 2 == 0 else Color(0.11, 0.082, 0.056, ab)
-				rim_col = Color(CardData.COL_GOLD_FX.r, CardData.COL_GOLD_FX.g, CardData.COL_GOLD_FX.b, 0.12 if has_uroad_art else 0.38)
-			draw_colored_polygon(quad, tile_fill)
-			draw_polyline(PackedVector2Array([quad[0], quad[1], quad[2], quad[3], quad[0]]), rim_col, 1.0 if has_uroad_art else 1.4)
+				rim_col = Color(TarotRenderer.DS_GILDED.r, TarotRenderer.DS_GILDED.g, TarotRenderer.DS_GILDED.b, 0.05 if has_uroad_art else 0.38)
+			draw_colored_polygon(draw_quad, tile_fill)
+			draw_polyline(PackedVector2Array([draw_quad[0], draw_quad[1], draw_quad[2], draw_quad[3], draw_quad[0]]), rim_col, 0.8 if has_uroad_art else 1.4)
 
 			# 悬停或选中守卫时，醒目脉动标出场上所有可融合（1阶）或可升华（2阶）的格
 			if sel_type == CardData.CardType.UNIT and grid_units.has(cell):
@@ -5202,12 +5350,12 @@ func _draw_grid() -> void:
 						var is_m := bool(fres.get("is_mythic", false))
 						var f_ac: Color = fres.get("accent", CardData.COL_GOLD_BRIGHT)
 						var pulse := 0.65 + 0.35 * sin(global_time * 6.5)
-						draw_colored_polygon(quad, Color(f_ac.r, f_ac.g, f_ac.b, (0.26 if is_m else 0.16) * pulse))
-						draw_polyline(PackedVector2Array([quad[0], quad[1], quad[2], quad[3], quad[0]]), Color(f_ac.r, f_ac.g, f_ac.b, pulse), 3.8 if is_m else 2.8)
+						draw_colored_polygon(draw_quad, Color(f_ac.r, f_ac.g, f_ac.b, (0.20 if is_m else 0.12) * pulse))
+						draw_polyline(PackedVector2Array([draw_quad[0], draw_quad[1], draw_quad[2], draw_quad[3], draw_quad[0]]), Color(f_ac.r, f_ac.g, f_ac.b, 0.85 * pulse), 2.8 if is_m else 2.2)
 				elif ex_st == 2:
 					var pulse := 0.65 + 0.35 * sin(global_time * 6.8)
-					draw_colored_polygon(quad, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, 0.22 * pulse))
-					draw_polyline(PackedVector2Array([quad[0], quad[1], quad[2], quad[3], quad[0]]), Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, pulse), 3.6)
+					draw_colored_polygon(draw_quad, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, 0.16 * pulse))
+					draw_polyline(PackedVector2Array([draw_quad[0], draw_quad[1], draw_quad[2], draw_quad[3], draw_quad[0]]), Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, 0.85 * pulse), 2.6)
 
 			# 选中/拖拽时的分区落格高亮（守卫仅亮内坛，暗牌仅亮外道）
 			if selected_hand_idx >= 0:
@@ -5222,10 +5370,10 @@ func _draw_grid() -> void:
 					valid = grid_units.has(cell) and (grid_units[cell].get("weapons", []) as Array).size() < CardData.MAX_EQUIP_WEAPONS
 				if valid:
 					var is_hover_drop := hover_cell == cell or (is_dragging and _pick_board_cell(drag_pos, drag_hand_idx) == cell)
-					var drop_a := 0.30 if is_hover_drop else 0.11
+					var drop_a := 0.24 if is_hover_drop else 0.035
 					var drop_col := CardData.COL_WAX_LIGHT if sel_type == CardData.CardType.TRAP else (CardData.COL_POISON if sel_type == CardData.CardType.WEAPON else CardData.COL_GOLD_FX)
-					draw_colored_polygon(quad, Color(drop_col.r, drop_col.g, drop_col.b, drop_a))
-					draw_polyline(PackedVector2Array([quad[0], quad[1], quad[2], quad[3], quad[0]]), Color(drop_col.r, drop_col.g, drop_col.b, 0.95 if is_hover_drop else 0.42), 3.2 if is_hover_drop else 1.4)
+					draw_colored_polygon(draw_quad, Color(drop_col.r, drop_col.g, drop_col.b, drop_a))
+					draw_polyline(PackedVector2Array([draw_quad[0], draw_quad[1], draw_quad[2], draw_quad[3], draw_quad[0]]), Color(drop_col.r, drop_col.g, drop_col.b, 0.85 if is_hover_drop else 0.22), 2.4 if is_hover_drop else 1.0)
 
 	# 绘制内核 3×5 黑曜祭坛鎏金边框（仅在无高精底图时绘制粗框，有底图时保留原画浮雕金边）
 	if not has_uroad_art:
@@ -5236,27 +5384,27 @@ func _draw_grid() -> void:
 		var altar_border := PackedVector2Array([tl_q[0], tr_q[1], br_q[2], bl_q[3], tl_q[0]])
 		draw_polyline(altar_border, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, 0.72), 2.6, true)
 
-	# U 形妖道微光流向箭头（备战期更清晰，交战期收敛为幽光）
-	var path_a := 0.34 if phase == Phase.PREP else 0.14
+	# U 形妖道猩红符文微光流向（备战期更清晰，交战期收敛为幽光）
+	var path_a := 0.46 if phase == Phase.PREP else 0.22
 	for ri in range(U_ROAD_CELLS.size() - 1):
 		var p_a := _cell_center(U_ROAD_CELLS[ri])
 		var p_b := _cell_center(U_ROAD_CELLS[ri + 1])
 		var mid := p_a.lerp(p_b, 0.5)
 		var dir := (p_b - p_a).normalized()
 		var perp := Vector2(-dir.y, dir.x)
-		var flow := 0.5 + 0.5 * sin(global_time * 3.2 - float(ri) * 0.55)
-		var arrow_c := Color(CardData.COL_GOLD_FX.r, CardData.COL_GOLD_FX.g, CardData.COL_GOLD_FX.b, path_a * (0.55 + 0.45 * flow))
-		draw_polyline(PackedVector2Array([mid - dir * 7.0 + perp * 6.0, mid + dir * 5.0, mid - dir * 7.0 - perp * 6.0]), arrow_c, 1.8, true)
+		var flow := 0.5 + 0.5 * sin(global_time * 3.0 - float(ri) * 0.6)
+		var rune_c := Color(TarotRenderer.DS_WAX_BRIGHT.r, TarotRenderer.DS_WAX_BRIGHT.g, TarotRenderer.DS_WAX_BRIGHT.b, path_a * (0.45 + 0.55 * flow))
+		draw_line(p_a.lerp(p_b, 0.26), p_a.lerp(p_b, 0.74), Color(rune_c.r, rune_c.g, rune_c.b, rune_c.a * 0.62), 2.0)
+		draw_polyline(PackedVector2Array([mid - dir * 5.0 + perp * 4.5, mid + dir * 4.0, mid - dir * 5.0 - perp * 4.5]), rune_c, 1.5, true)
+		TarotRenderer.draw_diamond(self, mid, 2.2, Color(1.0, 0.62, 0.46, rune_c.a))
 
-	# 左上妖潮裂隙 (0,0) & 右上钟楼圣门 (4,0) 标识（精确对齐底图裂隙中心与圣殿大门亮心）
+	# 左上妖潮裂隙 & 右上钟楼圣门克制微标（错开光斑中心不遮原画）
 	var rift_c := Vector2(142.0, 298.0) if has_uroad_art else _cell_center(U_ROAD_CELLS[0])
 	var gate_pos := Vector2(556.0, 313.0) if has_uroad_art else _cell_center(U_ROAD_CELLS[U_ROAD_CELLS.size() - 1])
-	draw_circle(rift_c, 22.0 + 2.5 * sin(global_time * 3.4), Color(CardData.COL_WAX_LIGHT.r, CardData.COL_WAX_LIGHT.g, CardData.COL_WAX_LIGHT.b, 0.16))
-	draw_arc(rift_c, 20.0, global_time * 0.9, global_time * 0.9 + TAU * 0.75, 24, CardData.COL_WAX_LIGHT, 1.8)
-	TarotRenderer.draw_text_outlined(self, font, rift_c + Vector2(0.0, -36.0), "妖 潮 裂 隙", 13, Color(1.0, 0.80, 0.58, 1.0), Color(0.03, 0.012, 0.012, 0.98), 2.6)
-	draw_circle(gate_pos, 22.0 + 2.5 * sin(global_time * 2.8), Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, 0.15))
-	draw_arc(gate_pos, 20.0, -global_time * 0.7, -global_time * 0.7 + TAU * 0.75, 24, CardData.COL_GOLD_BRIGHT, 1.8)
-	TarotRenderer.draw_text_outlined(self, font, gate_pos + Vector2(0.0, -28.0), "钟 楼 圣 门", 13, CardData.COL_GOLD_BRIGHT, Color(0.04, 0.025, 0.01, 0.96), 2.2)
+	draw_circle(rift_c, 18.0 + 2.0 * sin(global_time * 3.4), Color(TarotRenderer.DS_WAX_BRIGHT.r, TarotRenderer.DS_WAX_BRIGHT.g, TarotRenderer.DS_WAX_BRIGHT.b, 0.12))
+	draw_circle(gate_pos, 18.0 + 2.0 * sin(global_time * 2.8), Color(TarotRenderer.DS_GILDED_TEXT.r, TarotRenderer.DS_GILDED_TEXT.g, TarotRenderer.DS_GILDED_TEXT.b, 0.12))
+	TarotRenderer.draw_text_outlined(self, self.font, rift_c + Vector2(-4.0, -86.0), "妖潮裂隙", 12, Color(1.0, 0.76, 0.60, 0.90), Color(0.03, 0.012, 0.012, 0.96), 1.8)
+	TarotRenderer.draw_text_outlined(self, self.font, gate_pos + Vector2(2.0, -88.0), "钟楼圣门", 12, Color(TarotRenderer.DS_GILDED_TEXT.r, TarotRenderer.DS_GILDED_TEXT.g, TarotRenderer.DS_GILDED_TEXT.b, 0.90), Color(0.04, 0.025, 0.01, 0.96), 1.8)
 
 	# 边缘重装守卫向相邻外环妖道投射的黄金阻挡结界
 	for key: Vector2i in grid_units.keys():
@@ -5457,36 +5605,48 @@ func _draw_grid() -> void:
 				_txt_center(Vector2(cx, ay + 24.0), "妖王来袭", 16, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, alpha))
 
 func _draw_action_bar() -> void:
+	# 1:1 哥特锻铁古铜底部操作栏（贴底 y = 1149..1280，覆盖左右斜倾牌叠与中央双翼大按钮）
+	var bar_y := VIEW_H - BOT_BAR_H
+	var bot_tex := TarotRenderer.get_tex("res://assets/ui/hud_battle_bottom_bar.png")
+	var c_fade0 := Color(TarotRenderer.DS_OBSIDIAN.r, TarotRenderer.DS_OBSIDIAN.g, TarotRenderer.DS_OBSIDIAN.b, 0.0)
+	var c_fade1 := Color(TarotRenderer.DS_OBSIDIAN.r, TarotRenderer.DS_OBSIDIAN.g, TarotRenderer.DS_OBSIDIAN.b, 0.86)
+	draw_polygon(
+		PackedVector2Array([Vector2(0, bar_y - 16.0), Vector2(VIEW_W, bar_y - 16.0), Vector2(VIEW_W, VIEW_H), Vector2(0, VIEW_H)]),
+		PackedColorArray([c_fade0, c_fade0, c_fade1, c_fade1])
+	)
+	if bot_tex != null:
+		draw_texture_rect(bot_tex, Rect2(0.0, bar_y, VIEW_W, BOT_BAR_H), false, Color(1.0, 1.0, 1.0, 1.0))
+
+	var bar_bold_f := TarotRenderer.font_display_bold()
+	var bar_black_f := TarotRenderer.font_display_black()
+	var text_y := bar_y + 66.0
+
+	# 左侧：牌库 %d + 小巧琥珀灵气抽牌费章嵌于牌叠右上角
 	var can_draw := mana >= DRAW_COST and hand.size() < MAX_HAND
-	var deck := BTN_DRAW.get_center() - Vector2(26, 0)
-	var back := TarotRenderer.get_tex("res://assets/ui/card_back.png")
-	if back != null:
-		for layer in range(3):
-			var off := float(2 - layer)
-			draw_set_transform(deck + Vector2(5, 1) * off, (off - 1.0) * 0.10)
-			draw_texture_rect(back, Rect2(-21, -31, 42, 62), false, Color.WHITE.darkened(off * 0.18))
-		draw_set_transform(Vector2.ZERO)
 	if draw_btn_pulse > 0.01:
-		_soft_pool(deck, Vector2(108, 96), Color(CardData.COL_UI_PRIMARY, 0.36 * draw_btn_pulse))
-	_txt_center(deck, str(draw_pile.size()), 22, CardData.COL_UI_TEXT)
-	var fee := deck + Vector2(58, 0)
-	TarotRenderer.draw_mana_orb(self, font, fee, 19, DRAW_COST)
+		_soft_pool(Vector2(174.0, text_y), Vector2(150, 62), Color(TarotRenderer.DS_GILDED_TEXT, 0.30 * draw_btn_pulse))
+	TarotRenderer.draw_text_outlined(self, bar_bold_f, Vector2(174.0, text_y), "牌库 %d" % draw_pile.size(), 19, TarotRenderer.DS_INK_LIGHT if can_draw else TarotRenderer.DS_MUTED, Color(0.02, 0.015, 0.012, 0.96), 1.6)
+	var fee_c := Vector2(102.0, bar_y + 38.0)
+	TarotRenderer.draw_mana_orb(self, bar_bold_f, fee_c, 13.0, DRAW_COST)
 	if not can_draw:
-		draw_circle(fee, 19, Color(CardData.COL_UI_SURFACE, 0.54))
-	var focus := BTN_WAVE.get_center()
+		draw_circle(fee_c, 13.5, Color(TarotRenderer.DS_OBSIDIAN, 0.56))
+
+	# 正中：精雕古铜双翼大按钮牌面（鸣钟迎敌 / 余敌 %d）
 	if phase == Phase.PREP:
-		var pulse := 0.36 + 0.19 * sin(global_time * 2.45)
-		TarotRenderer.draw_ornate_button(self, BTN_WAVE, font, "鸣 钟 迎 敌", 24, "crimson", true, pulse)
+		var pulse := 0.38 + 0.24 * sin(global_time * 2.6)
+		_soft_pool(Vector2(360.0, text_y), Vector2(210.0, 64.0), Color(TarotRenderer.DS_GILDED, 0.16 * pulse))
+		TarotRenderer.draw_text_outlined(self, bar_black_f, Vector2(360.0, text_y), "鸣钟迎敌", 26, TarotRenderer.DS_INK_LIGHT, Color(0.04, 0.025, 0.015, 0.96), 1.8)
 	else:
-		_soft_pool(focus, Vector2(284, 74), Color(CardData.COL_UI_SURFACE, 0.86))
-		_txt_center(focus, "余敌  %d" % (spawn_queue.size() + enemies.size()), 22, CardData.COL_UI_TEXT)
-	var speed_pos := BTN_SPEED.get_center()
+		TarotRenderer.draw_text_outlined(self, bar_black_f, Vector2(360.0, text_y), "余敌 %d" % (spawn_queue.size() + enemies.size()), 25, TarotRenderer.DS_GILDED_TEXT, Color(0.04, 0.025, 0.015, 0.96), 1.8)
+
+	# 右侧：弃牌 %d + 古铜倍速微章 1×/2× 嵌于右牌叠左上角
 	var fast := battle_speed > 1.5
-	draw_circle(speed_pos + Vector2.DOWN * 2, 28, CardData.COL_INK, true, -1, true)
-	draw_circle(speed_pos, 26, CardData.COL_BRASS_DARK, true, -1, true)
-	draw_circle(speed_pos, 23, CardData.COL_UI_SURFACE_ALT if not fast else CardData.COL_WAX, true, -1, true)
-	draw_arc(speed_pos, 25, PI * 1.08, PI * 1.85, 32, CardData.COL_BRASS_LIGHT, 1.6, true)
-	_txt_center(speed_pos, "2×" if fast else "1×", 19, CardData.COL_UI_TEXT)
+	TarotRenderer.draw_text_outlined(self, bar_bold_f, Vector2(546.0, text_y), "弃牌 %d" % discard_pile.size(), 19, TarotRenderer.DS_INK_LIGHT, Color(0.02, 0.015, 0.012, 0.96), 1.6)
+	var spd_c := Vector2(616.0, bar_y + 38.0)
+	draw_circle(spd_c + Vector2(0.0, 1.5), 14.5, Color(0.0, 0.0, 0.0, 0.65), true, -1, true)
+	draw_circle(spd_c, 13.5, Color(TarotRenderer.DS_WAX.r, TarotRenderer.DS_WAX.g, TarotRenderer.DS_WAX.b, 0.95) if fast else Color(0.14, 0.12, 0.10, 0.96), true, -1, true)
+	draw_arc(spd_c, 13.5, 0.0, TAU, 20, TarotRenderer.DS_GILDED_TEXT if fast else TarotRenderer.DS_GILDED, 1.5, true)
+	TarotRenderer.draw_text_heavy_fit(self, bar_bold_f, spd_c, "2×" if fast else "1×", 24.0, 12, TarotRenderer.DS_INK_LIGHT, 10, 0.0)
 
 func _draw_hand() -> void:
 	var order: Array[int] = []
@@ -5994,7 +6154,20 @@ func _draw_card_visual(cid: String, rect: Rect2, is_sel: bool, alpha: float, com
 	if frame_tex != null:
 		var frame_rect := rect.grow_individual(4.0 * sc, 5.0 * sc, 4.0 * sc, 4.0 * sc)
 		if (can_fuse_board or can_fuse_hand or is_sel) and not compact:
-			_soft_pool(rect.get_center(), rect.size * 1.48, Color(CardData.COL_UI_PRIMARY, (0.54 if is_sel else 0.25) * alpha))
+			_soft_pool(rect.get_center(), rect.size * (1.56 if is_sel else 1.44), Color(1.0, 0.82, 0.38, (0.36 if is_sel else 0.22) * alpha))
+			if is_sel:
+				_soft_pool(rect.get_center(), rect.size * 1.18, Color(1.0, 0.94, 0.70, 0.28 * alpha))
+		if is_sel and not compact:
+			# 贴合卡牌真实轮廓的柔和双细金边发光 + 贴边星尘微光粒（去除外扩生硬粗框）
+			draw_rect(rect.grow(3.0 * sc), Color(1.0, 0.80, 0.36, 0.24 * alpha), false, 1.8 * sc)
+			draw_rect(rect.grow(1.2 * sc), Color(1.0, 0.92, 0.66, 0.85 * alpha), false, 1.5 * sc)
+			for sp_i in range(6):
+				var fi := float(sp_i)
+				var sx := rect.position.x + rect.size.x * (0.10 + fmod(fi * 0.28, 0.82))
+				var sy := rect.position.y + (-2.0 if sp_i < 3 else rect.size.y * (0.18 + fmod(fi * 0.31, 0.66)))
+				var sr := (2.0 + 1.2 * sin(global_time * 5.2 + fi * 1.9)) * sc
+				draw_circle(Vector2(sx, sy), sr * 1.8, Color(1.0, 0.86, 0.44, 0.28 * alpha))
+				draw_circle(Vector2(sx, sy), sr * 0.75, Color(1.0, 0.98, 0.86, 0.92 * alpha))
 		var sh_rect := frame_rect
 		sh_rect.position += Vector2(0.0, 5.5 * sc)
 		draw_texture_rect(frame_tex, sh_rect, false, Color(0.0, 0.0, 0.0, 0.56 * alpha))
@@ -6048,18 +6221,19 @@ func _draw_card_visual(cid: String, rect: Rect2, is_sel: bool, alpha: float, com
 	var short_text := str(data.get("short", ""))
 	var short_size := clampi(roundi(14 * sc), 15, 20)
 	var detail_pos := Vector2(center_x, rect.position.y + rect.size.y * 0.902)
+	var card_title_f := TarotRenderer.font_display_bold()
 	if paper:
 		# Leave the printed ivory paper intact and letter it with dark ink.
 		var ink := Color(CardData.COL_UI_SURFACE, alpha)
 		var wash := Color(CardData.COL_UI_TEXT, alpha * 0.67)
-		TarotRenderer.draw_text_outlined(self, font, Vector2(center_x, name_y), label, label_size, ink, wash, 1.1)
+		TarotRenderer.draw_text_outlined(self, card_title_f, Vector2(center_x, name_y), label, label_size, ink, wash, 1.0)
 		if not compact:
 			TarotRenderer.draw_fade_rule(self, Vector2(center_x, name_y + 0.054 * rect.size.y), label_w * 0.74, Color(CardData.COL_BRASS_DARK, alpha * 0.64))
 			TarotRenderer.draw_text_outlined(self, font, detail_pos, short_text, short_size, ink, wash, 0.65)
 	else:
 		var foot := Vector2(rect.get_center().x, rect.position.y + rect.size.y * 0.847)
 		_soft_pool(foot, Vector2(rect.size.x * 1.12, rect.size.y * 0.38), Color(CardData.COL_INK, 0.93 * alpha))
-		_txt_fit(Vector2(center_x, name_y), label, label_w, label_size, Color(CardData.COL_UI_PRIMARY, alpha), 15)
+		TarotRenderer.draw_text_fit(self, card_title_f, Vector2(center_x, name_y), label, label_w, label_size, Color(CardData.COL_UI_PRIMARY, alpha), 15, 0.8)
 		if not compact:
 			_txt_fit(detail_pos, short_text, label_w, short_size, Color(CardData.COL_UI_TEXT, alpha), 13)
 	var radius := clampf(14 * sc, 15, 22)
@@ -6186,11 +6360,11 @@ func _draw_combat_ink() -> void:
 		var mhint := _find_ready_mythic_hint()
 		if not mhint.is_empty():
 			var pulse := 0.72 + 0.28 * sin(global_time * 4.5)
-			var h_rect := Rect2(146.0, 184.0, 428.0, 30.0)
+			var h_rect := Rect2(162.0, 168.0, 396.0, 30.0)
 			var acc: Color = mhint["accent"]
-			TarotRenderer.draw_sleek_pill(_combat_ink, h_rect, Color(0.12, 0.08, 0.04, 0.90), Color(acc.r, acc.g, acc.b, pulse), 0.96)
+			TarotRenderer.draw_sleek_pill(_combat_ink, h_rect, Color(0.10, 0.07, 0.04, 0.94), Color(acc.r, acc.g, acc.b, pulse), 0.96)
 			var h_txt := "✦ 原典合体就绪：%s + %s → %s" % [str(mhint["board_name"]), str(mhint["hand_name"]), str(mhint["result_name"])]
-			TarotRenderer.draw_text_fit(_combat_ink, font, h_rect.get_center(), h_txt, h_rect.size.x - 18.0, 13, CardData.COL_GOLD_BRIGHT, 10, 0.9)
+			TarotRenderer.draw_text_fit(_combat_ink, TarotRenderer.font_display_bold(), h_rect.get_center(), h_txt, h_rect.size.x - 18.0, 13, CardData.COL_GOLD_BRIGHT, 10, 0.6)
 
 	# 2. 拖拽金色命运连线（拉出守卫牌时，与祭坛上所有可融合/升华目标连起鎏金弧线）
 	var fate_idx := drag_hand_idx if (is_dragging and drag_hand_idx >= 0) else selected_hand_idx
@@ -6325,70 +6499,67 @@ func _draw_title_overlay() -> void:
 	_soft_pool(candle_pos, Vector2(240.0, 220.0) * flicker, Color(0.98, 0.74, 0.36, 0.16 * ui_a))
 	_soft_pool(bg_rect.position + Vector2(360.0 * breath, 768.0 * breath), Vector2(260.0, 180.0) * flicker, Color(1.0, 0.82, 0.44, 0.14 * ui_a))
 
-	# 细微浮尘粒子与银雾氛围
+	# 细微浮尘粒子与银雾氛围（避开斗篷兜帽黑脸区域，避免脸部中央出现浅色小点）
+	var face_void := Rect2(290.0, 520.0, 140.0, 180.0)
 	for i in range(16):
 		var fi := float(i)
 		var phase_t := fmod(global_time * (0.045 + fmod(fi * 0.017, 0.035)) + fi * 0.23, 1.0)
 		var mx := lerpf(90.0 + fmod(fi * 43.0, 540.0), 110.0 + fmod(fi * 61.0, 500.0), phase_t) + sin(global_time * 0.8 + fi) * 8.0
 		var my := lerpf(160.0 + fmod(fi * 37.0, 140.0), 820.0 + fmod(fi * 53.0, 160.0), phase_t)
+		if face_void.has_point(Vector2(mx, my)):
+			continue
 		var ma := sin(phase_t * PI) * (0.22 + 0.12 * sin(global_time * 1.9 + fi * 2.1)) * ui_a
 		draw_circle(Vector2(mx, my), 1.1 + fmod(fi, 2.0) * 0.5, Color(0.92, 0.86, 0.72, ma))
 
-	_draw_audio_icon(_top_safe_rect(BTN_TITLE_MUTE), ui_a)
+	_draw_audio_icon(_top_safe_rect(BTN_TITLE_MUTE), 0.48 * ui_a)
 
-	# 克制高级达达撕纸拼贴主标题：「灰雾之上 / 第零牌局」（古旧象牙纸 + 暗血红 + 鎏金）
+	# 1:1 克制达达撕纸拼贴主标题：「灰雾之上 / 第零牌局」（古旧羊皮毛边纸 + 暗血红锯齿底衬 + 局部烫金）
+	var title_black_f := TarotRenderer.font_display_black()
+	var title_bold_f := TarotRenderer.font_display_bold()
+	var title_latin_f := TarotRenderer.font_latin_caps()
 	var drift_y := (1.0 - title_a) * 12.0
 	var top_chars := ["灰", "雾", "之", "上"]
-	var tile_tilts := [-0.045, 0.035, -0.028, 0.040]
-	var tile_offsets := [Vector2(-186.0, -4.0), Vector2(-62.0, 5.0), Vector2(62.0, -3.0), Vector2(186.0, 4.0)]
-	var base_ty := 196.0 + drift_y
-	# 底层暗血红衬纸
-	draw_set_transform(Vector2(360.0, base_ty + 4.0), -0.018, Vector2.ONE)
-	draw_rect(Rect2(-264.0, -56.0, 528.0, 114.0), Color(0.46, 0.11, 0.11, 0.84 * title_a), true)
+	var tile_tilts := [-0.035, 0.028, -0.024, 0.032]
+	var tile_centers := [Vector2(164.0, 196.0), Vector2(294.0, 206.0), Vector2(426.0, 190.0), Vector2(556.0, 202.0)]
+	var base_ty := 198.0 + drift_y
+	# 底层暗血红不规则撕裂衬纸
+	draw_set_transform(Vector2(360.0, base_ty + 4.0), -0.016, Vector2.ONE)
+	TarotRenderer.draw_torn_paper_rect(self, Rect2(-273.0, -71.0, 546.0, 142.0), Color(0.46, 0.11, 0.11, 0.88), Color(0.28, 0.06, 0.06, 0.65), 71, 6.2, Vector2(3.0, 6.0), title_a, false)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	for ci in range(4):
-		var tc := Vector2(360.0, base_ty) + tile_offsets[ci]
+		var tc: Vector2 = tile_centers[ci] + Vector2(0.0, drift_y)
 		draw_set_transform(tc, tile_tilts[ci], Vector2.ONE)
-		var tr := Rect2(-58.0, -56.0, 116.0, 112.0)
-		draw_rect(tr.grow(2.0).translated(Vector2(3.0, 5.0)), Color(0.0, 0.0, 0.0, 0.45 * title_a), true)
-		var paper_c := Color(0.91, 0.85, 0.73, 0.98 * title_a) if (ci % 2 == 0) else Color(0.86, 0.79, 0.65, 0.98 * title_a)
-		draw_rect(tr, paper_c, true)
-		draw_rect(tr, Color(0.56, 0.44, 0.24, 0.78 * title_a), false, 1.5)
-		TarotRenderer.draw_text_outlined(self, font, Vector2(0.0, 2.0), top_chars[ci], 68, Color(0.09, 0.07, 0.055, title_a), Color(0.82, 0.66, 0.34, 0.38 * title_a), 1.4)
+		var tr := Rect2(-67.0, -73.0, 134.0, 146.0)
+		var paper_c := Color(0.92, 0.86, 0.74, 0.98) if (ci % 2 == 0) else Color(0.87, 0.80, 0.66, 0.98)
+		TarotRenderer.draw_torn_paper_rect(self, tr, paper_c, Color(0.56, 0.44, 0.24, 0.72), 103 + ci * 29, 4.6, Vector2(3.0, 5.5), title_a, ci >= 2)
+		TarotRenderer.draw_text_heavy(self, title_black_f, Vector2(0.0, 2.0), top_chars[ci], 92, Color(TarotRenderer.DS_INK_DARK.r, TarotRenderer.DS_INK_DARK.g, TarotRenderer.DS_INK_DARK.b, title_a), 0.0)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	# 左上与右下克制半透明美纹胶带角
-	draw_set_transform(Vector2(118.0, base_ty - 50.0), -0.62, Vector2.ONE)
-	draw_rect(Rect2(-32.0, -10.0, 64.0, 20.0), Color(0.86, 0.82, 0.70, 0.56 * title_a), true)
-	draw_set_transform(Vector2(604.0, base_ty + 48.0), -0.62, Vector2.ONE)
-	draw_rect(Rect2(-32.0, -10.0, 64.0, 20.0), Color(0.86, 0.82, 0.70, 0.56 * title_a), true)
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	TarotRenderer.draw_masking_tape(self, Vector2(102.0, 128.0 + drift_y), Vector2(82.0, 23.0), -0.64, 0.72 * title_a)
+	TarotRenderer.draw_masking_tape(self, Vector2(622.0, 250.0 + drift_y), Vector2(82.0, 23.0), -0.64, 0.72 * title_a)
 
-	# 第二行古旧羊皮撕纸铭牌：「第零牌局」
-	var sub_r := Rect2(204.0, 272.0 + drift_y, 312.0, 68.0)
-	draw_rect(sub_r.translated(Vector2(0.0, 5.0)), Color(0.0, 0.0, 0.0, 0.48 * title_a), true)
-	draw_rect(sub_r, Color(0.93, 0.88, 0.78, 0.98 * title_a), true)
-	draw_rect(sub_r, Color(0.68, 0.52, 0.26, 0.85 * title_a), false, 1.6)
-	TarotRenderer.draw_text_outlined(self, font, sub_r.get_center(), "第 零 牌 局", 42, Color(0.10, 0.075, 0.055, title_a), Color(0.84, 0.68, 0.36, 0.30 * title_a), 1.0)
+	# 第二行古旧羊皮撕纸铭牌：「第零牌局」（紧凑思源宋黑 + 右底缘局部烫金）
+	var sub_r := Rect2(194.0, 286.0 + drift_y, 332.0, 82.0)
+	TarotRenderer.draw_torn_paper_rect(self, sub_r, Color(0.93, 0.88, 0.78, 0.98), Color(0.64, 0.50, 0.26, 0.80), 217, 4.2, Vector2(2.0, 5.0), title_a, true)
+	TarotRenderer.draw_text_heavy(self, title_black_f, sub_r.get_center() + Vector2(0.0, 1.0), "第零牌局", 56, Color(TarotRenderer.DS_INK_DARK.r, TarotRenderer.DS_INK_DARK.g, TarotRenderer.DS_INK_DARK.b, title_a), 0.0)
 
-	# 副标题暗金铭牌条：ARCANA ZERO · 塔罗×肉鸽塔防
-	var rib_r := Rect2(182.0, 356.0 + drift_y, 356.0, 34.0)
-	TarotRenderer.draw_sleek_pill(self, rib_r, Color(0.08, 0.062, 0.048, 0.92 * title_a), Color(CardData.COL_GOLD_FX.r, CardData.COL_GOLD_FX.g, CardData.COL_GOLD_FX.b, 0.86 * title_a), 0.96 * title_a)
-	TarotRenderer.draw_text_fit(self, font, rib_r.get_center(), "ARCANA ZERO · 塔罗×肉鸽塔防", rib_r.size.x - 20.0, 14, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, title_a), 11, 0.8)
+	# 副标题古铜羊皮卷轴铭牌：ARCANA ZERO · 塔罗×肉鸽塔防
+	var rib_r := Rect2(174.0, 386.0 + drift_y, 372.0, 38.0)
+	TarotRenderer.draw_gothic_scroll_plaque(self, rib_r, title_bold_f, "ARCANA ZERO · 塔罗×肉鸽塔防", 15, title_a)
 
-	# 底部焦点：撕纸猩红火漆主按钮（轻触入座 · 开启牌局）
+	# 底部焦点：撕纸羊皮主按钮（单枚底边正中大红火漆印 + 两条烫金斜贴带，彻底消除双火漆穿帮）
 	var pulse := 0.55 + 0.35 * sin(global_time * 2.8)
 	var main_lbl := "继续牌局 · 第 %d 波" % resume_wave if resume_available else "轻触入座 · 开启牌局"
-	TarotRenderer.draw_torn_strip_button(self, BTN_TITLE_START, font, main_lbl, 24, "crimson", true, pulse, cta_a)
-	TarotRenderer.draw_wax_seal(self, Vector2(360.0, BTN_TITLE_START.end.y - 2.0), 22.0, cta_a)
+	TarotRenderer.draw_torn_strip_button(self, BTN_TITLE_START, title_black_f, main_lbl, 32, "crimson", true, pulse, cta_a, "bottom_center")
 
-	# 底部左右低调暗金切角按钮 + 版本号尾标
+	# 底部左右对称低调哥特暗金切耳方框按钮 + 屏幕底角卷草 + 版本号尾标
 	var left_lbl := "开启新牌局" if resume_available else "继续牌局"
-	TarotRenderer.draw_ornate_panel(self, BTN_TITLE_CONTINUE, Color(0.12, 0.095, 0.068, 0.88 * cta_a), Color(0.05, 0.04, 0.03, 0.94 * cta_a), Color(CardData.COL_BRASS.r, CardData.COL_BRASS.g, CardData.COL_BRASS.b, 0.78 * cta_a), false)
-	TarotRenderer.draw_text_fit(self, font, BTN_TITLE_CONTINUE.get_center(), left_lbl, BTN_TITLE_CONTINUE.size.x - 16.0, 15, Color(CardData.COL_IVORY_LIGHT.r, CardData.COL_IVORY_LIGHT.g, CardData.COL_IVORY_LIGHT.b, 0.92 * cta_a), 11, 0.8)
-	var right_r := Rect2(VIEW_W - 208.0, 1172.0, 174.0, 48.0)
-	TarotRenderer.draw_ornate_panel(self, right_r, Color(0.12, 0.095, 0.068, 0.88 * cta_a), Color(0.05, 0.04, 0.03, 0.94 * cta_a), Color(CardData.COL_BRASS.r, CardData.COL_BRASS.g, CardData.COL_BRASS.b, 0.78 * cta_a), false)
-	TarotRenderer.draw_text_fit(self, font, right_r.get_center(), "设 置", right_r.size.x - 16.0, 15, Color(CardData.COL_IVORY_LIGHT.r, CardData.COL_IVORY_LIGHT.g, CardData.COL_IVORY_LIGHT.b, 0.92 * cta_a), 11, 0.8)
-	TarotRenderer.draw_text_outlined(self, font, Vector2(360.0, 1244.0), "v0.9.1 · ARCANA ZERO STUDIO", 11, Color(CardData.COL_BRASS_LIGHT.r, CardData.COL_BRASS_LIGHT.g, CardData.COL_BRASS_LIGHT.b, 0.62 * cta_a), Color(0.02, 0.015, 0.012, 0.8), 0.8)
+	TarotRenderer.draw_gothic_corner_button(self, BTN_TITLE_CONTINUE, title_bold_f, left_lbl, 16, cta_a, true)
+	var right_r := Rect2(524.0, 1176.0, 148.0, 44.0)
+	TarotRenderer.draw_gothic_corner_button(self, right_r, title_bold_f, "设 置", 16, cta_a, true)
+	TarotRenderer.draw_gothic_corner_flourish(self, Vector2(20.0, 1260.0), 1.0, -1.0, 0.56 * cta_a)
+	TarotRenderer.draw_gothic_corner_flourish(self, Vector2(700.0, 1260.0), -1.0, -1.0, 0.56 * cta_a)
+	TarotRenderer.draw_text_outlined(self, title_latin_f, Vector2(360.0, 1250.0), "v0.9.1 · ARCANA ZERO STUDIO", 11, Color(TarotRenderer.DS_MUTED.r, TarotRenderer.DS_MUTED.g, TarotRenderer.DS_MUTED.b, 0.88 * cta_a), Color(0.02, 0.015, 0.012, 0.86), 0.9)
 
 func _draw_engraved_divider(x0: float, x1: float, y: float, alpha: float = 0.48, with_wax: bool = false) -> void:
 	var mx := (x0 + x1) * 0.5
@@ -6480,7 +6651,7 @@ func _draw_card_pick_overlay() -> void:
 	draw_rect(Rect2(-380.0, -34.0, 760.0, 68.0), Color(0.46, 0.10, 0.11, 0.88), true)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	var hdr_r := Rect2(146.0, 166.0, 344.0, 78.0)
-	draw_rect(hdr_r.translated(Vector2(3.0, 5.0)), Color(0.0, 0.0, 0.0, 0.50), true)
+	draw_rect(Rect2(hdr_r.position + Vector2(3.0, 5.0), hdr_r.size), Color(0.0, 0.0, 0.0, 0.50), true)
 	draw_rect(hdr_r, Color(0.92, 0.86, 0.75, 0.98), true)
 	draw_rect(hdr_r, Color(0.58, 0.44, 0.24, 0.82), false, 1.6)
 	TarotRenderer.draw_text_outlined(self, font, hdr_r.get_center(), "战 后 择 牌", 42, Color(0.10, 0.07, 0.05, 1.0), Color(0.84, 0.68, 0.36, 0.25), 1.0)
@@ -6560,15 +6731,15 @@ func _draw_card_pick_overlay() -> void:
 				var bc := Vector2(rect.position.x + 58.0, rect.position.y + 4.0)
 				draw_set_transform(bc, -0.13, Vector2.ONE)
 				var br := Rect2(-58.0, -14.0, 116.0, 28.0)
-				draw_rect(br.translated(Vector2(2.0, 3.0)), Color(0.0, 0.0, 0.0, 0.45), true)
+				draw_rect(Rect2(br.position + Vector2(2.0, 3.0), br.size), Color(0.0, 0.0, 0.0, 0.45), true)
 				draw_rect(br, Color(0.62, 0.13, 0.13, 0.96) if badge_crimson else Color(0.90, 0.83, 0.68, 0.96), true)
 				draw_rect(br, CardData.COL_GOLD_BRIGHT if badge_crimson else Color(0.46, 0.34, 0.18, 0.85), false, 1.2)
 				TarotRenderer.draw_text_fit(self, font, Vector2.ZERO, badge_txt, 106.0, 13, CardData.COL_IVORY_LIGHT if badge_crimson else Color(0.11, 0.075, 0.045, 1.0), 10, 0.0)
 				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
-			var sub_r := Rect2(base_rect.position.x - 2.0, base_rect.end.y + 20.0, base_rect.size.x + 4.0, 32.0)
-			TarotRenderer.draw_sleek_pill(self, sub_r, Color(0.06, 0.045, 0.036, 0.92), Color(CardData.COL_GOLD_BRIGHT if is_h else CardData.COL_BRASS, 0.72), 0.96)
-			TarotRenderer.draw_text_fit(self, font, sub_r.get_center(), sub, sub_r.size.x - 14.0, 13, CardData.COL_GOLD_BRIGHT if is_h else CardData.COL_IVORY_LIGHT, 10, 0.7)
+			var card_sub_r := Rect2(base_rect.position.x - 2.0, base_rect.end.y + 20.0, base_rect.size.x + 4.0, 32.0)
+			TarotRenderer.draw_sleek_pill(self, card_sub_r, Color(0.06, 0.045, 0.036, 0.92), Color(CardData.COL_GOLD_BRIGHT if is_h else CardData.COL_BRASS, 0.72), 0.96)
+			TarotRenderer.draw_text_fit(self, font, card_sub_r.get_center(), sub, card_sub_r.size.x - 14.0, 13, CardData.COL_GOLD_BRIGHT if is_h else CardData.COL_IVORY_LIGHT, 10, 0.7)
 
 	# 底部撕纸跳过按钮（带克制胶带角）
 	var skip_hover := BTN_CARD_SKIP.has_point(hover_pos)
@@ -7346,12 +7517,13 @@ func _finish_prologue() -> void:
 		)
 
 func _prologue_card_rect(idx: int) -> Rect2:
-	var cw := 204.0
-	var ch := 352.0
-	var gap := 18.0
-	var sx := (VIEW_W - (3.0 * cw + 2.0 * gap)) * 0.5
-	var arc_y := 394.0 + (22.0 if idx != 1 else 0.0)
-	return Rect2(sx + float(idx) * (cw + gap), arc_y, cw, ch)
+	# 景深扇形三牌构图：中主牌放大居中略高，左右两牌后退微叠
+	if idx == 1:
+		return Rect2(224.0, 286.0, 272.0, 456.0)
+	elif idx == 0:
+		return Rect2(44.0, 358.0, 208.0, 354.0)
+	else:
+		return Rect2(468.0, 358.0, 208.0, 354.0)
 
 func _advance_prologue() -> void:
 	for pi in range(3):
@@ -7391,77 +7563,185 @@ func _draw_prologue_overlay() -> void:
 	if vfx != null:
 		vfx.draw_background_fx(self, VIEW_W, VIEW_H, global_time, 1, 28)
 
-	# 顶部无框烛火标题 + 跳过
-	_txt_center(Vector2(VIEW_W * 0.5, 118.0 + top_safe_lift), "序 章 · 揭 晓 三 张 秘 仪", 24, CardData.COL_GOLD_BRIGHT)
-	_draw_engraved_divider(152.0, VIEW_W - 152.0, 148.0 + top_safe_lift, 0.60, true)
-	TarotRenderer.draw_torn_strip_button(self, _top_safe_rect(BTN_PROLOGUE_SKIP), font, "跳过", 15, "parchment", true)
+	# 顶部无框双语仪式标题（贴合背景山花冠饰，移除多余分隔线与红点）
+	var pro_black_f := TarotRenderer.font_display_black()
+	var pro_bold_f := TarotRenderer.font_display_bold()
+	var pro_latin_f := TarotRenderer.font_latin_caps()
+	TarotRenderer.draw_text_outlined(self, pro_latin_f, Vector2(VIEW_W * 0.5, 92.0 + top_safe_lift), "CHAPTER 0 · 序章", 17, TarotRenderer.DS_GILDED_TEXT, Color(0.03, 0.02, 0.015, 0.92), 1.3)
+	TarotRenderer.draw_text_outlined(self, pro_latin_f, Vector2(VIEW_W * 0.5, 118.0 + top_safe_lift), "TAROT ROGUELIKE PRELUDE", 11, Color(TarotRenderer.DS_MUTED.r, TarotRenderer.DS_MUTED.g, TarotRenderer.DS_MUTED.b, 0.90), Color(0.03, 0.02, 0.015, 0.88), 0.9)
+	TarotRenderer.draw_gothic_corner_button(self, _top_safe_rect(BTN_PROLOGUE_SKIP), pro_bold_f, "跳 过", 14, 0.82, true)
 
 	var flipped_count := 0
-	for i in range(3):
-		if prologue_cards_flipped[i]:
+	var last_flipped_idx := -1
+	for k in range(3):
+		if prologue_cards_flipped[k]:
 			flipped_count += 1
+			last_flipped_idx = k
+
+	# 按 [0, 2, 1] 景深顺序绘制，保证中主牌永远叠压左右后景牌前方
+	var tilts := [-0.105, 0.115, 0.095]
+	var draw_order: Array[int] = [0, 2, 1]
+	for i: int in draw_order:
 		var card_def: Dictionary = PROLOGUE_ARCANA[i]
 		var r := _prologue_card_rect(i)
-		var bob := sin(global_time * 1.9 + float(i) * 1.3) * 4.5
+		var is_center: bool = (i == 1)
+		var bob := sin(global_time * 1.9 + float(i) * 1.3) * (4.0 if is_center else 2.5)
 		var center := r.get_center() + Vector2(0.0, bob)
 		var ft := prologue_card_flip_t[i]
 		var cos_x := absf(cos(ft * PI))
 		var scale_x := maxf(0.06, cos_x)
 		var show_face := (ft >= 0.5)
-		var is_next := (not prologue_cards_flipped[i] and i == flipped_count)
+		var is_next: bool = (not prologue_cards_flipped[i] and i == flipped_count)
+		var depth_tint := Color.WHITE if is_center else Color(0.84, 0.82, 0.80, 1.0)
 
-		# 牌面微斜弧度
-		var tilt := (float(i) - 1.0) * 0.055
-		if is_next:
-			var g_r := Rect2(center - Vector2(150.0, 210.0), Vector2(300.0, 420.0))
-			draw_texture_rect(VfxTextures.soft_glow(), g_r, false, Color(CardData.COL_GOLD_FX.r, CardData.COL_GOLD_FX.g, CardData.COL_GOLD_FX.b, 0.24 + 0.14 * sin(global_time * 4.2)))
+		var tilt: float = tilts[i]
+		# 中主牌或待翻焦点牌：暖金聚光辉光与金色星尘粒子
+		if is_center or is_next:
+			var g_mul := 1.15 if is_center else 0.95
+			var g_r := Rect2(center - r.size * 0.72 * g_mul, r.size * 1.44 * g_mul)
+			var g_alpha := (0.28 if is_center else 0.22) + 0.10 * sin(global_time * 3.8 + float(i))
+			draw_texture_rect(VfxTextures.soft_glow(), g_r, false, Color(TarotRenderer.DS_GILDED.r, TarotRenderer.DS_GILDED.g, TarotRenderer.DS_GILDED.b, g_alpha))
+			if is_center:
+				for si in range(10):
+					var fsi := float(si)
+					var sa := fsi * TAU / 10.0 + global_time * 0.35
+					var dist_x := r.size.x * 0.56 + sin(global_time * 1.4 + fsi) * 14.0
+					var dist_y := r.size.y * 0.44 + cos(global_time * 1.1 + fsi * 1.7) * 20.0
+					var sp := center + Vector2(cos(sa) * dist_x, sin(sa) * dist_y)
+					var spar_a := (0.40 + 0.50 * sin(global_time * 3.6 + fsi * 2.1))
+					draw_circle(sp, 1.8 + fmod(fsi, 2.0) * 0.8, Color(TarotRenderer.DS_GILDED_TEXT.r, TarotRenderer.DS_GILDED_TEXT.g, TarotRenderer.DS_GILDED_TEXT.b, spar_a))
+
 		draw_set_transform(center, tilt, Vector2(scale_x, 1.0))
 		var local_r := Rect2(-r.size * 0.5, r.size)
+		# 柔和投影增强立体层次
+		draw_rect(Rect2(local_r.position + Vector2(4.0, 12.0), local_r.size), Color(0.0, 0.0, 0.0, 0.52 if is_center else 0.44), true)
 		if not show_face:
-			TarotRenderer.draw_card_back(self, local_r, 0.55 if is_next else 0.12, 1.0)
-			TarotRenderer.draw_wax_seal(self, Vector2(0.0, 18.0), 22.0 if is_next else 18.0)
-			TarotRenderer.draw_text_outlined(self, font, Vector2(0.0, -96.0), str(card_def["roman"]), 26, CardData.COL_GOLD_BRIGHT, Color(0.04, 0.02, 0.02, 0.92), 1.6)
+			# 保持牌背花纹纯净，不再用大红火漆或大字遮挡原画纹饰
+			TarotRenderer.draw_card_back(self, local_r, 0.48 if is_next else 0.06, 1.0)
+			if not is_center:
+				draw_rect(local_r, Color(0.04, 0.03, 0.05, 0.24), true)
 			if is_next:
-				TarotRenderer.draw_text_outlined(self, font, Vector2(0.0, 118.0), "轻触翻开", 16, CardData.COL_GOLD_BRIGHT, Color(0.04, 0.02, 0.02, 0.92), 1.2)
+				draw_rect(local_r.grow(1.5), Color(TarotRenderer.DS_GILDED_TEXT.r, TarotRenderer.DS_GILDED_TEXT.g, TarotRenderer.DS_GILDED_TEXT.b, 0.72 + 0.22 * sin(global_time * 4.2)), false, 2.4)
 		else:
 			var acc: Color = card_def["accent"]
-			# 先绘制满版金箔塔罗底框，再将人物/秘仪原画绘于内窗之上（避免实心底框遮挡原画）
 			var frame_tex := TarotRenderer.get_tex("res://assets/ui/frame_unit.png")
-			draw_rect(local_r, Color(0.075, 0.056, 0.044, 0.98), true)
-			if frame_tex != null:
-				draw_texture_rect(frame_tex, local_r, false, Color(1.0, 0.94, 0.82, 0.96))
-			else:
-				TarotRenderer.draw_brass_frame(self, local_r, 2.2, acc, true)
-			var art_r := Rect2(-local_r.size.x * 0.38, -local_r.size.y * 0.32, local_r.size.x * 0.76, local_r.size.y * 0.45)
-			draw_rect(art_r, Color(0.05, 0.036, 0.030, 0.96), true)
+			# 外层鎏金辉光边
+			if is_center:
+				draw_rect(local_r.grow(2.5), Color(TarotRenderer.DS_GILDED_TEXT.r, TarotRenderer.DS_GILDED_TEXT.g, TarotRenderer.DS_GILDED_TEXT.b, 0.78), false, 3.0)
+			draw_rect(local_r, Color(0.08, 0.065, 0.05, 0.99), true)
+			# 高清原画大比例铺展（贴合卡面比例消除上下黑边）
+			var art_r := Rect2(-local_r.size.x * 0.44, -local_r.size.y * 0.44, local_r.size.x * 0.88, local_r.size.y * 0.88)
 			var art_id := str(card_def["card"])
 			var ctex := TarotRenderer.get_tex("res://assets/cards/%s.png" % art_id)
 			if ctex == null:
 				ctex = TarotRenderer.unit_texture(art_id, 2)
 			if ctex != null:
-				TarotRenderer.draw_tex_aspect_fill(self, ctex, art_r, Color(1.04, 1.0, 0.94, 1.0), 0.35, 1.05)
+				TarotRenderer.draw_tex_aspect_fill(self, ctex, art_r, Color(depth_tint.r * 1.04, depth_tint.g * 1.01, depth_tint.b * 0.96, 1.0), 0.32, 1.06)
 			else:
-				TarotRenderer.draw_guardian(self, art_r.get_center(), art_id, 2, 0.0, 0.0, 128.0, global_time, Vector2.ZERO)
-			draw_rect(art_r, Color(acc.r, acc.g, acc.b, 0.85), false, 1.8)
-			# 顶部卡名黑曜暗底胶囊 + 底部铭文暗底承托
-			var top_lbl_r := Rect2(-local_r.size.x * 0.42, -local_r.size.y * 0.465, local_r.size.x * 0.84, 24.0)
-			TarotRenderer.draw_sleek_pill(self, top_lbl_r, Color(0.04, 0.026, 0.020, 0.90), Color(acc.r, acc.g, acc.b, 0.65), 0.95)
-			draw_rect(Rect2(-local_r.size.x * 0.44, local_r.size.y * 0.14, local_r.size.x * 0.88, local_r.size.y * 0.30), Color(0.04, 0.028, 0.022, 0.90), true)
-			TarotRenderer.draw_text_outlined(self, font, top_lbl_r.get_center(), "%s · %s" % [str(card_def["roman"]), str(card_def["title"])], 14, CardData.COL_GOLD_BRIGHT, Color(0.04, 0.02, 0.02, 0.96), 1.4)
-			TarotRenderer.draw_text_fit(self, font, Vector2(0.0, local_r.size.y * 0.23), str(card_def["inscription"]), local_r.size.x - 24.0, 16, CardData.COL_IVORY_LIGHT, 11, 1.0)
-			TarotRenderer.draw_text_fit(self, font, Vector2(0.0, local_r.size.y * 0.36), str(card_def["sub"]), local_r.size.x - 26.0, 11, Color(acc.r, acc.g, acc.b, 0.92), 9, 0.6)
+				TarotRenderer.draw_guardian(self, art_r.get_center(), art_id, 2, 0.0, 0.0, 150.0, global_time, Vector2.ZERO)
+			# 叠加新艺术鎏金花框（仅作为装饰边）
+			draw_rect(art_r, Color(TarotRenderer.DS_GILDED.r, TarotRenderer.DS_GILDED.g, TarotRenderer.DS_GILDED.b, 0.86), false, 2.0)
+			if frame_tex != null:
+				draw_rect(local_r, Color(TarotRenderer.DS_GILDED.r, TarotRenderer.DS_GILDED.g, TarotRenderer.DS_GILDED.b, 0.88), false, 2.4)
+				draw_rect(local_r.grow(-5.0), Color(acc.r, acc.g, acc.b, 0.52), false, 1.1)
+			else:
+				TarotRenderer.draw_brass_frame(self, local_r, 2.2, acc, true)
+			# 顶部窄羊皮金边名条：罗马数字 · 牌名
+			var top_lbl_r := Rect2(-local_r.size.x * 0.38, -local_r.size.y * 0.468, local_r.size.x * 0.76, 26.0 if is_center else 22.0)
+			draw_rect(top_lbl_r, Color(0.92, 0.87, 0.76, 0.96), true)
+			draw_rect(top_lbl_r, Color(0.32, 0.24, 0.14, 0.90), false, 1.3)
+			TarotRenderer.draw_text_heavy_fit(self, pro_bold_f, top_lbl_r.get_center(), "%s · %s" % [str(card_def["roman"]), str(card_def["title"]).replace(" ", "")], top_lbl_r.size.x - 10.0, 14 if is_center else 12, TarotRenderer.DS_INK_DARK, 10, 0.0)
+			# 底部典雅羊皮米白燕尾缎带铭牌（彻底移除丑陋黑底三行小字）
+			var rib_w := local_r.size.x * 0.72
+			var rib_h := 36.0 if is_center else 30.0
+			var rib_y := local_r.size.y * 0.335
+			var rib_r := Rect2(-rib_w * 0.5, rib_y - rib_h * 0.5, rib_w, rib_h)
+			var tail := 12.0
+			for side: float in [-1.0, 1.0]:
+				var ex := rib_r.position.x if side < 0.0 else rib_r.end.x
+				var wing_pts := PackedVector2Array([
+					Vector2(ex, rib_r.position.y + 3.0),
+					Vector2(ex + side * tail, rib_r.position.y + 7.0),
+					Vector2(ex + side * (tail * 0.45), rib_y),
+					Vector2(ex + side * tail, rib_r.end.y - 7.0),
+					Vector2(ex, rib_r.end.y - 3.0),
+				])
+				draw_colored_polygon(wing_pts, Color(0.76, 0.67, 0.50, 0.96))
+				draw_polyline(PackedVector2Array([wing_pts[0], wing_pts[1], wing_pts[2], wing_pts[3], wing_pts[4]]), Color(0.32, 0.24, 0.14, 0.90), 1.2, true)
+			draw_rect(Rect2(rib_r.position + Vector2(0.0, 3.0), rib_r.size), Color(0.0, 0.0, 0.0, 0.40), true)
+			draw_rect(rib_r, Color(0.93, 0.88, 0.76, 0.98), true)
+			draw_rect(rib_r, Color(0.42, 0.30, 0.16, 0.92), false, 1.5)
+			draw_rect(rib_r.grow(-2.5), Color(TarotRenderer.DS_GILDED.r, TarotRenderer.DS_GILDED.g, TarotRenderer.DS_GILDED.b, 0.65), false, 0.9)
+			var clean_name := str(card_def["title"]).replace(" ", "")
+			TarotRenderer.draw_text_heavy_fit(self, pro_bold_f, rib_r.get_center(), clean_name, rib_r.size.x - 14.0, 20 if is_center else 16, TarotRenderer.DS_INK_DARK, 12, 0.0)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
-	# 无框烟雾提示 / 按碎火漆印开局
-	if flipped_count < 3:
-		var guide_txt := "轻触或依次翻开三张秘仪牌（%d / 3）" % flipped_count
-		TarotRenderer.draw_smoke_whisper(self, font, Vector2(VIEW_W * 0.5, 868.0), guide_txt, 17, 0.92)
-	else:
-		TarotRenderer.draw_smoke_whisper(self, font, Vector2(VIEW_W * 0.5, 848.0), "「命运三牌已显，按碎火漆入座。」", 18, 0.96)
-		var seal_btn := Rect2(166.0, 922.0, 388.0, 76.0)
-		var pulse := 0.65 + 0.35 * sin(global_time * 4.5)
-		var seal_lbl := "火漆碎裂中..." if prologue_seal_crushed else "按 碎 火 漆 · 入 座"
-		TarotRenderer.draw_torn_strip_button(self, seal_btn, font, seal_lbl, 23, "crimson", not prologue_seal_crushed, pulse)
+	# 无框碑文语录区（居中渲染于三牌与底部羊皮卷轴之间）
+	var quote_txt := "「逆命翻覆，终局将启」"
+	if flipped_count > 0 and flipped_count < 3 and last_flipped_idx >= 0:
+		quote_txt = "「%s」" % str(PROLOGUE_ARCANA[last_flipped_idx]["inscription"])
+	var sub_txt := "PROLOGUE · THE FOOL'S RECKONING" if flipped_count >= 3 else ("PROLOGUE · THE FOOL'S RECKONING (%d/3)" % flipped_count)
+	TarotRenderer.draw_text_outlined(self, pro_bold_f, Vector2(VIEW_W * 0.5, 874.0), quote_txt, 28, TarotRenderer.DS_PARCHMENT, Color(0.02, 0.015, 0.012, 0.92), 1.6)
+	TarotRenderer.draw_text_outlined(self, pro_latin_f, Vector2(VIEW_W * 0.5, 914.0), sub_txt, 12, Color(TarotRenderer.DS_MUTED.r, TarotRenderer.DS_MUTED.g, TarotRenderer.DS_MUTED.b, 0.92), Color(0.02, 0.015, 0.012, 0.90), 1.0)
+
+	# 底部全宽陈旧撕裂羊皮卷轴 + 顶部正中超大猩红火漆大章（常驻消除底部黑洞）
+	var scroll_r := Rect2(-12.0, 1020.0, VIEW_W + 24.0, 272.0)
+	var scroll_poly := PackedVector2Array()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 407
+	var top_steps := 38
+	for si in range(top_steps + 1):
+		var u := float(si) / float(top_steps)
+		var sx := lerpf(scroll_r.position.x, scroll_r.end.x, u)
+		var sy := scroll_r.position.y + rng.randf_range(-10.0, 11.0)
+		scroll_poly.append(Vector2(sx, sy))
+	scroll_poly.append(Vector2(scroll_r.end.x, scroll_r.end.y))
+	scroll_poly.append(Vector2(scroll_r.position.x, scroll_r.end.y))
+	# 顶部撕裂阴影
+	var sh_poly := PackedVector2Array()
+	for p in scroll_poly:
+		sh_poly.append(p + Vector2(0.0, -7.0))
+	draw_colored_polygon(sh_poly, Color(0.0, 0.0, 0.0, 0.55))
+	# 羊皮纸米白渐变填充 + 做旧纤维斑纹
+	draw_colored_polygon(scroll_poly, Color("EDE3CE"))
+	# 底部羊皮纸底部柔和做旧暗边 + 低调纤维斑点（消除明显大圆圈波点感）
+	var c_s_top := Color(0.78, 0.69, 0.54, 0.0)
+	var c_s_bot := Color(0.68, 0.56, 0.40, 0.28)
+	draw_polygon(
+		PackedVector2Array([Vector2(0.0, 1140.0), Vector2(VIEW_W, 1140.0), Vector2(VIEW_W, 1285.0), Vector2(0.0, 1285.0)]),
+		PackedColorArray([c_s_top, c_s_top, c_s_bot, c_s_bot])
+	)
+	for fi in range(28):
+		var fx := rng.randf_range(16.0, VIEW_W - 16.0)
+		var fy := rng.randf_range(1038.0, 1265.0)
+		var fr := rng.randf_range(1.2, 4.5)
+		draw_circle(Vector2(fx, fy), fr, Color(0.42, 0.30, 0.16, rng.randf_range(0.06, 0.14)))
+	# 内嵌双线暗金哥特装饰框 + 四角铆钉
+	var inner_box := Rect2(24.0, 1054.0, VIEW_W - 48.0, 206.0)
+	draw_rect(inner_box, Color(0.38, 0.28, 0.16, 0.62), false, 1.8)
+	draw_rect(inner_box.grow(-6.0), Color(0.46, 0.34, 0.18, 0.42), false, 1.0)
+	for rc: Vector2 in [
+		Vector2(inner_box.position.x + 12.0, inner_box.position.y + 12.0),
+		Vector2(inner_box.end.x - 12.0, inner_box.position.y + 12.0),
+		Vector2(inner_box.position.x + 12.0, inner_box.end.y - 12.0),
+		Vector2(inner_box.end.x - 12.0, inner_box.end.y - 12.0),
+	]:
+		draw_circle(rc, 3.6, Color(0.42, 0.32, 0.18, 0.85))
+		draw_circle(rc, 1.6, Color(0.92, 0.84, 0.64, 0.85))
+	# 顶部撕裂口正中超大猩红火漆大章
+	var all_done := (flipped_count >= 3)
+	var seal_pulse := 0.6 + 0.4 * sin(global_time * 4.5)
+	if all_done and not prologue_seal_crushed:
+		_soft_pool(Vector2(360.0, 1024.0), Vector2(180.0, 180.0), Color(TarotRenderer.DS_WAX_BRIGHT.r, TarotRenderer.DS_WAX_BRIGHT.g, TarotRenderer.DS_WAX_BRIGHT.b, 0.28 * seal_pulse))
+	TarotRenderer.draw_wax_seal(self, Vector2(360.0, 1024.0), 46.0)
+	# 卷轴居中大标题与英文副标
+	var cta_main := "轻触翻牌 · 揭晓秘仪"
+	var cta_sub := "TAP CARDS TO REVEAL · %d / 3" % flipped_count
+	if all_done:
+		cta_main = "火漆碎裂中..." if prologue_seal_crushed else "碾碎火漆 · 入局"
+		cta_sub = "BREAK THE SEAL · ENTER THE GAME"
+	TarotRenderer.draw_text_heavy_fit(self, pro_black_f, Vector2(360.0, 1144.0), cta_main, 600.0, 48, TarotRenderer.DS_INK_DARK, 28, 0.0)
+	TarotRenderer.draw_text_heavy_fit(self, pro_latin_f, Vector2(360.0, 1202.0), cta_sub, 580.0, 14, Color(0.24, 0.18, 0.12, 0.90), 10, 0.0)
 
 func _pact_card_rect(idx: int) -> Rect2:
 	var cw := 204.0
@@ -7490,7 +7770,7 @@ func _draw_pact_pick_overlay() -> void:
 
 	# 顶部克制古旧羊皮撕纸标题匾 + 暗金 PACT OF ZERO 副签
 	var hdr_r := Rect2(104.0, 134.0, 512.0, 80.0)
-	draw_rect(hdr_r.translated(Vector2(0.0, 6.0)), Color(0.0, 0.0, 0.0, 0.52), true)
+	draw_rect(Rect2(hdr_r.position + Vector2(0.0, 6.0), hdr_r.size), Color(0.0, 0.0, 0.0, 0.52), true)
 	draw_rect(hdr_r, Color(0.88, 0.81, 0.68, 0.97), true)
 	draw_rect(hdr_r, Color(0.48, 0.36, 0.18, 0.86), false, 1.8)
 	# 左右黑胶带固定角
@@ -7767,7 +8047,7 @@ func _draw_archive_overlay() -> void:
 	TarotRenderer.draw_text_fit(self, font, p1.get_center(), "✦ %d" % stardust, p1.size.x - 14.0, 14, CardData.COL_IVORY_LIGHT, 11, 0.8)
 	var p2 := Rect2(412.0, pill_y, 104.0, 34.0)
 	TarotRenderer.draw_sleek_pill(self, p2, Color(0.08, 0.072, 0.085, 0.92), Color(0.58, 0.42, 0.88, 0.62), 0.95)
-	TarotRenderer.draw_text_fit(self, font, p2.get_center(), "◆ %d" % maxi(best_wave * 120 + total_runs * 45, 420), p2.size.x - 14.0, 14, Color(0.84, 0.76, 1.0, 1.0), 11, 0.8)
+	TarotRenderer.draw_text_fit(self, font, p2.get_center(), "◆ %d" % maxi(highest_wave * 120 + race_matches * 45, 420), p2.size.x - 14.0, 14, Color(0.84, 0.76, 1.0, 1.0), 11, 0.8)
 	var p3 := Rect2(524.0, pill_y, 124.0, 34.0)
 	TarotRenderer.draw_sleek_pill(self, p3, Color(0.11, 0.062, 0.068, 0.92), Color(CardData.COL_WAX_LIGHT.r, CardData.COL_WAX_LIGHT.g, CardData.COL_WAX_LIGHT.b, 0.65), 0.95)
 	TarotRenderer.draw_text_fit(self, font, p3.get_center(), "厄兆: %d阶" % calamity_level, p3.size.x - 12.0, 13, CardData.COL_IVORY_LIGHT, 10, 0.8)
@@ -8166,7 +8446,7 @@ func _draw_workshop_overlay() -> void:
 			continue
 		var cr := _workshop_card_rect(wi)
 		var cid := workshop_cards[wi]
-		var is_center := (wi == 1)
+		var is_center: bool = (wi == 1)
 		if workshop_bought[wi]:
 			draw_rect(cr, Color(0.09, 0.08, 0.07, 0.86), true)
 			draw_rect(cr, Color(0.48, 0.38, 0.22, 0.72), false, 1.8)

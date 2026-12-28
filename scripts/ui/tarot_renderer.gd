@@ -5,7 +5,85 @@ const BoardFigures = preload("res://scripts/ui/figure_cache.gd")
 
 const CardShowcase = preload("res://scripts/ui/card_showcase.gd")
 
+# ── Global Design System Tokens (silent-table-ui-design-system.html) ─────────
+# 严守三层明度纪律：底层压黑 ≤ 18%，最高亮度让给火漆暗牌、3★ 觉醒边缘光与核心 CTA。
+const DS_OBSIDIAN := Color("0B0C10")       # 深渊曜石（底层背景、四角暗角、主城深空）
+const DS_PAPER := Color("0E1014")          # 深空底板
+const DS_SLATE := Color("151820")          # 灰雾石板（暗面主容器）
+const DS_SLATE_ALT := Color("1A1D24")      # 灰雾石板亮面（棋盘格底、次级胶囊）
+const DS_GILDED := Color("E5B85B")         # 鎏金星轨（边框、高亮、主焦点）
+const DS_GILDED_TEXT := Color("F2CC7B")    # 鎏金亮字（标题、强调数值）
+const DS_WAX := Color("C83E3B")            # 封蜡猩红（火漆印、警报、高危按钮）
+const DS_WAX_BRIGHT := Color("D94A4A")     # 猩红高光
+const DS_WAX_TEXT := Color("F27979")       # 猩红警示字
+const DS_PARCHMENT := Color("EAE0CC")      # 陈旧羊皮（撕裂纸按钮底、碑文）
+const DS_INK_LIGHT := Color("F3EDE2")      # 主浅墨字
+const DS_INK_SECONDARY := Color("D8D0C3")  # 次浅墨字
+const DS_MUTED := Color("A39B8F")          # 辅助说明灰
+const DS_INK_DARK := Color("120E0B")       # 羊皮纸上的厚重深墨字
+const DS_HAIRLINE := Color(0.953, 0.929, 0.886, 0.14) # 14% 暖白分隔细线
+const DS_BRONZE_TOP := Color("A58E61")     # 古铜卷轴铭牌上沿
+const DS_BRONZE_BOT := Color("76623E")     # 古铜卷轴铭牌下沿
+const DS_ARCANA_PURPLE := Color("6B4CE6")  # 灵力秘晶紫
+
+# 字体层级与触控/布局硬指标（720×1280 逻辑画布）
+const FONT_SERIF_PATH := "res://assets/fonts/NotoSerifSC-VF.ttf"
+const FONT_LATIN_PATH := "res://assets/fonts/Cinzel-VF.ttf"
+const FONT_FALLBACK_PATH := "res://assets/fonts/LXGWWenKaiLite-Medium.ttf"
+const OPENTYPE_WGHT_TAG := 2003265652  # TextServer.name_to_tag("wght")
+const DS_FONT_HERO := 40
+const DS_FONT_H1 := 32
+const DS_FONT_H2 := 24
+const DS_FONT_H3 := 18
+const DS_FONT_BODY := 15
+const DS_FONT_CAPTION := 12
+const DS_FONT_NUM := 16
+const DS_NAV_BAR_H := 108.0
+const DS_TOUCH_MIN := 88.0
+
+static var _font_cache: Dictionary = {}
 static var _tex_cache: Dictionary = {}
+
+# 构建「Cinzel（英文/罗马数字）+ Noto Serif SC（中文/标点）」多字重复合字体
+static func _make_composite_font(latin_wght: int, cn_wght: int, glyph_spacing: int = 0) -> Font:
+	var key := "%d_%d_%d" % [latin_wght, cn_wght, glyph_spacing]
+	if _font_cache.has(key):
+		return _font_cache[key] as Font
+	var latin_ff := load(FONT_LATIN_PATH) as FontFile
+	var serif_ff := load(FONT_SERIF_PATH) as FontFile
+	if latin_ff == null or serif_ff == null:
+		var fb := load(FONT_FALLBACK_PATH) as Font
+		_font_cache[key] = fb
+		return fb
+	var cn_var := FontVariation.new()
+	cn_var.base_font = serif_ff
+	cn_var.variation_opentype = {OPENTYPE_WGHT_TAG: cn_wght}
+	if glyph_spacing != 0:
+		cn_var.spacing_glyph = glyph_spacing
+	var main_var := FontVariation.new()
+	main_var.base_font = latin_ff
+	main_var.variation_opentype = {OPENTYPE_WGHT_TAG: latin_wght}
+	if glyph_spacing != 0:
+		main_var.spacing_glyph = glyph_spacing
+	main_var.fallbacks = [cn_var]
+	_font_cache[key] = main_var
+	return main_var
+
+# 超粗宋黑标题体（Cinzel 700 + Noto Serif SC 900）：主标题、火漆卷轴主 CTA
+static func font_display_black() -> Font:
+	return _make_composite_font(700, 900, 0)
+
+# 粗宋体标题（Cinzel 700 + Noto Serif SC 700）：波次、卡牌名、按钮、碑文
+static func font_display_bold() -> Font:
+	return _make_composite_font(700, 700, 0)
+
+# 中粗宋体正文（Cinzel 600 + Noto Serif SC 500）：全游戏默认正文字体
+static func font_body_serif() -> Font:
+	return _make_composite_font(600, 500, 0)
+
+# 宽字距古典罗马衬线副标（Cinzel 600 + Noto Serif SC 500, spacing=2）
+static func font_latin_caps() -> Font:
+	return _make_composite_font(600, 500, 2)
 static var _mesh_indices: PackedInt32Array = PackedInt32Array()
 static var _mesh_pts: PackedVector2Array = PackedVector2Array()
 static var _mesh_uvs: PackedVector2Array = PackedVector2Array()
@@ -2316,7 +2394,7 @@ static func _torn_paper_poly(rect: Rect2, seed_val: int = 17, jagged: float = 4.
 	return pts
 
 
-static func draw_torn_strip_button(ci: CanvasItem, rect: Rect2, font: Font, label: String, font_size: int = 22, style: String = "crimson", enabled: bool = true, glow: float = 0.0, alpha: float = 1.0) -> void:
+static func draw_torn_strip_button(ci: CanvasItem, rect: Rect2, font: Font, label: String, font_size: int = 22, style: String = "crimson", enabled: bool = true, glow: float = 0.0, alpha: float = 1.0, seal_pos: String = "left", sub_label: String = "") -> void:
 	var hov := enabled and _button_hover(ci, rect)
 	var draw_r := rect
 	if hov:
@@ -2325,24 +2403,42 @@ static func draw_torn_strip_button(ci: CanvasItem, rect: Rect2, font: Font, labe
 	if cta_tex != null and style == "crimson" and enabled:
 		var tex_r := draw_r.grow_individual(24.0, 20.0, 24.0, 20.0)
 		if glow > 0.02:
-			ci.draw_rect(draw_r.grow(4.0), Color(0.86, 0.24, 0.18, 0.14 * glow * alpha), true)
+			ci.draw_rect(draw_r.grow(4.0), Color(DS_WAX.r, DS_WAX.g, DS_WAX.b, 0.14 * glow * alpha), true)
 		var tint := Color(1.06, 1.03, 0.98, alpha) if hov else Color(0.98, 0.96, 0.92, alpha)
 		ci.draw_texture_rect(cta_tex, tex_r, false, tint)
-		var seal_r := clampf(draw_r.size.y * 0.50, 18.0, 36.0)
-		draw_wax_seal(ci, Vector2(draw_r.position.x + 12.0, draw_r.get_center().y - 2.0), seal_r)
-		var ink_col := Color(0.11, 0.06, 0.04, alpha)
+		if seal_pos == "bottom_center":
+			draw_masking_tape(ci, Vector2(draw_r.position.x + 14.0, draw_r.position.y + 18.0), Vector2(54.0, 14.0), -0.58, 0.72 * alpha, Color(0.84, 0.68, 0.36, 0.78))
+			draw_masking_tape(ci, Vector2(draw_r.end.x - 16.0, draw_r.end.y - 16.0), Vector2(58.0, 14.0), -0.58, 0.72 * alpha, Color(0.84, 0.68, 0.36, 0.78))
+			var inner_r := draw_r.grow_individual(-14.0, -10.0, -14.0, -10.0)
+			ci.draw_rect(inner_r, Color(0.56, 0.42, 0.22, 0.56 * alpha), false, 1.2)
+			ci.draw_rect(inner_r.grow(-3.0), Color(0.56, 0.42, 0.22, 0.30 * alpha), false, 0.9)
+		if seal_pos == "left":
+			draw_wax_seal(ci, Vector2(draw_r.position.x + 18.0, draw_r.position.y + 18.0), clampf(draw_r.size.y * 0.44, 24.0, 42.0))
+		elif seal_pos == "bottom_center":
+			draw_wax_seal(ci, Vector2(draw_r.get_center().x, draw_r.end.y + 1.0), clampf(draw_r.size.y * 0.40, 30.0, 40.0))
+		elif seal_pos == "top_center":
+			draw_wax_seal(ci, Vector2(draw_r.get_center().x, draw_r.position.y - 2.0), clampf(draw_r.size.y * 0.36, 26.0, 36.0))
+		var ink_col := Color(DS_INK_DARK.r, DS_INK_DARK.g, DS_INK_DARK.b, alpha)
 		var sub_map := {
 			"开启第零牌局": "START THE ZERO HAND",
 			"碾碎火漆 · 入局": "BREAK THE SEAL · ENTER",
 			"押下筹码 · 迎战": "PLACE CHIPS · ENGAGE",
 			"再开牌局": "NEW ZERO HAND",
 		}
-		var sub_en := str(sub_map.get(label, ""))
+		var sub_en := sub_label if sub_label != "" else str(sub_map.get(label, ""))
 		var has_sub := sub_en != ""
-		var title_off := Vector2(14.0, -7.0 if has_sub else 0.0)
-		draw_text_fit(ci, font, draw_r.get_center() + title_off, label, draw_r.size.x - 74.0, font_size, ink_col, 13, 0.0)
+		var x_shift := 14.0 if seal_pos == "left" else 0.0
+		var y_shift := -7.0 if has_sub else (-5.0 if seal_pos == "bottom_center" else 0.0)
+		var max_tw := draw_r.size.x - (74.0 if seal_pos == "left" else 42.0)
+		var title_font := font_display_black()
+		var sub_font := font_latin_caps()
+		if title_font == null:
+			title_font = font
+		if sub_font == null:
+			sub_font = font
+		draw_text_heavy_fit(ci, title_font, draw_r.get_center() + Vector2(x_shift, y_shift), label, max_tw, font_size, ink_col, 13, 0.0)
 		if has_sub:
-			draw_text_fit(ci, font, draw_r.get_center() + Vector2(14.0, 16.0), sub_en, draw_r.size.x - 84.0, 11, Color(0.36, 0.24, 0.16, 0.88 * alpha), 9, 0.0)
+			draw_text_fit(ci, sub_font, draw_r.get_center() + Vector2(x_shift, 20.0), sub_en, max_tw - 10.0, 11, Color(0.30, 0.20, 0.12, 0.90 * alpha), 9, 0.0)
 		return
 	var seed_val := int(rect.position.x * 0.37 + rect.position.y * 0.71) + label.length() * 13
 	var poly := _torn_paper_poly(draw_r, seed_val, 3.8)
@@ -2355,30 +2451,25 @@ static func draw_torn_strip_button(ci: CanvasItem, rect: Rect2, font: Font, labe
 	var fill_col: Color
 	var edge_col: Color
 	var txt_col: Color
-	var out_col: Color
 	if not enabled:
 		fill_col = Color(0.18, 0.16, 0.14, 0.72 * alpha)
 		edge_col = Color(0.36, 0.32, 0.28, 0.55 * alpha)
 		txt_col = Color(0.56, 0.52, 0.46, 0.75 * alpha)
-		out_col = Color(0.03, 0.02, 0.02, 0.75 * alpha)
 	elif style == "parchment":
 		fill_col = Color(0.92, 0.88, 0.80, 0.96 * alpha) if not hov else Color(0.97, 0.93, 0.85, 0.98 * alpha)
 		edge_col = Color(0.72, 0.62, 0.46, 0.92 * alpha)
-		txt_col = Color(0.10, 0.07, 0.05, alpha)
-		out_col = Color(0.96, 0.92, 0.84, 0.35 * alpha)
+		txt_col = Color(DS_INK_DARK.r, DS_INK_DARK.g, DS_INK_DARK.b, alpha)
 	elif style == "gold":
 		fill_col = Color(0.24, 0.18, 0.10, 0.96 * alpha) if not hov else Color(0.32, 0.24, 0.13, 0.98 * alpha)
-		edge_col = Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, 0.95 * alpha)
-		txt_col = Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, alpha)
-		out_col = Color(0.04, 0.03, 0.02, 0.92 * alpha)
+		edge_col = Color(DS_GILDED_TEXT.r, DS_GILDED_TEXT.g, DS_GILDED_TEXT.b, 0.95 * alpha)
+		txt_col = Color(DS_GILDED_TEXT.r, DS_GILDED_TEXT.g, DS_GILDED_TEXT.b, alpha)
 	else: # crimson wax strip
 		fill_col = Color(0.56, 0.13, 0.12, 0.97 * alpha) if not hov else Color(0.72, 0.19, 0.17, 0.99 * alpha)
 		edge_col = Color(0.92, 0.74, 0.48, 0.86 * alpha)
-		txt_col = Color(0.98, 0.94, 0.86, alpha)
-		out_col = Color(0.08, 0.02, 0.02, 0.92 * alpha)
+		txt_col = Color(DS_INK_LIGHT.r, DS_INK_LIGHT.g, DS_INK_LIGHT.b, alpha)
 
 	if enabled and glow > 0.02:
-		var glow_c := Color(0.86, 0.24, 0.20, 0.22 * glow * alpha) if style == "crimson" else Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, 0.20 * glow * alpha)
+		var glow_c := Color(0.86, 0.24, 0.20, 0.22 * glow * alpha) if style == "crimson" else Color(DS_GILDED_TEXT.r, DS_GILDED_TEXT.g, DS_GILDED_TEXT.b, 0.20 * glow * alpha)
 		var g_poly := _torn_paper_poly(draw_r.grow(5.5), seed_val, 4.6)
 		ci.draw_colored_polygon(g_poly, glow_c)
 
@@ -2389,10 +2480,190 @@ static func draw_torn_strip_button(ci: CanvasItem, rect: Rect2, font: Font, labe
 	var closed := PackedVector2Array(poly)
 	closed.append(poly[0])
 	ci.draw_polyline(closed, edge_col, 1.8 if hov else 1.3, true)
-	if style == "crimson" and enabled:
+	if style == "crimson" and enabled and seal_pos == "left":
 		draw_wax_seal(ci, Vector2(draw_r.position.x + 28.0, draw_r.get_center().y), minf(11.0, draw_r.size.y * 0.22))
 		draw_diamond(ci, Vector2(draw_r.end.x - 24.0, draw_r.get_center().y), 4.2, edge_col)
 	draw_text_fit(ci, font, draw_r.get_center(), label, draw_r.size.x - 54.0, font_size, txt_col, 12, 1.1 if style != "parchment" else 0.0)
+
+
+# 厚重宋体标题渲染（使用真实 NotoSerifSC 900/700 矢量字形，默认零重影糊边）
+static func draw_text_heavy(ci: CanvasItem, font: Font, center: Vector2, text: String, font_size: int, col: Color, weight: float = 0.0) -> void:
+	if font == null or text == "":
+		return
+	var sz := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
+	var pos := Vector2(center.x - sz.x * 0.5, center.y + font.get_ascent(font_size) * 0.5 - font.get_descent(font_size) * 0.35)
+	if weight > 0.05:
+		for off: Vector2 in [Vector2(-weight, 0.0), Vector2(weight, 0.0), Vector2(0.0, weight * 0.72), Vector2(0.0, -weight * 0.45)]:
+			ci.draw_string(font, pos + off, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(col.r, col.g, col.b, col.a * 0.72))
+	ci.draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, col)
+
+
+static func draw_text_heavy_fit(ci: CanvasItem, font: Font, center: Vector2, text: String, max_width: float, font_size: int, col: Color, min_size: int = 12, weight: float = 0.0) -> void:
+	if font == null or text == "":
+		return
+	var sz_i := font_size
+	while sz_i > min_size and font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, sz_i).x > max_width:
+		sz_i -= 1
+	draw_text_heavy(ci, font, center, text, sz_i, col, weight)
+
+
+# 不规则毛边撕裂羊皮纸块（用于标题拼贴、副标题铭牌与卷轴）
+static func draw_torn_paper_rect(ci: CanvasItem, rect: Rect2, fill_col: Color, rim_col: Color, seed_val: int = 17, jagged: float = 4.2, shadow_offset: Vector2 = Vector2(3.0, 5.5), alpha: float = 1.0, gold_edge_accent: bool = false) -> void:
+	if alpha <= 0.01 or rect.size.x <= 4.0 or rect.size.y <= 4.0:
+		return
+	var poly := _torn_paper_poly(rect, seed_val, jagged)
+	if shadow_offset.length_squared() > 0.01:
+		var sh := PackedVector2Array()
+		for p in poly:
+			sh.append(p + shadow_offset)
+		ci.draw_colored_polygon(sh, Color(0.0, 0.0, 0.0, 0.50 * alpha))
+	ci.draw_colored_polygon(poly, Color(fill_col.r, fill_col.g, fill_col.b, fill_col.a * alpha))
+	# 纸张纤维暗斑与微折痕
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_val * 31 + 7
+	for k in range(5):
+		var fx := rng.randf_range(rect.position.x + 8.0, rect.end.x - 8.0)
+		var fy := rng.randf_range(rect.position.y + 8.0, rect.end.y - 8.0)
+		var fr := rng.randf_range(4.0, minf(rect.size.x, rect.size.y) * 0.24)
+		ci.draw_circle(Vector2(fx, fy), fr, Color(0.38, 0.28, 0.16, rng.randf_range(0.03, 0.075) * alpha))
+	ci.draw_rect(Rect2(rect.position + Vector2(6.0, 5.0), Vector2(rect.size.x - 12.0, rect.size.y * 0.36)), Color(1.0, 0.98, 0.92, 0.14 * alpha), true)
+	var closed := PackedVector2Array(poly)
+	closed.append(poly[0])
+	ci.draw_polyline(closed, Color(rim_col.r, rim_col.g, rim_col.b, rim_col.a * alpha), 1.4, true)
+	if gold_edge_accent and poly.size() > 6:
+		# 局部做旧金箔撕边（右缘与底缘）
+		var n := poly.size()
+		var seg_start := int(n * 0.28)
+		var seg_end := int(n * 0.72)
+		var accent_pts := PackedVector2Array()
+		for i in range(seg_start, mini(seg_end, n)):
+			accent_pts.append(poly[i])
+		if accent_pts.size() >= 2:
+			ci.draw_polyline(accent_pts, Color(DS_GILDED.r, DS_GILDED.g, DS_GILDED.b, 0.88 * alpha), 2.8, true)
+
+
+# 半透明旧羊皮纸美纹胶带（带锯齿撕口与柔和贴合投影）
+static func draw_masking_tape(ci: CanvasItem, center: Vector2, size: Vector2, rot_rad: float = -0.58, alpha: float = 0.62, tint: Color = Color(0.84, 0.80, 0.68, 1.0)) -> void:
+	if alpha <= 0.01:
+		return
+	var hw := size.x * 0.5
+	var hh := size.y * 0.5
+	var pts := PackedVector2Array([
+		Vector2(-hw, -hh),
+		Vector2(hw, -hh),
+		Vector2(hw - 3.0, -hh * 0.3),
+		Vector2(hw + 1.5, hh * 0.25),
+		Vector2(hw - 2.0, hh),
+		Vector2(-hw + 2.0, hh),
+		Vector2(-hw - 1.5, hh * 0.35),
+		Vector2(-hw + 2.5, -hh * 0.25),
+	])
+	ci.draw_set_transform(center, rot_rad, Vector2.ONE)
+	var sh := PackedVector2Array()
+	for p in pts:
+		sh.append(p + Vector2(1.0, 2.5))
+	ci.draw_colored_polygon(sh, Color(0.0, 0.0, 0.0, 0.22 * alpha))
+	ci.draw_colored_polygon(pts, Color(tint.r, tint.g, tint.b, tint.a * alpha))
+	ci.draw_line(Vector2(-hw + 2.0, -hh + 1.0), Vector2(hw - 2.0, -hh + 1.0), Color(1.0, 0.98, 0.90, 0.35 * alpha), 1.0)
+	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+# 低调哥特暗金双层方框次级按钮（用于标题页「继续牌局 / 设置」与序章「跳过」）
+static func draw_gothic_corner_button(ci: CanvasItem, rect: Rect2, font: Font, label: String, font_size: int = 16, alpha: float = 1.0, enabled: bool = true) -> void:
+	if alpha <= 0.01:
+		return
+	var hov := enabled and _button_hover(ci, rect)
+	var bg := Color(DS_OBSIDIAN.r, DS_OBSIDIAN.g, DS_OBSIDIAN.b, (0.92 if hov else 0.84) * alpha)
+	var rim := Color(DS_GILDED.r, DS_GILDED.g, DS_GILDED.b, (0.96 if hov else 0.72) * alpha)
+	var inner_rim := Color(DS_GILDED.r, DS_GILDED.g, DS_GILDED.b, (0.55 if hov else 0.36) * alpha)
+	var txt_c := Color(DS_INK_LIGHT.r, DS_INK_LIGHT.g, DS_INK_LIGHT.b, (1.0 if enabled else 0.45) * alpha)
+	if hov:
+		txt_c = Color(DS_GILDED_TEXT.r, DS_GILDED_TEXT.g, DS_GILDED_TEXT.b, alpha)
+	ci.draw_rect(Rect2(rect.position + Vector2(0.0, 3.0), rect.size), Color(0.0, 0.0, 0.0, 0.48 * alpha), true)
+	ci.draw_rect(rect, bg, true)
+	ci.draw_rect(rect, rim, false, 1.5)
+	ci.draw_rect(rect.grow(-4.0), inner_rim, false, 0.9)
+	# 四角小方耳饰
+	var ear := 6.0
+	for corner: Vector2 in [rect.position, Vector2(rect.end.x, rect.position.y), rect.end, Vector2(rect.position.x, rect.end.y)]:
+		ci.draw_rect(Rect2(corner - Vector2(ear * 0.5, ear * 0.5), Vector2(ear, ear)), bg, true)
+		ci.draw_rect(Rect2(corner - Vector2(ear * 0.5, ear * 0.5), Vector2(ear, ear)), rim, false, 1.1)
+	draw_text_fit(ci, font, rect.get_center(), label, rect.size.x - 18.0, font_size, txt_c, 11, 0.8)
+
+
+# 古铜羊皮卷轴铭牌（用于标题页副标 ARCANA ZERO · 塔罗×肉鸽塔防）
+static func draw_gothic_scroll_plaque(ci: CanvasItem, rect: Rect2, font: Font, label: String, font_size: int = 16, alpha: float = 1.0) -> void:
+	if alpha <= 0.01:
+		return
+	var cy := rect.get_center().y
+	var wing := 16.0
+	# 左右卷草尖翼
+	for side: float in [-1.0, 1.0]:
+		var ex := rect.position.x if side < 0.0 else rect.end.x
+		var wp := PackedVector2Array([
+			Vector2(ex + side * wing, cy),
+			Vector2(ex - side * 2.0, rect.position.y + 6.0),
+			Vector2(ex - side * 2.0, rect.end.y - 6.0),
+		])
+		ci.draw_colored_polygon(wp, Color(DS_BRONZE_BOT.r, DS_BRONZE_BOT.g, DS_BRONZE_BOT.b, 0.95 * alpha))
+		ci.draw_polyline(PackedVector2Array([wp[0], wp[1], wp[2], wp[0]]), Color(DS_GILDED.r, DS_GILDED.g, DS_GILDED.b, 0.72 * alpha), 1.3, true)
+		ci.draw_circle(Vector2(ex + side * (wing * 0.35), cy), 3.2, Color(0.28, 0.22, 0.14, 0.92 * alpha))
+		ci.draw_arc(Vector2(ex + side * (wing * 0.35), cy), 3.2, 0.0, TAU, 10, Color(DS_GILDED.r, DS_GILDED.g, DS_GILDED.b, 0.8 * alpha), 1.0)
+	# 投影与古铜羊皮渐变主体
+	ci.draw_rect(Rect2(rect.position + Vector2(0.0, 4.0), rect.size), Color(0.0, 0.0, 0.0, 0.50 * alpha), true)
+	var top_c := Color(DS_BRONZE_TOP.r, DS_BRONZE_TOP.g, DS_BRONZE_TOP.b, 0.97 * alpha)
+	var bot_c := Color(DS_BRONZE_BOT.r, DS_BRONZE_BOT.g, DS_BRONZE_BOT.b, 0.97 * alpha)
+	ci.draw_polygon(
+		PackedVector2Array([rect.position, Vector2(rect.end.x, rect.position.y), rect.end, Vector2(rect.position.x, rect.end.y)]),
+		PackedColorArray([top_c, top_c, bot_c, bot_c])
+	)
+	ci.draw_rect(rect, Color(0.22, 0.16, 0.10, 0.92 * alpha), false, 1.8)
+	ci.draw_rect(rect.grow(-3.0), Color(DS_GILDED_TEXT.r, DS_GILDED_TEXT.g, DS_GILDED_TEXT.b, 0.55 * alpha), false, 1.0)
+	var plaque_font := font_display_bold()
+	if plaque_font == null:
+		plaque_font = font
+	draw_text_heavy_fit(ci, plaque_font, rect.get_center(), label, rect.size.x - 18.0, font_size, Color(0.11, 0.08, 0.05, alpha), 11, 0.0)
+
+
+# 完整闭合圆角半透明描边胶囊（无拼接色差，用于主据点顶部资源栏）
+static func draw_bordered_pill(ci: CanvasItem, rect: Rect2, bg_col: Color, rim_col: Color, rim_w: float = 1.2, alpha: float = 1.0) -> void:
+	var a := clampf(alpha, 0.0, 1.0)
+	if a <= 0.01 or minf(rect.size.x, rect.size.y) <= 2.0:
+		return
+	var r := rect.size.y * 0.5
+	var pts := PackedVector2Array()
+	var seg := 12
+	var c_right := Vector2(rect.end.x - r, rect.get_center().y)
+	var c_left := Vector2(rect.position.x + r, rect.get_center().y)
+	for k in range(seg + 1):
+		var ang := lerpf(-PI * 0.5, PI * 0.5, float(k) / float(seg))
+		pts.append(c_right + Vector2(cos(ang), sin(ang)) * r)
+	for k in range(seg + 1):
+		var ang := lerpf(PI * 0.5, PI * 1.5, float(k) / float(seg))
+		pts.append(c_left + Vector2(cos(ang), sin(ang)) * r)
+	ci.draw_colored_polygon(pts, Color(bg_col.r, bg_col.g, bg_col.b, bg_col.a * a))
+	var closed := PackedVector2Array(pts)
+	closed.append(pts[0])
+	ci.draw_polyline(closed, Color(rim_col.r, rim_col.g, rim_col.b, rim_col.a * a), rim_w, true)
+
+
+# 屏幕底角细鎏金哥特卷草角饰
+static func draw_gothic_corner_flourish(ci: CanvasItem, corner: Vector2, flip_x: float = 1.0, flip_y: float = -1.0, alpha: float = 0.65) -> void:
+	if alpha <= 0.01:
+		return
+	var col := Color(DS_GILDED.r, DS_GILDED.g, DS_GILDED.b, alpha)
+	var sub := Color(DS_GILDED.r, DS_GILDED.g, DS_GILDED.b, alpha * 0.52)
+	var p0 := corner
+	var hx := corner + Vector2(flip_x * 56.0, 0.0)
+	var vy := corner + Vector2(0.0, flip_y * 44.0)
+	ci.draw_line(p0, hx, col, 1.4, true)
+	ci.draw_line(p0, vy, col, 1.4, true)
+	ci.draw_line(corner + Vector2(flip_x * 4.5, flip_y * 4.5), corner + Vector2(flip_x * 38.0, flip_y * 4.5), sub, 1.0, true)
+	ci.draw_line(corner + Vector2(flip_x * 4.5, flip_y * 4.5), corner + Vector2(flip_x * 4.5, flip_y * 28.0), sub, 1.0, true)
+	draw_diamond(ci, corner + Vector2(flip_x * 13.0, flip_y * 13.0), 3.8, col)
+	ci.draw_arc(corner + Vector2(flip_x * 20.0, flip_y * 19.0), 7.0, 0.0, PI * 1.35, 12, sub, 1.0, true)
+	ci.draw_circle(hx, 2.0, col)
+	ci.draw_circle(vy, 2.0, col)
 
 
 static func draw_kinetic_stamp(ci: CanvasItem, font: Font, center: Vector2, text: String, font_size: int = 20, bg_col: Color = Color(0.78, 0.22, 0.20, 0.96), txt_col: Color = Color(0.98, 0.94, 0.86, 1.0), tilt_rad: float = -0.07, alpha: float = 1.0) -> void:
@@ -2425,11 +2696,11 @@ static func draw_smoke_whisper(ci: CanvasItem, font: Font, center: Vector2, text
 
 
 static func hub_nav_slot_rect(idx: int, view_w: float, bottom_y: float) -> Rect2:
-	var bar_h := 96.0
+	var bar_h := DS_NAV_BAR_H
 	var slot_w := view_w / 5.0
 	var y := bottom_y - bar_h
 	if idx == 2:
-		return Rect2(slot_w * 2.0 - 6.0, y - 16.0, slot_w + 12.0, bar_h + 16.0)
+		return Rect2(slot_w * 2.0 - 4.0, y - 10.0, slot_w + 8.0, bar_h + 10.0)
 	return Rect2(slot_w * float(idx), y, slot_w, bar_h)
 
 
@@ -2466,13 +2737,15 @@ static func _draw_hub_nav_icon(ci: CanvasItem, idx: int, c: Vector2, col: Color)
 
 
 static func draw_hub_nav_bar(ci: CanvasItem, font: Font, active_idx: int, view_w: float, bottom_y: float, anim_t: float, badges: Array = []) -> void:
-	var bar_h := 94.0
+	var bar_h := DS_NAV_BAR_H
 	var bar_y := bottom_y - bar_h
-	var bar_r := Rect2(0.0, bar_y, view_w, bar_h + 26.0)
-	ci.draw_rect(bar_r, Color(0.052, 0.042, 0.034, 0.97), true)
-	ci.draw_line(Vector2(0.0, bar_y), Vector2(view_w, bar_y), Color(CardData.COL_BRASS.r, CardData.COL_BRASS.g, CardData.COL_BRASS.b, 0.78), 1.6)
-	ci.draw_line(Vector2(0.0, bar_y + 2.5), Vector2(view_w, bar_y + 2.5), Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, 0.20), 1.0)
-	draw_diamond(ci, Vector2(view_w * 0.5, bar_y), 4.5, CardData.COL_GOLD_BRIGHT)
+	var bar_r := Rect2(0.0, bar_y, view_w, bar_h + 30.0)
+	ci.draw_rect(bar_r, Color(DS_OBSIDIAN.r, DS_OBSIDIAN.g, DS_OBSIDIAN.b, 0.98), true)
+	# 双层鎏金顶线与正中菱形冠尖
+	ci.draw_line(Vector2(0.0, bar_y), Vector2(view_w, bar_y), Color(DS_GILDED.r, DS_GILDED.g, DS_GILDED.b, 0.72), 1.6)
+	ci.draw_line(Vector2(0.0, bar_y + 3.0), Vector2(view_w, bar_y + 3.0), Color(DS_GILDED_TEXT.r, DS_GILDED_TEXT.g, DS_GILDED_TEXT.b, 0.22), 1.0)
+	draw_diamond(ci, Vector2(view_w * 0.5, bar_y - 1.0), 6.0, Color(DS_OBSIDIAN.r, DS_OBSIDIAN.g, DS_OBSIDIAN.b, 0.98))
+	draw_diamond(ci, Vector2(view_w * 0.5, bar_y - 1.0), 4.6, DS_GILDED_TEXT)
 
 	var labels: Array[String] = ["密藏", "牌典", "牌局", "竞速", "残章"]
 	for i in range(5):
@@ -2480,15 +2753,23 @@ static func draw_hub_nav_bar(ci: CanvasItem, font: Font, active_idx: int, view_w
 		var is_act := (i == active_idx)
 		var cx := sr.get_center().x
 		if is_act:
-			var hi := Rect2(sr.position.x + 6.0, bar_y + 2.0, sr.size.x - 12.0, bar_h - 6.0)
-			ci.draw_rect(hi, Color(CardData.COL_GOLD_FX.r, CardData.COL_GOLD_FX.g, CardData.COL_GOLD_FX.b, 0.14), true)
-			ci.draw_line(Vector2(hi.position.x + 10.0, bar_y + 1.5), Vector2(hi.end.x - 10.0, bar_y + 1.5), CardData.COL_GOLD_BRIGHT, 2.8)
-		var g_col := CardData.COL_GOLD_BRIGHT if is_act else Color(CardData.COL_BRASS_LIGHT.r, CardData.COL_BRASS_LIGHT.g, CardData.COL_BRASS_LIGHT.b, 0.82)
-		var t_col := CardData.COL_GOLD_BRIGHT if is_act else Color(CardData.COL_IVORY_LIGHT.r, CardData.COL_IVORY_LIGHT.g, CardData.COL_IVORY_LIGHT.b, 0.76)
-		_draw_hub_nav_icon(ci, i, Vector2(cx, bar_y + 34.0), g_col)
-		draw_text_outlined(ci, font, Vector2(cx, bar_y + 68.0), labels[i], 14, t_col, Color(0.04, 0.03, 0.02, 0.90), 1.0)
+			var hi := Rect2(sr.position.x + 2.0, bar_y + 2.0, sr.size.x - 4.0, bar_h)
+			var c_top := Color(DS_GILDED.r, DS_GILDED.g, DS_GILDED.b, 0.16)
+			var c_bot := Color(DS_GILDED.r, DS_GILDED.g, DS_GILDED.b, 0.34)
+			ci.draw_polygon(
+				PackedVector2Array([hi.position, Vector2(hi.end.x, hi.position.y), hi.end, Vector2(hi.position.x, hi.end.y)]),
+				PackedColorArray([c_top, c_top, c_bot, c_bot])
+			)
+			ci.draw_line(Vector2(hi.position.x + 8.0, bar_y + 1.5), Vector2(hi.end.x - 8.0, bar_y + 1.5), DS_GILDED_TEXT, 3.0)
+		var g_col := DS_GILDED_TEXT if is_act else Color(DS_GILDED.r, DS_GILDED.g, DS_GILDED.b, 0.62)
+		var t_col := DS_GILDED_TEXT if is_act else Color(DS_MUTED.r, DS_MUTED.g, DS_MUTED.b, 0.88)
+		_draw_hub_nav_icon(ci, i, Vector2(cx, bar_y + 39.0), g_col)
+		var nav_font := font_display_bold() if is_act else font_body_serif()
+		if nav_font == null:
+			nav_font = font
+		draw_text_outlined(ci, nav_font, Vector2(cx, bar_y + 77.0), labels[i], 15, t_col, Color(0.04, 0.03, 0.02, 0.90), 1.0)
 		if i < badges.size() and str(badges[i]) != "":
-			var b_pos := Vector2(cx + 22.0, bar_y + 16.0)
-			ci.draw_circle(b_pos, 6.5, CardData.COL_WAX_LIGHT)
-			ci.draw_arc(b_pos, 6.5, 0.0, TAU, 16, CardData.COL_GOLD_BRIGHT, 1.2)
+			var b_pos := Vector2(cx + 22.0, bar_y + 18.0)
+			ci.draw_circle(b_pos, 6.5, DS_WAX_BRIGHT)
+			ci.draw_arc(b_pos, 6.5, 0.0, TAU, 16, DS_GILDED_TEXT, 1.2)
 
