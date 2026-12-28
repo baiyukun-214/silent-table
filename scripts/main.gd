@@ -323,6 +323,10 @@ var toast_timer: float = 0.0
 
 var flip_fx: Array[Dictionary] = []
 var floaters: Array[Dictionary] = []
+# 交互钩子：一指连划引爆外环暗牌 + 完美封蜡 0.6s 黄金窗印章
+var swipe_detonate_active: bool = false
+var swipe_detonate_trail: Array[Dictionary] = []
+var perfect_seal_stamps: Array[Dictionary] = []
 var rng := RandomNumberGenerator.new()
 var _inspector_portrait_sprite: Sprite2D = null
 var _inspector_shader_mat: ShaderMaterial = null
@@ -1310,6 +1314,14 @@ func _process(delta: float) -> void:
 		shake_timer = maxf(0.0, shake_timer - delta)
 	if hitstop_cooldown_t > 0.0:
 		hitstop_cooldown_t = maxf(0.0, hitstop_cooldown_t - delta)
+	for si in range(swipe_detonate_trail.size() - 1, -1, -1):
+		swipe_detonate_trail[si]["t"] = float(swipe_detonate_trail[si]["t"]) - delta * 3.8
+		if float(swipe_detonate_trail[si]["t"]) <= 0.0:
+			swipe_detonate_trail.remove_at(si)
+	for pi in range(perfect_seal_stamps.size() - 1, -1, -1):
+		perfect_seal_stamps[pi]["t"] = float(perfect_seal_stamps[pi]["t"]) - delta
+		if float(perfect_seal_stamps[pi]["t"]) <= 0.0:
+			perfect_seal_stamps.remove_at(pi)
 	if ult_cutin_cd > 0.0:
 		ult_cutin_cd = maxf(0.0, ult_cutin_cd - delta)
 	if hitstop_timer > 0.0:
@@ -1901,7 +1913,41 @@ func _cast_unit_ultimate(cell: Vector2i, u: Dictionary, target: Dictionary, u_po
 	if skill_name != "" and (vfx == null or vfx.ult_cutins.is_empty()):
 		_add_floater(u_pos + Vector2(0, -52.0), skill_name, skill_col, 34)
 
-func _trigger_trap(cell: Vector2i, trigger_enemy: Dictionary, source_pos := Vector2.ZERO) -> void:
+func _try_swipe_detonate_at(pos: Vector2) -> bool:
+	if phase != Phase.BATTLE:
+		return false
+	var cell := _pos_to_cell(pos)
+	if cell.x < 0 or not _is_road_cell(cell) or not grid_traps.has(cell):
+		return false
+	var c_pos := _cell_center(cell)
+	var best_e: Dictionary = {}
+	var best_dist := 99999.0
+	for e: Dictionary in enemies:
+		if bool(e["dead"]):
+			continue
+		var d := c_pos.distance_to(e["pos"])
+		if d < best_dist:
+			best_dist = d
+			best_e = e
+	# 完美封蜡 0.6s 黄金窗：敌人位于暗牌中心 0.58 格内手动引爆 -> +35% 伤害、重置连锁、+1 灵气
+	var is_perfect := (not best_e.is_empty()) and best_dist <= CELL_W * 0.58
+	if is_perfect:
+		mana += 1
+		perfect_seal_stamps.append({
+			"pos": c_pos + Vector2(0.0, -44.0),
+			"text": "完美封蜡 +1灵",
+			"t": 0.95,
+			"max_t": 0.95,
+		})
+		if grimoire_fx != null:
+			grimoire_fx.emit_card_dust(c_pos, CardData.COL_GOLD_BRIGHT, 22, 85.0, 240.0, 0.52)
+		_trigger_trap(cell, best_e, Vector2.ZERO, 1.35)
+		chain_decay_timer = 3.2
+	else:
+		_trigger_trap(cell, best_e, Vector2.ZERO, 1.0)
+	return true
+
+func _trigger_trap(cell: Vector2i, trigger_enemy: Dictionary, source_pos := Vector2.ZERO, perfect_mult: float = 1.0) -> void:
 	if not grid_traps.has(cell):
 		return
 	var tr: Dictionary = grid_traps[cell]
@@ -1912,7 +1958,7 @@ func _trigger_trap(cell: Vector2i, trigger_enemy: Dictionary, source_pos := Vect
 	max_chain = maxi(max_chain, chain_count)
 	var trigger_chain := chain_count
 	chain_decay_timer = 2.8
-	var mult := 1.0 + float(chain_count - 1) * chain_bonus_mult
+	var mult := (1.0 + float(chain_count - 1) * chain_bonus_mult) * perfect_mult
 	var data: Dictionary = _card_def(tid)
 	var base_tid := CardData.base_card_id(tid)
 	var base_dmg := float(data["dmg"])
@@ -2962,6 +3008,12 @@ func _input(event: InputEvent) -> void:
 			archive_drag_progress = clampf(-archive_dx / 240.0, -1.0, 1.0)
 			return
 		if inspect_card_id == "" and not codex_open:
+			if phase == Phase.BATTLE and swipe_detonate_active and drag_hand_idx < 0:
+				swipe_detonate_trail.append({"pos": event.position, "t": 1.0})
+				if swipe_detonate_trail.size() > 26:
+					swipe_detonate_trail.pop_front()
+				_try_swipe_detonate_at(event.position)
+				return
 			if drag_hand_idx >= 0 and drag_hand_idx < hand.size():
 				drag_pos = event.position
 				if is_dragging:
@@ -3166,8 +3218,14 @@ func _input(event: InputEvent) -> void:
 					inspect_press_idx = hit_h
 					inspect_press_t = 0.0
 					return
+				if phase == Phase.BATTLE and selected_hand_idx < 0 and GRID_RECT.has_point(event.position):
+					swipe_detonate_active = true
+					swipe_detonate_trail.append({"pos": event.position, "t": 1.0})
+					if _try_swipe_detonate_at(event.position):
+						return
 			_handle_click(event.position)
 		else:
+			swipe_detonate_active = false
 			if phase == Phase.ARCHIVE and archive_touch_active:
 				archive_touch_active = false
 				archive_drag_progress = 0.0
@@ -5843,7 +5901,69 @@ func _draw_one_enemy_meter(e: Dictionary, pending: Dictionary, occupied: Array[R
 		occupied.append(Rect2(at.x - span * 0.5, y + h + 5.0, span, 27))
 
 # The refraction pass must never sample the damage text or the fusion portrait.
+func _find_ready_mythic_hint() -> Dictionary:
+	for cid: String in hand:
+		if int(_card_def(cid).get("type", -1)) != CardData.CardType.UNIT:
+			continue
+		var targets := _get_board_fusion_targets(cid)
+		for ft: Dictionary in targets:
+			var res: Dictionary = ft.get("result", {})
+			if bool(res.get("is_mythic", false)):
+				var board_u: Dictionary = grid_units.get(ft["cell"], {})
+				return {
+					"hand_name": str(_card_def(cid).get("name", "")),
+					"board_name": _unit_display_name(board_u),
+					"result_name": str(res.get("name", "原典神兽")),
+					"cell": ft["cell"],
+					"accent": res.get("accent", CardData.COL_GOLD_BRIGHT),
+				}
+	return {}
+
 func _draw_combat_ink() -> void:
+	# 1. 原典配方微缩提示条（凑齐 1/2 场上 + 1/2 手牌时在祭坛上方亮起共鸣胶囊）
+	if (phase == Phase.PREP or phase == Phase.BATTLE) and _find_active_boss().is_empty() and not codex_open and inspect_card_id == "":
+		var mhint := _find_ready_mythic_hint()
+		if not mhint.is_empty():
+			var pulse := 0.72 + 0.28 * sin(global_time * 4.5)
+			var h_rect := Rect2(146.0, 184.0, 428.0, 30.0)
+			var acc: Color = mhint["accent"]
+			TarotRenderer.draw_sleek_pill(_combat_ink, h_rect, Color(0.12, 0.08, 0.04, 0.90), Color(acc.r, acc.g, acc.b, pulse), 0.96)
+			var h_txt := "✦ 原典合体就绪：%s + %s → %s" % [str(mhint["board_name"]), str(mhint["hand_name"]), str(mhint["result_name"])]
+			TarotRenderer.draw_text_fit(_combat_ink, font, h_rect.get_center(), h_txt, h_rect.size.x - 18.0, 13, CardData.COL_GOLD_BRIGHT, 10, 0.9)
+
+	# 2. 拖拽金色命运连线（拉出守卫牌时，与祭坛上所有可融合/升华目标连起鎏金弧线）
+	var fate_idx := drag_hand_idx if (is_dragging and drag_hand_idx >= 0) else selected_hand_idx
+	if (phase == Phase.PREP or phase == Phase.BATTLE) and fate_idx >= 0 and fate_idx < hand.size():
+		var f_cid := hand[fate_idx]
+		if int(_card_def(f_cid).get("type", -1)) == CardData.CardType.UNIT:
+			var src_pt := drag_pos if is_dragging else _hand_anim_rect(fate_idx).get_center()
+			var f_targets := _get_board_fusion_targets(f_cid)
+			for ft: Dictionary in f_targets:
+				var dst_cell: Vector2i = ft["cell"]
+				var dst_pt := _cell_center(dst_cell)
+				var res: Dictionary = ft.get("result", {})
+				var is_m := bool(res.get("is_mythic", false))
+				var f_col: Color = res.get("accent", CardData.COL_GOLD_BRIGHT) if is_m else CardData.COL_GOLD_FX
+				var is_locked := (hover_cell == dst_cell)
+				TarotRenderer.draw_targeting_arc(_combat_ink, src_pt, dst_pt, f_col, global_time, is_locked or is_m)
+				if is_m or is_locked:
+					var badge_lbl := "⚡ %s" % str(res.get("name", "原典合体")) if is_m else "★ 冠位升华"
+					TarotRenderer.draw_kinetic_stamp(_combat_ink, font, dst_pt + Vector2(0.0, -56.0), badge_lbl, 14, Color(0.18, 0.12, 0.05, 0.94), CardData.COL_GOLD_BRIGHT, -0.04, 0.96)
+
+	# 3. 一指连划引爆流光轨迹 + 完美封蜡倾斜印章
+	if swipe_detonate_trail.size() >= 2:
+		for ti in range(1, swipe_detonate_trail.size()):
+			var p0: Vector2 = swipe_detonate_trail[ti - 1]["pos"]
+			var p1: Vector2 = swipe_detonate_trail[ti]["pos"]
+			var ta := clampf(float(swipe_detonate_trail[ti]["t"]), 0.0, 1.0)
+			_combat_ink.draw_line(p0, p1, Color(CardData.COL_WAX_LIGHT.r, CardData.COL_WAX_LIGHT.g, CardData.COL_WAX_LIGHT.b, ta * 0.72), 10.0 * ta, true)
+			_combat_ink.draw_line(p0, p1, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, ta * 0.94), 3.6 * ta, true)
+	for st: Dictionary in perfect_seal_stamps:
+		var max_t := maxf(0.01, float(st["max_t"]))
+		var rem := clampf(float(st["t"]) / max_t, 0.0, 1.0)
+		var rise := (1.0 - rem) * 28.0
+		TarotRenderer.draw_kinetic_stamp(_combat_ink, font, st["pos"] - Vector2(0.0, rise), str(st["text"]), 17, Color(0.74, 0.17, 0.15, 0.96), CardData.COL_GOLD_BRIGHT, -0.08, minf(1.0, rem * 2.2))
+
 	vfx.draw_combat_notices(_combat_ink, font, VIEW_W, phase == Phase.BATTLE)
 	var occupied: Array[Rect2] = []
 	_draw_enemy_meters(occupied)
@@ -5862,7 +5982,7 @@ func _draw_combat_ink() -> void:
 		var fpos: Vector2 = f["pos"]
 		var half_width := minf(354.0, font.get_string_size(str(f["text"]), HORIZONTAL_ALIGNMENT_LEFT, -1, size + 4).x * pop_scale * 0.5 + 12.0)
 		fpos.x = clampf(fpos.x, half_width, VIEW_W - half_width)
-		fpos.y = maxf(fpos.y, 346.0 + size * 0.6)
+		fpos.y = maxf(fpos.y, 184.0 + size * 0.6)
 		if is_num:
 			fpos = _place_damage_label(fpos, Vector2(half_width - 8, (size + 5.0) * 0.5), occupied)
 			if not fpos.is_finite():
