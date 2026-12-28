@@ -40,7 +40,8 @@ const RANK_TAROT_NAMES: Array[String] = [
 	"", "霜牙", "时漏", "荆阵", "圣戟", "蚀镜", "星棱", "天镜", "圣锤", "古钟", "影镜", "圣爵", "魂火", "古坛"
 ]
 
-enum SubState { MOUNT_PICK, RACING, ROUND_RESULT, FINAL_RESULT }
+enum SubState { LOBBY, MOUNT_PICK, RACING, ROUND_RESULT, FINAL_RESULT }
+const BTN_LOBBY_START := Rect2(138.0, 968.0, 444.0, 96.0)
 
 # 三档田忌赛马座驾（接入专属满画幅塔罗油画立绘 + 90度正俯视飞行精灵）
 const MOUNTS: Array[Dictionary] = [
@@ -142,7 +143,7 @@ const BTN_GUIDE_CLOSE := Rect2(236.0, 956.0, 248.0, 52.0)
 const BTN_GUIDE_TAB_COMBO := Rect2(124.0, 314.0, 228.0, 48.0)
 const BTN_GUIDE_TAB_ITEM := Rect2(368.0, 314.0, 228.0, 48.0)
 
-var state: SubState = SubState.MOUNT_PICK
+var state: SubState = SubState.LOBBY
 var round_idx: int = 0
 var pick_timer: float = PICK_DURATION
 var race_elapsed: float = 0.0
@@ -273,7 +274,10 @@ func _init_stardust() -> void:
 		})
 
 func enter_setup() -> void:
-	_start_new_match()
+	state = SubState.LOBBY
+	state_enter_t = 0.0
+	guide_open = false
+	emote_drawer_open = false
 
 func _start_new_match() -> void:
 	round_idx = 0
@@ -1862,7 +1866,27 @@ func handle_click(pos: Vector2, sfx_node: Node = null, top_safe_lift: float = 0.
 				sfx_node.play_ui_click()
 		return ""
 
+	if state == SubState.LOBBY:
+		for ni in range(5):
+			if TarotRenderer.hub_nav_slot_rect(ni, VIEW_W, VIEW_H).has_point(pos):
+				if ni != 3:
+					return "nav_%d" % ni
+				return ""
+		if BTN_LOBBY_START.has_point(pos):
+			_trigger_btn_fx("lobby_start", BTN_LOBBY_START.get_center(), CardData.COL_GOLD_BRIGHT)
+			_start_new_match()
+			if sfx_node != null and sfx_node.has_method("play_ui_click"):
+				sfx_node.play_ui_click()
+			return ""
+		if _shifted_rect(BTN_BACK, top_safe_lift).has_point(pos):
+			return "back_hub"
+		return ""
+
 	if _shifted_rect(BTN_BACK, top_safe_lift).has_point(pos):
+		if state == SubState.MOUNT_PICK:
+			state = SubState.LOBBY
+			state_enter_t = 0.0
+			return ""
 		return "back_hub"
 
 	if (state == SubState.MOUNT_PICK or state == SubState.RACING) and BTN_GUIDE.has_point(pos):
@@ -2010,7 +2034,10 @@ func handle_click(pos: Vector2, sfx_node: Node = null, top_safe_lift: float = 0.
 func draw(ci: CanvasItem, font: Font, hover_pos: Vector2, vfx_node: RefCounted = null, top_safe_lift: float = 0.0) -> void:
 	_ensure_fonts(font)
 	var f: Font = _font_ui if _font_ui != null else font
-	if state == SubState.RACING:
+	if state == SubState.LOBBY:
+		_draw_lobby(ci, f, hover_pos, vfx_node, top_safe_lift)
+		return
+	elif state == SubState.RACING:
 		_draw_racing(ci, f, hover_pos, vfx_node, top_safe_lift)
 	elif state == SubState.MOUNT_PICK:
 		_draw_mount_pick(ci, f, hover_pos, vfx_node, top_safe_lift)
@@ -2065,6 +2092,112 @@ func draw(ci: CanvasItem, font: Font, hover_pos: Vector2, vfx_node: RefCounted =
 		ci.draw_rect(Rect2(0.0, 0.0, VIEW_W, VIEW_H), Color(0.025, 0.02, 0.016, tf * tf * 0.55), true)
 		var ring_r := lerpf(380.0, 60.0, tf)
 		ci.draw_arc(Vector2(VIEW_W * 0.5, VIEW_H * 0.42), ring_r, 0.0, TAU, 48, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, tf * 0.35), 2.0)
+
+func _draw_lobby(ci: CanvasItem, font: Font, hover_pos: Vector2, vfx_node: RefCounted, top_safe_lift: float) -> void:
+	# 14_race_mode_and_calamity_ladder.png — 灾厄竞速与天梯试炼（85/15 黑曜钟表星盘 × 古金怀表 × 三条克制火漆厄兆）
+	var bg := TarotRenderer.get_tex("res://assets/ui/race_clockwork_bg.png")
+	if bg == null:
+		bg = TarotRenderer.get_tex("res://assets/ui/race_sanctum_bg.png")
+	if bg != null:
+		ci.draw_texture_rect(bg, Rect2(0.0, 0.0, VIEW_W, VIEW_H), false, Color(0.95, 0.93, 0.90, 1.0))
+	else:
+		ci.draw_rect(Rect2(0.0, 0.0, VIEW_W, VIEW_H), Color(0.06, 0.065, 0.072, 1.0), true)
+	ci.draw_rect(Rect2(0.0, 0.0, VIEW_W, VIEW_H), Color(0.02, 0.02, 0.025, 0.24), true)
+	if vfx_node != null and vfx_node.has_method("draw_background_fx"):
+		vfx_node.draw_background_fx(ci, VIEW_W, VIEW_H, anim_t, 5, 14)
+
+	var disp_f: Font = _font_display if _font_display != null else font
+	var top := top_safe_lift
+
+	# 顶部鎏金标题框：灾厄竞速 / CALAMITY RACE
+	var hdr_r := Rect2(14.0, 52.0 + top, VIEW_W - 28.0, 134.0)
+	ci.draw_rect(hdr_r, Color(0.07, 0.075, 0.082, 0.86), true)
+	ci.draw_rect(hdr_r, Color(0.68, 0.56, 0.34, 0.85), false, 2.2)
+	ci.draw_rect(hdr_r.grow(-7.0), Color(0.46, 0.37, 0.21, 0.52), false, 1.1)
+	TarotRenderer.draw_text_outlined(ci, disp_f, Vector2(VIEW_W * 0.5, 108.0 + top), "灾厄竞速", 40, Color(0.92, 0.83, 0.62, 1.0), Color(0.03, 0.02, 0.01, 0.96), 2.8)
+	TarotRenderer.draw_text_outlined(ci, font, Vector2(VIEW_W * 0.5, 152.0 + top), "CALAMITY RACE", 18, Color(0.76, 0.68, 0.50, 0.92), Color(0.03, 0.02, 0.01, 0.92), 1.6)
+
+	# 左上倾斜古旧票根：SEASON 01 / 限时试炼
+	ci.draw_set_transform(Vector2(130.0, 212.0 + top), -0.14, Vector2.ONE)
+	var tick_r := Rect2(-82.0, -40.0, 164.0, 80.0)
+	ci.draw_rect(tick_r.grow(3.0), Color(0.0, 0.0, 0.0, 0.48), true)
+	ci.draw_rect(tick_r, Color(0.88, 0.83, 0.71, 0.97), true)
+	ci.draw_rect(tick_r, Color(0.46, 0.36, 0.21, 0.82), false, 1.6)
+	TarotRenderer.draw_text_fit(ci, font, Vector2(0.0, -14.0), "SEASON 01", 140.0, 16, Color(0.18, 0.14, 0.10, 1.0), 12)
+	TarotRenderer.draw_text_fit(ci, disp_f, Vector2(0.0, 14.0), "限时试炼", 140.0, 20, Color(0.14, 0.11, 0.08, 1.0), 13)
+	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+	# 右上古铜怀表：最佳纪录 03:42 · S+
+	var wc := Vector2(596.0, 240.0 + top)
+	ci.draw_circle(wc + Vector2(0, 6), 78.0, Color(0.0, 0.0, 0.0, 0.52))
+	ci.draw_circle(wc, 76.0, Color(0.46, 0.37, 0.22, 1.0))
+	ci.draw_circle(wc, 67.0, Color(0.88, 0.84, 0.74, 0.98))
+	ci.draw_arc(wc, 76.0, 0.0, TAU, 36, Color(0.78, 0.65, 0.38, 0.94), 2.6)
+	ci.draw_arc(wc, 64.0, 0.0, TAU, 32, Color(0.32, 0.25, 0.14, 0.78), 1.4)
+	for ti in range(12):
+		var ang := float(ti) * TAU / 12.0
+		var p1 := wc + Vector2(cos(ang), sin(ang)) * 54.0
+		var p2 := wc + Vector2(cos(ang), sin(ang)) * 62.0
+		ci.draw_line(p1, p2, Color(0.24, 0.19, 0.12, 0.82), 1.8)
+	TarotRenderer.draw_text_fit(ci, font, wc + Vector2(0.0, -16.0), "最佳纪录", 104.0, 14, Color(0.24, 0.19, 0.13, 0.95), 11)
+	TarotRenderer.draw_text_fit(ci, disp_f, wc + Vector2(0.0, 12.0), "03:42 · S+", 116.0, 19, Color(0.12, 0.09, 0.06, 1.0), 13)
+
+	# 三条黑曜鎏金厄兆条（左侧竖向撕纸丝带 + 绯红火漆印 + 右侧黄铜密徽）
+	var omens: Array = [
+		["厄兆 I · 敌军移速 +35%", "eye"],
+		["厄兆 II · 全暗牌狂潮", "moon"],
+		["厄兆 III · 奖励倍率 2.5×", "scale"]
+	]
+	for oi in range(omens.size()):
+		var oy := 374.0 + float(oi) * 148.0
+		var row := Rect2(72.0, oy, VIEW_W - 144.0, 114.0)
+		ci.draw_rect(row.grow(4.0), Color(0.0, 0.0, 0.0, 0.50), true)
+		ci.draw_rect(row, Color(0.10, 0.105, 0.115, 0.95), true)
+		ci.draw_rect(row, Color(0.68, 0.56, 0.34, 0.88), false, 2.2)
+		ci.draw_rect(row.grow(-6.0), Color(0.46, 0.37, 0.21, 0.45), false, 1.1)
+		# 左侧竖向羊皮纸带 + 绯红火漆印
+		var rib := Rect2(row.position.x + 32.0, row.position.y - 6.0, 52.0, row.size.y + 12.0)
+		ci.draw_rect(rib, Color(0.87, 0.81, 0.69, 0.97), true)
+		ci.draw_rect(rib, Color(0.46, 0.36, 0.21, 0.72), false, 1.4)
+		TarotRenderer.draw_wax_seal(ci, rib.get_center(), 20.0)
+		# 中央厄兆文案
+		TarotRenderer.draw_text_fit(ci, disp_f, Vector2(row.get_center().x + 12.0, row.get_center().y), str(omens[oi][0]), row.size.x - 180.0, 26, Color(0.94, 0.90, 0.80, 1.0), 16)
+		# 右侧克制古铜徽记
+		var ic := Vector2(row.end.x - 46.0, row.get_center().y)
+		var ic_col := Color(0.76, 0.64, 0.40, 0.88)
+		if str(omens[oi][1]) == "eye":
+			ci.draw_arc(ic, 14.0, 0.0, TAU, 20, ic_col, 1.6)
+			ci.draw_circle(ic, 5.0, ic_col)
+		elif str(omens[oi][1]) == "moon":
+			ci.draw_arc(ic, 14.0, 0.0, TAU, 20, ic_col, 2.0)
+			ci.draw_circle(ic + Vector2(5.0, 0.0), 11.0, Color(0.10, 0.105, 0.115, 1.0))
+		else:
+			ci.draw_line(ic + Vector2(-14, -8), ic + Vector2(14, -8), ic_col, 1.8)
+			ci.draw_line(ic + Vector2(0, -14), ic + Vector2(0, 14), ic_col, 1.8)
+			ci.draw_line(ic + Vector2(-10, 14), ic + Vector2(10, 14), ic_col, 1.8)
+
+	# 全服排名黑曜玻璃胶囊
+	var rank_r := Rect2(154.0, 848.0, VIEW_W - 308.0, 62.0)
+	ci.draw_rect(rank_r.grow(3.0), Color(0.0, 0.0, 0.0, 0.48), true)
+	ci.draw_rect(rank_r, Color(0.11, 0.115, 0.125, 0.94), true)
+	ci.draw_rect(rank_r, Color(0.68, 0.56, 0.34, 0.86), false, 1.8)
+	var cw := int(career_stats.get("wins", 0))
+	var cm := int(career_stats.get("matches", 0))
+	var rank_txt := "全服排名 #128 · 前 5%" if cm <= 0 else "全服排名 #128 · 生涯 %d胜/%d战" % [cw, cm]
+	TarotRenderer.draw_text_fit(ci, font, rank_r.get_center(), rank_txt, rank_r.size.x - 36.0, 20, Color(0.92, 0.84, 0.64, 1.0), 14)
+
+	# 底部羊皮撕纸 + 右侧绯红火漆主按钮：压秒开局 · 发起竞速
+	var cta_r := BTN_LOBBY_START
+	var cta_h := cta_r.has_point(hover_pos)
+	ci.draw_rect(cta_r.grow(4.0), Color(0.0, 0.0, 0.0, 0.52), true)
+	ci.draw_rect(cta_r, Color(0.89, 0.84, 0.72, 0.98) if not cta_h else Color(0.94, 0.89, 0.78, 1.0), true)
+	ci.draw_rect(cta_r, Color(0.46, 0.36, 0.20, 0.82), false, 1.8)
+	ci.draw_circle(Vector2(cta_r.position.x + 22.0, cta_r.get_center().y), 5.0, Color(0.48, 0.36, 0.18, 1.0))
+	TarotRenderer.draw_text_fit(ci, disp_f, cta_r.get_center() + Vector2(-12.0, 0.0), "压秒开局 · 发起竞速", cta_r.size.x - 92.0, 26, Color(0.12, 0.09, 0.06, 1.0), 17)
+	TarotRenderer.draw_wax_seal(ci, Vector2(cta_r.end.x - 6.0, cta_r.get_center().y + 4.0), 30.0)
+
+	# 底部五槽主城导航栏（高亮第 4 槽「竞速」）
+	TarotRenderer.draw_hub_nav_bar(ci, font, 3, VIEW_W, VIEW_H, anim_t)
 
 func _draw_sanctum_backdrop(ci: CanvasItem, vfx_node: RefCounted, dim_alpha: float) -> void:
 	var bg := TarotRenderer.get_tex("res://assets/race/bg_sanctum.png")
