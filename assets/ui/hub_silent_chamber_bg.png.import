@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://wlo1x1bj8w4p"
-path="res://.godot/imported/board_bg.png-ddf3005df245d206bbb9bc9033731da0.ctex"
+uid="uid://b5p832s2pwlse"
+path="res://.godot/imported/hub_silent_chamber_bg.png-90893d383554cb9939207334a2deabcd.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/ui/board_bg.png"
-dest_files=["res://.godot/imported/board_bg.png-ddf3005df245d206bbb9bc9033731da0.ctex"]
+source_file="res://assets/ui/hub_silent_chamber_bg.png"
+dest_files=["res://.godot/imported/hub_silent_chamber_bg.png-90893d383554cb9939207334a2deabcd.ctex"]
 
 [params]
 
@@ -23,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=true
+mipmaps/generate=false
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""

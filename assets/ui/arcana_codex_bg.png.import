@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bn8ny8klj7tme"
-path="res://.godot/imported/standard.webp-20ff9945719d9decfc401568cac0b07a.ctex"
+uid="uid://dwos1omy8iir5"
+path="res://.godot/imported/arcana_codex_bg.png-91f9f885858de8e4942829f0e8caab8f.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/ui/battle/standard.webp"
-dest_files=["res://.godot/imported/standard.webp-20ff9945719d9decfc401568cac0b07a.ctex"]
+source_file="res://assets/ui/arcana_codex_bg.png"
+dest_files=["res://.godot/imported/arcana_codex_bg.png-91f9f885858de8e4942829f0e8caab8f.ctex"]
 
 [params]
 

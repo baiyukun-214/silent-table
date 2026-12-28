@@ -4129,7 +4129,7 @@ func _find_active_boss() -> Dictionary:
 	return {}
 
 func _has_bg() -> bool:
-	return TarotRenderer.get_tex("res://assets/ui/board_bg.png") != null
+	return TarotRenderer.get_tex("res://assets/ui/battle_uroad_altar_bg.png") != null
 
 func _hud_baseline() -> float:
 	return 42.0 + top_safe_lift
@@ -4513,8 +4513,6 @@ func _draw() -> void:
 	var bg_tex: Texture2D = null
 	if show_battle_surface:
 		bg_tex = TarotRenderer.get_tex("res://assets/ui/battle_uroad_altar_bg.png")
-		if bg_tex == null:
-			bg_tex = TarotRenderer.get_tex("res://assets/ui/board_bg.png")
 	else:
 		bg_tex = TarotRenderer.get_tex("res://assets/ui/title_bg.png")
 	if bg_tex != null:

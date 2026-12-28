@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c4pwuttt3jld4"
-path="res://.godot/imported/frame_relic.png-06b4ee07c05014b1932e80794300b0dd.ctex"
+uid="uid://mv4ng6qk5rbd"
+path="res://.godot/imported/workshop_forge_bg.png-111663cde736f7b20d365013f9b19134.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/ui/frame_relic.png"
-dest_files=["res://.godot/imported/frame_relic.png-06b4ee07c05014b1932e80794300b0dd.ctex"]
+source_file="res://assets/ui/workshop_forge_bg.png"
+dest_files=["res://.godot/imported/workshop_forge_bg.png-111663cde736f7b20d365013f9b19134.ctex"]
 
 [params]
 
@@ -23,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=true
+mipmaps/generate=false
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""

@@ -17,3 +17,7 @@ mono_crash.*.json
 # OS
 .DS_Store
 Thumbs.db
+
+# Local verification screenshots & reference mockup import cache
+tmp_screenshots/
+design_mockups/*.import

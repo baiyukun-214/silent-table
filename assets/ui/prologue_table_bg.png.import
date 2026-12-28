@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://xslqv24337nd"
-path="res://.godot/imported/nave.webp-95da19bb8ba1a7c71c2b2d8dc46449a6.ctex"
+uid="uid://7ktkj1jryn86"
+path="res://.godot/imported/prologue_table_bg.png-75b7bab2260da9cc8744af8532ff768e.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/ui/battle/nave.webp"
-dest_files=["res://.godot/imported/nave.webp-95da19bb8ba1a7c71c2b2d8dc46449a6.ctex"]
+source_file="res://assets/ui/prologue_table_bg.png"
+dest_files=["res://.godot/imported/prologue_table_bg.png-75b7bab2260da9cc8744af8532ff768e.ctex"]
 
 [params]
 
