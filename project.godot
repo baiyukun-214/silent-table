@@ -18,7 +18,7 @@ config/name="灰雾之上：第零牌局"
 config/description="复古塔罗木刻风 · 5×6 竖屏盖卡连锁塔防 Demo"
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
-config/icon="res://icon_deal_zero.png"
+config/icon="res://icon_dada_zero.png"
 
 [display]
 
@@ -27,7 +27,7 @@ window/size/viewport_height=1280
 window/size/window_width_override=540
 window/size/window_height_override=960
 window/stretch/mode="canvas_items"
-window/stretch/aspect="keep"
+window/stretch/aspect="expand"
 window/handheld/orientation=1
 
 [gui]
