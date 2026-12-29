@@ -43,6 +43,9 @@ const DS_TOUCH_MIN := 88.0
 
 static var _font_cache: Dictionary = {}
 static var _tex_cache: Dictionary = {}
+static var _report_frame_cutout_cache: Texture2D = null
+static var _workshop_bg_clean_cache: Texture2D = null
+static var _event_peddler_clean_cache: Texture2D = null
 
 # 构建「Cinzel（英文/罗马数字）+ Noto Serif SC（中文/标点）」多字重复合字体
 static func _make_composite_font(latin_wght: int, cn_wght: int, glyph_spacing: int = 0) -> Font:
@@ -994,6 +997,137 @@ static func get_tex(path: String) -> Texture2D:
 		tex = load(path) as Texture2D
 	_tex_cache[path] = tex
 	return tex
+
+# 将 report_card_frame.png 中央不透明深蓝拱门内腔抠透为 Alpha=0，保留金框与底部三圆章底座
+static func get_report_card_frame_cutout() -> Texture2D:
+	if _report_frame_cutout_cache != null:
+		return _report_frame_cutout_cache
+	var tex := get_tex("res://assets/ui/report_card_frame.png")
+	if tex == null:
+		return null
+	var img := tex.get_image()
+	if img == null or img.is_empty():
+		return tex
+	if img.is_compressed():
+		img.decompress()
+	img.convert(Image.FORMAT_RGBA8)
+	var w := img.get_width()
+	var h := img.get_height()
+	if w < 520 or h < 820:
+		return tex
+	var min_x := 96
+	var max_x := mini(w - 1, 504)
+	var min_y := 132
+	var max_y := mini(h - 1, 814)
+	var visited := PackedByteArray()
+	visited.resize(w * h)
+	visited.fill(0)
+	var queue := PackedInt32Array()
+	var start_x := clampi(300, min_x, max_x)
+	var start_y := clampi(450, min_y, max_y)
+	var start_idx := start_y * w + start_x
+	visited[start_idx] = 1
+	queue.append(start_idx)
+	var head := 0
+	var dx_arr := [1, -1, 0, 0]
+	var dy_arr := [0, 0, 1, -1]
+	while head < queue.size():
+		var idx := queue[head]
+		head += 1
+		var cx := idx % w
+		var cy := idx / w
+		var c := img.get_pixel(cx, cy)
+		img.set_pixel(cx, cy, Color(c.r, c.g, c.b, 0.0))
+		for d in range(4):
+			var nx: int = cx + dx_arr[d]
+			var ny: int = cy + dy_arr[d]
+			if nx < min_x or nx > max_x or ny < min_y or ny > max_y:
+				continue
+			var nidx := ny * w + nx
+			if visited[nidx] != 0:
+				continue
+			var nc := img.get_pixel(nx, ny)
+			if nc.r < 0.19 and nc.g < 0.175 and nc.b < 0.35 and (nc.b - nc.r) >= 0.015 and (nc.r + nc.g + nc.b) < 0.65:
+				visited[nidx] = 1
+				queue.append(nidx)
+	# 紧邻被抠透像素的外缘 1px 深蓝过渡边柔化半透明，避免硬蓝边
+	for cy in range(min_y, max_y + 1):
+		for cx in range(min_x, max_x + 1):
+			var idx := cy * w + cx
+			if visited[idx] != 0:
+				continue
+			var touch := false
+			for d in range(4):
+				var nx: int = cx + dx_arr[d]
+				var ny: int = cy + dy_arr[d]
+				if nx >= min_x and nx <= max_x and ny >= min_y and ny <= max_y:
+					if visited[ny * w + nx] != 0:
+						touch = true
+						break
+			if touch:
+				var c := img.get_pixel(cx, cy)
+				if c.b > c.r and (c.r + c.g + c.b) < 0.90:
+					img.set_pixel(cx, cy, Color(c.r, c.g, c.b, 0.35))
+	_report_frame_cutout_cache = ImageTexture.create_from_image(img)
+	return _report_frame_cutout_cache
+
+# 通用羽化覆盖贴片：用干净纹理块无痕覆盖源图局部修补瑕疵
+static func _blend_clean_patch(img: Image, src_pos: Vector2i, dst_rect: Rect2i, feather: int = 12) -> void:
+	var w := img.get_width()
+	var h := img.get_height()
+	for dy in range(dst_rect.size.y):
+		var ty := dst_rect.position.y + dy
+		var sy := clampi(src_pos.y + dy, 0, h - 1)
+		if ty < 0 or ty >= h:
+			continue
+		var ay := minf(1.0, minf(float(dy + 1), float(dst_rect.size.y - dy)) / maxf(1.0, float(feather)))
+		for dx in range(dst_rect.size.x):
+			var tx := dst_rect.position.x + dx
+			var sx := clampi(src_pos.x + dx, 0, w - 1)
+			if tx < 0 or tx >= w:
+				continue
+			var ax := minf(1.0, minf(float(dx + 1), float(dst_rect.size.x - dx)) / maxf(1.0, float(feather)))
+			var alpha := smoothstep(0.0, 1.0, minf(ax, ay))
+			var dst_c := img.get_pixel(tx, ty)
+			var src_c := img.get_pixel(sx, sy)
+			img.set_pixel(tx, ty, dst_c.lerp(src_c, alpha))
+
+# 无痕修复 workshop_forge_bg.png 右下角重复烛台残块，保留右侧原金框线
+static func get_workshop_bg_clean() -> Texture2D:
+	if _workshop_bg_clean_cache != null:
+		return _workshop_bg_clean_cache
+	var tex := get_tex("res://assets/ui/workshop_forge_bg.png")
+	if tex == null:
+		return null
+	var img := tex.get_image()
+	if img == null or img.is_empty():
+		return tex
+	if img.is_compressed():
+		img.decompress()
+	img.convert(Image.FORMAT_RGBA8)
+	if img.get_width() >= 700 and img.get_height() >= 1200:
+		_blend_clean_patch(img, Vector2i(440, 1072), Rect2i(564, 1072, 130, 126), 18)
+	_workshop_bg_clean_cache = ImageTexture.create_from_image(img)
+	return _workshop_bg_clean_cache
+
+# 无痕修复 event_peddler_art.png 右下角石台修补块
+static func get_event_peddler_clean() -> Texture2D:
+	if _event_peddler_clean_cache != null:
+		return _event_peddler_clean_cache
+	var tex := get_tex("res://assets/ui/event_peddler_art.png")
+	if tex == null:
+		return null
+	var img := tex.get_image()
+	if img == null or img.is_empty():
+		return tex
+	if img.is_compressed():
+		img.decompress()
+	img.convert(Image.FORMAT_RGBA8)
+	if img.get_width() >= 470 and img.get_height() >= 630:
+		# 采样左侧邻近石台渐变与底部暗阴影无痕过渡
+		_blend_clean_patch(img, Vector2i(250, 535), Rect2i(372, 532, 92, 92), 16)
+	_event_peddler_clean_cache = ImageTexture.create_from_image(img)
+	return _event_peddler_clean_cache
 
 static func draw_text_outlined(ci: CanvasItem, font: Font, center: Vector2, text: String, size: int, col: Color, outline_col: Color = Color(0.04, 0.035, 0.03, 0.92), outline_px: float = 2.0) -> void:
 	if font == null or text == "":
@@ -2406,7 +2540,15 @@ static func draw_torn_strip_button(ci: CanvasItem, rect: Rect2, font: Font, labe
 			ci.draw_rect(draw_r.grow(4.0), Color(DS_WAX.r, DS_WAX.g, DS_WAX.b, 0.14 * glow * alpha), true)
 		var tint := Color(1.06, 1.03, 0.98, alpha) if hov else Color(0.98, 0.96, 0.92, alpha)
 		ci.draw_texture_rect(cta_tex, tex_r, false, tint)
-		if seal_pos == "bottom_center":
+		if seal_pos == "top_center":
+			var crimson_backing := draw_r.grow_individual(12.0, 4.0, 12.0, 6.0)
+			draw_torn_paper_rect(ci, crimson_backing, Color(0.56, 0.14, 0.13, 0.96), Color(0.86, 0.68, 0.36, 0.58), 91, 4.6, Vector2(0.0, 5.0), alpha, false)
+			var parchment_inner := draw_r.grow_individual(-6.0, -2.0, -6.0, -4.0)
+			draw_torn_paper_rect(ci, parchment_inner, Color(0.92, 0.86, 0.74, 0.98), Color(0.52, 0.38, 0.20, 0.65), 107, 3.2, Vector2(0.0, 2.0), alpha, true)
+			draw_masking_tape(ci, Vector2(draw_r.position.x + 12.0, draw_r.position.y + 8.0), Vector2(48.0, 13.0), -0.45, 0.76 * alpha, Color(0.14, 0.13, 0.12, 0.88))
+			draw_masking_tape(ci, Vector2(draw_r.end.x - 14.0, draw_r.end.y - 6.0), Vector2(54.0, 13.0), -0.42, 0.80 * alpha, Color(0.12, 0.11, 0.10, 0.90))
+			draw_wax_seal(ci, Vector2(draw_r.get_center().x, draw_r.position.y - 6.0), clampf(draw_r.size.y * 0.44, 30.0, 40.0))
+		elif seal_pos == "bottom_center":
 			draw_masking_tape(ci, Vector2(draw_r.position.x + 14.0, draw_r.position.y + 18.0), Vector2(54.0, 14.0), -0.58, 0.72 * alpha, Color(0.84, 0.68, 0.36, 0.78))
 			draw_masking_tape(ci, Vector2(draw_r.end.x - 16.0, draw_r.end.y - 16.0), Vector2(58.0, 14.0), -0.58, 0.72 * alpha, Color(0.84, 0.68, 0.36, 0.78))
 			var inner_r := draw_r.grow_individual(-14.0, -10.0, -14.0, -10.0)
@@ -2416,8 +2558,6 @@ static func draw_torn_strip_button(ci: CanvasItem, rect: Rect2, font: Font, labe
 			draw_wax_seal(ci, Vector2(draw_r.position.x + 18.0, draw_r.position.y + 18.0), clampf(draw_r.size.y * 0.44, 24.0, 42.0))
 		elif seal_pos == "bottom_center":
 			draw_wax_seal(ci, Vector2(draw_r.get_center().x, draw_r.end.y + 1.0), clampf(draw_r.size.y * 0.40, 30.0, 40.0))
-		elif seal_pos == "top_center":
-			draw_wax_seal(ci, Vector2(draw_r.get_center().x, draw_r.position.y - 2.0), clampf(draw_r.size.y * 0.36, 26.0, 36.0))
 		var ink_col := Color(DS_INK_DARK.r, DS_INK_DARK.g, DS_INK_DARK.b, alpha)
 		var sub_map := {
 			"开启第零牌局": "START THE ZERO HAND",
@@ -2426,7 +2566,7 @@ static func draw_torn_strip_button(ci: CanvasItem, rect: Rect2, font: Font, labe
 			"再开牌局": "NEW ZERO HAND",
 		}
 		var sub_en := sub_label if sub_label != "" else str(sub_map.get(label, ""))
-		var has_sub := sub_en != ""
+		var has_sub := sub_en.strip_edges() != ""
 		var x_shift := 14.0 if seal_pos == "left" else 0.0
 		var y_shift := -7.0 if has_sub else (-5.0 if seal_pos == "bottom_center" else 0.0)
 		var max_tw := draw_r.size.x - (74.0 if seal_pos == "left" else 42.0)
@@ -2645,6 +2785,111 @@ static func draw_bordered_pill(ci: CanvasItem, rect: Rect2, bg_col: Color, rim_c
 	var closed := PackedVector2Array(pts)
 	closed.append(pts[0])
 	ci.draw_polyline(closed, Color(rim_col.r, rim_col.g, rim_col.b, rim_col.a * a), rim_w, true)
+
+
+# 屏边斜切深曜石暗金小牌（用于 Boss 押注底部「首领情报 / 筹码说明」）
+static func draw_side_bevel_tab(ci: CanvasItem, rect: Rect2, is_left: bool, font: Font, label: String, font_size: int = 15, alpha: float = 1.0) -> void:
+	if alpha <= 0.01:
+		return
+	var cut := 20.0
+	var pts: PackedVector2Array
+	if is_left:
+		pts = PackedVector2Array([
+			Vector2(rect.position.x, rect.position.y),
+			Vector2(rect.end.x - cut, rect.position.y),
+			Vector2(rect.end.x, rect.end.y),
+			Vector2(rect.position.x, rect.end.y),
+		])
+	else:
+		pts = PackedVector2Array([
+			Vector2(rect.position.x + cut, rect.position.y),
+			Vector2(rect.end.x, rect.position.y),
+			Vector2(rect.end.x, rect.end.y),
+			Vector2(rect.position.x, rect.end.y),
+		])
+	var sh := PackedVector2Array()
+	for p in pts:
+		sh.append(p + Vector2(0.0, 3.0))
+	ci.draw_colored_polygon(sh, Color(0.0, 0.0, 0.0, 0.48 * alpha))
+	ci.draw_colored_polygon(pts, Color(DS_OBSIDIAN.r, DS_OBSIDIAN.g, DS_OBSIDIAN.b, 0.90 * alpha))
+	var closed := PackedVector2Array(pts)
+	closed.append(pts[0])
+	ci.draw_polyline(closed, Color(DS_GILDED.r, DS_GILDED.g, DS_GILDED.b, 0.72 * alpha), 1.5, true)
+	var inner_pad := 4.0
+	var in_pts: PackedVector2Array
+	if is_left:
+		in_pts = PackedVector2Array([
+			Vector2(rect.position.x, rect.position.y + inner_pad),
+			Vector2(rect.end.x - cut - inner_pad * 0.6, rect.position.y + inner_pad),
+			Vector2(rect.end.x - inner_pad * 1.1, rect.end.y - inner_pad),
+			Vector2(rect.position.x, rect.end.y - inner_pad),
+		])
+	else:
+		in_pts = PackedVector2Array([
+			Vector2(rect.position.x + cut + inner_pad * 0.6, rect.position.y + inner_pad),
+			Vector2(rect.end.x, rect.position.y + inner_pad),
+			Vector2(rect.end.x, rect.end.y - inner_pad),
+			Vector2(rect.position.x + inner_pad * 1.1, rect.end.y - inner_pad),
+		])
+	ci.draw_polyline(in_pts, Color(DS_GILDED.r, DS_GILDED.g, DS_GILDED.b, 0.34 * alpha), 1.0, true)
+	var tab_font := font_display_bold()
+	if tab_font == null:
+		tab_font = font
+	var tx := rect.get_center().x + (-cut * 0.18 if is_left else cut * 0.18)
+	draw_text_fit(ci, tab_font, Vector2(tx, rect.get_center().y), label, rect.size.x - 24.0, font_size, Color(DS_INK_LIGHT.r, DS_INK_LIGHT.g, DS_INK_LIGHT.b, 0.96 * alpha), 11, 0.6)
+
+
+# 反色错落 Zine 勒索信拼贴主标题（单字独立撕裂字块 + 黑白反色 + 微微倾角）
+static func draw_zine_ransom_title(ci: CanvasItem, center: Vector2, chars: Array, font_size: int, step_x: float, seed_base: int, invert_mask: Array = [], alpha: float = 1.0, tilt_amp: float = 0.085, jitter_y: float = 5.0, bold_extra: float = 0.0) -> void:
+	if chars.is_empty() or alpha <= 0.01:
+		return
+	var title_font := font_display_black()
+	var n := chars.size()
+	var start_x := center.x - float(n - 1) * step_x * 0.5
+	var bw := step_x * 0.96
+	var bh := float(font_size) * 1.24
+	for i in range(n):
+		var ch := str(chars[i])
+		var inv := (i < invert_mask.size() and bool(invert_mask[i]))
+		var tilt := sin(float(i * 17 + seed_base) * 1.43) * tilt_amp
+		if n == 4 and tilt_amp > 0.10:
+			var alt_dir := -1.0 if (i % 2 == 0) else 1.0
+			tilt = alt_dir * (0.68 + 0.32 * absf(sin(float(i * 19 + seed_base) * 1.27))) * tilt_amp
+		var dy := cos(float(i * 13 + seed_base * 3) * 1.71) * jitter_y
+		var pos := Vector2(start_x + float(i) * step_x, center.y + dy)
+		var fill := Color(0.08, 0.075, 0.078, 0.98) if inv else Color(0.93, 0.89, 0.80, 0.98)
+		var rim := Color(0.86, 0.72, 0.44, 0.42) if inv else Color(0.42, 0.34, 0.22, 0.56)
+		var ink := Color(0.96, 0.93, 0.86, alpha) if inv else Color(0.07, 0.055, 0.045, alpha)
+		var local_r := Rect2(-bw * 0.5, -bh * 0.5, bw, bh)
+		ci.draw_set_transform(pos, tilt, Vector2.ONE)
+		draw_torn_paper_rect(ci, local_r, fill, rim, seed_base + i * 29, 2.8, Vector2(2.5, 4.5), alpha, false)
+		if title_font != null:
+			if bold_extra > 0.01:
+				draw_text_heavy(ci, title_font, Vector2(bold_extra, 1.0), ch, font_size, ink, 0.0)
+				draw_text_heavy(ci, title_font, Vector2(-bold_extra, 1.0), ch, font_size, ink, 0.0)
+				draw_text_heavy(ci, title_font, Vector2(0.0, 1.0 + bold_extra), ch, font_size, ink, 0.0)
+				draw_text_heavy(ci, title_font, Vector2(0.0, 1.0 - bold_extra), ch, font_size, ink, 0.0)
+			draw_text_heavy(ci, title_font, Vector2(0.0, 1.0), ch, font_size, ink, 0.0)
+		ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+# 银色金属别针/回形针点缀（强化 Zine 撕纸拼贴手工感）
+static func draw_safety_pin(ci: CanvasItem, center: Vector2, rot_rad: float = -0.65, scale_val: float = 1.0, alpha: float = 0.88) -> void:
+	if alpha <= 0.01:
+		return
+	var s := scale_val
+	ci.draw_set_transform(center, rot_rad, Vector2.ONE)
+	var sh_col := Color(0.0, 0.0, 0.0, 0.42 * alpha)
+	var wire := Color(0.76, 0.78, 0.80, alpha)
+	var hi := Color(0.95, 0.97, 0.99, 0.90 * alpha)
+	ci.draw_line(Vector2(-18.0 * s, -4.0 * s) + Vector2(1.5, 2.5), Vector2(16.0 * s, -4.0 * s) + Vector2(1.5, 2.5), sh_col, 2.6 * s, true)
+	ci.draw_line(Vector2(-18.0 * s, 4.0 * s) + Vector2(1.5, 2.5), Vector2(16.0 * s, 4.0 * s) + Vector2(1.5, 2.5), sh_col, 2.6 * s, true)
+	ci.draw_line(Vector2(-16.0 * s, -4.0 * s), Vector2(16.0 * s, -4.0 * s), wire, 2.2 * s, true)
+	ci.draw_line(Vector2(-16.0 * s, 4.0 * s), Vector2(16.0 * s, 4.0 * s), wire, 2.0 * s, true)
+	ci.draw_arc(Vector2(-16.0 * s, 0.0), 4.2 * s, PI * 0.5, PI * 1.5, 10, wire, 2.1 * s, true)
+	ci.draw_arc(Vector2(16.0 * s, 0.0), 4.6 * s, -PI * 0.5, PI * 0.5, 10, wire, 2.4 * s, true)
+	ci.draw_line(Vector2(-12.0 * s, -4.4 * s), Vector2(10.0 * s, -4.4 * s), hi, 1.0 * s, true)
+	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 # 屏幕底角细鎏金哥特卷草角饰

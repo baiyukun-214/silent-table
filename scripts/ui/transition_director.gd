@@ -17,11 +17,54 @@ const IVORY := Color(0.92, 0.88, 0.80, 1.0)
 const INK := Color(0.015, 0.011, 0.009, 1.0)
 const FONT_PATH := "res://assets/fonts/LXGWWenKaiLite-Medium.ttf"
 
-# 与 main.gd 的 Phase 枚举编号保持一致（仅用于判断是否为牌桌内无缝切换）
-const PHASE_PREP := 7
-const PHASE_BATTLE := 8
-const PHASE_CARD_PICK := 9
-const PHASE_RELIC_PICK := 10
+# 兜底映射（与 main.gd 的 Phase 枚举 0..17 保持一致；运行时优先从父脚本 Phase 枚举动态同步）
+const FALLBACK_PHASE_IDS := {
+	"TITLE": 0,
+	"PROLOGUE": 1,
+	"PACT_PICK": 2,
+	"ARCHIVE": 3,
+	"CHAPTER_CARD": 4,
+	"EVENT_NODE": 5,
+	"WORKSHOP": 6,
+	"PREP": 7,
+	"BOSS_WAGER": 8,
+	"BATTLE": 9,
+	"CARD_PICK": 10,
+	"RELIC_PICK": 11,
+	"TRUE_ENDING": 12,
+	"VICTORY": 13,
+	"DEFEAT": 14,
+	"WORLD_HUB": 15,
+	"CHRONICLE": 16,
+	"RACE_MODE": 17,
+}
+const SEAMLESS_TABLE_PHASE_NAMES: Array[String] = [
+	"PREP",
+	"BOSS_WAGER",
+	"BATTLE",
+	"CARD_PICK",
+	"RELIC_PICK",
+]
+const PHASE_LABELS := {
+	"TITLE": "缄 默 牌 桌",
+	"PROLOGUE": "烛 火 序 章",
+	"PACT_PICK": "初 始 契 约",
+	"ARCHIVE": "缄 默 法 典",
+	"CHAPTER_CARD": "主 线 启 幕",
+	"EVENT_NODE": "庄 家 奇 遇",
+	"WORKSHOP": "星 屑 工 坊",
+	"PREP": "牌 桌 备 战",
+	"BOSS_WAGER": "第 零 筹 码",
+	"BATTLE": "妖 潮 来 袭",
+	"CARD_PICK": "择 牌 入 库",
+	"RELIC_PICK": "契 约 赐 福",
+	"TRUE_ENDING": "终 局 启 示",
+	"VICTORY": "长 夜 破 晓",
+	"DEFEAT": "道 心 破 碎",
+	"WORLD_HUB": "钟 楼 圣 殿",
+	"CHRONICLE": "钟 楼 纪 事",
+	"RACE_MODE": "星 轨 竞 速",
+}
 
 enum CurtainState { OPEN, CLOSING, HOLDING, OPENING }
 
@@ -36,6 +79,8 @@ var _sub_label: String = ""
 var _pending_midpoint: Callable = Callable()
 var _rot_t: float = 0.0
 var _font: Font = null
+var _seamless_table_phases: Dictionary = {}
+var _phase_names_by_id: Dictionary = {}
 
 func _ready() -> void:
 	set_process(true)
@@ -43,6 +88,7 @@ func _ready() -> void:
 	z_index = 120
 	position = Vector2(VIEW_W * 0.5, VIEW_H * 0.5)
 	_font = load(FONT_PATH) as Font
+	_sync_phase_map()
 	_phase_seen = _read_parent_phase()
 	queue_redraw()
 
@@ -60,6 +106,26 @@ func transition_to(label: String, subtitle: String, on_midpoint: Callable) -> vo
 	_clock = 0.0
 	queue_redraw()
 
+func _sync_phase_map() -> void:
+	var phase_ids: Dictionary = FALLBACK_PHASE_IDS
+	var owner_node := get_parent()
+	if owner_node != null:
+		var owner_script := owner_node.get_script() as Script
+		if owner_script != null:
+			var constants := owner_script.get_script_constant_map()
+			var phase_enum: Variant = constants.get("Phase")
+			if phase_enum is Dictionary and not (phase_enum as Dictionary).is_empty():
+				phase_ids = phase_enum as Dictionary
+	_seamless_table_phases.clear()
+	for phase_name in SEAMLESS_TABLE_PHASE_NAMES:
+		if phase_ids.has(phase_name):
+			_seamless_table_phases[int(phase_ids[phase_name])] = true
+	_phase_names_by_id.clear()
+	for phase_name in phase_ids.keys():
+		var key := String(phase_name)
+		if PHASE_LABELS.has(key):
+			_phase_names_by_id[int(phase_ids[phase_name])] = String(PHASE_LABELS[key])
+
 func _read_parent_phase() -> int:
 	var owner_node := get_parent()
 	if owner_node == null:
@@ -68,8 +134,9 @@ func _read_parent_phase() -> int:
 	return int(value) if value != null else -1
 
 func _is_seamless_table_transition(prev_phase: int, next_phase: int) -> bool:
-	var table_phases := [PHASE_PREP, PHASE_BATTLE, PHASE_CARD_PICK, PHASE_RELIC_PICK]
-	return table_phases.has(prev_phase) and table_phases.has(next_phase)
+	if _seamless_table_phases.is_empty():
+		_sync_phase_map()
+	return _seamless_table_phases.has(prev_phase) and _seamless_table_phases.has(next_phase)
 
 func _process(delta: float) -> void:
 	_rot_t += delta
@@ -112,26 +179,9 @@ func _process(delta: float) -> void:
 		queue_redraw()
 
 func _phase_name(value: int) -> String:
-	var labels: Array[String] = [
-		"缄 默 牌 桌",
-		"烛 火 序 章",
-		"初 始 契 约",
-		"缄 默 法 典",
-		"主 线 启 幕",
-		"庄 家 奇 遇",
-		"星 屑 工 坊",
-		"牌 桌 备 战",
-		"妖 潮 来 袭",
-		"择 牌 入 库",
-		"契 约 赐 福",
-		"终 局 启 示",
-		"长 夜 破 晓",
-		"道 心 破 碎",
-		"钟 楼 圣 殿",
-		"钟 楼 纪 事",
-		"星 轨 竞 速",
-	]
-	return labels[value] if value >= 0 and value < labels.size() else "缄 默 牌 桌"
+	if _phase_names_by_id.is_empty():
+		_sync_phase_map()
+	return String(_phase_names_by_id.get(value, "缄 默 牌 桌"))
 
 func _draw() -> void:
 	var alpha := 0.0

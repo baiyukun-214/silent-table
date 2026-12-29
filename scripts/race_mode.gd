@@ -41,7 +41,7 @@ const RANK_TAROT_NAMES: Array[String] = [
 ]
 
 enum SubState { LOBBY, MOUNT_PICK, RACING, ROUND_RESULT, FINAL_RESULT }
-const BTN_LOBBY_START := Rect2(138.0, 968.0, 444.0, 96.0)
+const BTN_LOBBY_START := Rect2(130.0, 960.0, 460.0, 100.0)
 
 # 三档田忌赛马座驾（接入专属满画幅塔罗油画立绘 + 90度正俯视飞行精灵）
 const MOUNTS: Array[Dictionary] = [
@@ -144,6 +144,7 @@ const BTN_GUIDE_TAB_COMBO := Rect2(124.0, 314.0, 228.0, 48.0)
 const BTN_GUIDE_TAB_ITEM := Rect2(368.0, 314.0, 228.0, 48.0)
 
 var state: SubState = SubState.LOBBY
+var lobby_omen_idx: int = 2
 var round_idx: int = 0
 var pick_timer: float = PICK_DURATION
 var race_elapsed: float = 0.0
@@ -1872,6 +1873,13 @@ func handle_click(pos: Vector2, sfx_node: Node = null, top_safe_lift: float = 0.
 				if ni != 3:
 					return "nav_%d" % ni
 				return ""
+		for oi in range(3):
+			if _lobby_omen_rect(oi, top_safe_lift).has_point(pos):
+				lobby_omen_idx = oi
+				_trigger_btn_fx("lobby_omen_%d" % oi, _lobby_omen_rect(oi, top_safe_lift).get_center(), CardData.COL_GOLD_BRIGHT)
+				if sfx_node != null and sfx_node.has_method("play_ui_click"):
+					sfx_node.play_ui_click()
+				return ""
 		if BTN_LOBBY_START.has_point(pos):
 			_trigger_btn_fx("lobby_start", BTN_LOBBY_START.get_center(), CardData.COL_GOLD_BRIGHT)
 			_start_new_match()
@@ -2093,111 +2101,544 @@ func draw(ci: CanvasItem, font: Font, hover_pos: Vector2, vfx_node: RefCounted =
 		var ring_r := lerpf(380.0, 60.0, tf)
 		ci.draw_arc(Vector2(VIEW_W * 0.5, VIEW_H * 0.42), ring_r, 0.0, TAU, 48, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, tf * 0.35), 2.0)
 
-func _draw_lobby(ci: CanvasItem, font: Font, hover_pos: Vector2, vfx_node: RefCounted, top_safe_lift: float) -> void:
-	# 14_race_mode_and_calamity_ladder.png — 灾厄竞速与天梯试炼（85/15 黑曜钟表星盘 × 古金怀表 × 三条克制火漆厄兆）
-	var bg := TarotRenderer.get_tex("res://assets/ui/race_clockwork_bg.png")
-	if bg == null:
-		bg = TarotRenderer.get_tex("res://assets/ui/race_sanctum_bg.png")
-	if bg != null:
-		ci.draw_texture_rect(bg, Rect2(0.0, 0.0, VIEW_W, VIEW_H), false, Color(0.95, 0.93, 0.90, 1.0))
+func _lobby_omen_rect(oi: int, top_safe_lift: float) -> Rect2:
+	var oy := 356.0 + top_safe_lift + float(oi) * 140.0
+	return Rect2(54.0, oy, VIEW_W - 108.0, 114.0)
+
+func _draw_clockwork_gear(ci: CanvasItem, center: Vector2, outer_r: float, inner_r: float, teeth: int, rot: float, col: Color, stroke_w: float = 1.6) -> void:
+	var pts := PackedVector2Array()
+	var step := TAU / float(maxi(teeth, 4))
+	for i in range(teeth):
+		var a0 := rot + float(i) * step
+		var a1 := a0 + step * 0.18
+		var a2 := a0 + step * 0.42
+		var a3 := a0 + step * 0.60
+		pts.append(center + Vector2(cos(a0), sin(a0)) * inner_r)
+		pts.append(center + Vector2(cos(a1), sin(a1)) * outer_r)
+		pts.append(center + Vector2(cos(a2), sin(a2)) * outer_r)
+		pts.append(center + Vector2(cos(a3), sin(a3)) * inner_r)
+	if not pts.is_empty():
+		pts.append(pts[0])
+		ci.draw_polyline(pts, col, stroke_w, true)
+	ci.draw_arc(center, inner_r * 0.74, 0.0, TAU, 32, Color(col.r, col.g, col.b, col.a * 0.80), stroke_w * 0.85, true)
+	ci.draw_arc(center, inner_r * 0.28, 0.0, TAU, 20, Color(col.r, col.g, col.b, col.a * 0.90), stroke_w * 0.85, true)
+	for sp in range(4):
+		var sa := rot + float(sp) * PI * 0.5
+		ci.draw_line(
+			center + Vector2(cos(sa), sin(sa)) * (inner_r * 0.28),
+			center + Vector2(cos(sa), sin(sa)) * (inner_r * 0.74),
+			Color(col.r, col.g, col.b, col.a * 0.72),
+			stroke_w * 0.85,
+			true
+		)
+
+func _build_perforated_ticket_poly(r: Rect2, teeth_x: int = 11, teeth_y: int = 5, notch_r: float = 3.6) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	# 上边（从左到右）
+	pts.append(r.position)
+	for i in range(teeth_x):
+		var t0 := (float(i) + 0.22) / float(teeth_x)
+		var tm := (float(i) + 0.50) / float(teeth_x)
+		var t1 := (float(i) + 0.78) / float(teeth_x)
+		pts.append(Vector2(lerpf(r.position.x, r.end.x, t0), r.position.y))
+		pts.append(Vector2(lerpf(r.position.x, r.end.x, tm), r.position.y + notch_r))
+		pts.append(Vector2(lerpf(r.position.x, r.end.x, t1), r.position.y))
+	pts.append(Vector2(r.end.x, r.position.y))
+	# 右边（从上到下）
+	for i in range(teeth_y):
+		var t0 := (float(i) + 0.22) / float(teeth_y)
+		var tm := (float(i) + 0.50) / float(teeth_y)
+		var t1 := (float(i) + 0.78) / float(teeth_y)
+		pts.append(Vector2(r.end.x, lerpf(r.position.y, r.end.y, t0)))
+		pts.append(Vector2(r.end.x - notch_r, lerpf(r.position.y, r.end.y, tm)))
+		pts.append(Vector2(r.end.x, lerpf(r.position.y, r.end.y, t1)))
+	pts.append(r.end)
+	# 下边（从右到左）
+	for i in range(teeth_x - 1, -1, -1):
+		var t1 := (float(i) + 0.78) / float(teeth_x)
+		var tm := (float(i) + 0.50) / float(teeth_x)
+		var t0 := (float(i) + 0.22) / float(teeth_x)
+		pts.append(Vector2(lerpf(r.position.x, r.end.x, t1), r.end.y))
+		pts.append(Vector2(lerpf(r.position.x, r.end.x, tm), r.end.y - notch_r))
+		pts.append(Vector2(lerpf(r.position.x, r.end.x, t0), r.end.y))
+	pts.append(Vector2(r.position.x, r.end.y))
+	# 左边（从下到上）
+	for i in range(teeth_y - 1, -1, -1):
+		var t1 := (float(i) + 0.78) / float(teeth_y)
+		var tm := (float(i) + 0.50) / float(teeth_y)
+		var t0 := (float(i) + 0.22) / float(teeth_y)
+		pts.append(Vector2(r.position.x, lerpf(r.position.y, r.end.y, t1)))
+		pts.append(Vector2(r.position.x + notch_r, lerpf(r.position.y, r.end.y, tm)))
+		pts.append(Vector2(r.position.x, lerpf(r.position.y, r.end.y, t0)))
+	return pts
+
+func _draw_omen_emblem(ci: CanvasItem, center: Vector2, kind: String, col: Color, hi_col: Color) -> void:
+	if kind == "eye":
+		# 放射太阳光芒 + 全视之眼
+		for ri in range(12):
+			var ang := float(ri) * TAU / 12.0
+			var r0 := 15.0 if ri % 2 == 0 else 13.5
+			var r1 := 24.0 if ri % 2 == 0 else 19.5
+			ci.draw_line(center + Vector2(cos(ang), sin(ang)) * r0, center + Vector2(cos(ang), sin(ang)) * r1, Color(col.r, col.g, col.b, col.a * 0.85), 1.5 if ri % 2 == 0 else 1.1, true)
+		var top_arc := PackedVector2Array()
+		var bot_arc := PackedVector2Array()
+		for s in range(15):
+			var u := -1.0 + 2.0 * float(s) / 14.0
+			var x := u * 21.0
+			var y := (1.0 - u * u) * 11.0
+			top_arc.append(center + Vector2(x, -y))
+			bot_arc.append(center + Vector2(x, y))
+		ci.draw_polyline(top_arc, col, 2.2, true)
+		ci.draw_polyline(bot_arc, col, 2.2, true)
+		ci.draw_arc(center, 7.2, 0.0, TAU, 20, col, 1.8, true)
+		ci.draw_circle(center, 3.8, col)
+		ci.draw_circle(center + Vector2(-1.6, -1.6), 1.3, hi_col)
+	elif kind == "moon":
+		# 日蚀弯月与十二光芒（严格非自交几何双弧，零三角化报错）
+		for ri in range(12):
+			var ang := float(ri) * TAU / 12.0
+			var r0 := 15.8
+			var r1 := 24.0 if ri % 2 == 0 else 19.6
+			ci.draw_line(center + Vector2(cos(ang), sin(ang)) * r0, center + Vector2(cos(ang), sin(ang)) * r1, Color(col.r, col.g, col.b, col.a * 0.85), 1.5 if ri % 2 == 0 else 1.1, true)
+		ci.draw_arc(center, 14.0, 0.0, TAU, 28, Color(col.r, col.g, col.b, col.a * 0.45), 1.3, true)
+		# 外圆圆心 (0,0) 半径 R1=13.2；内圆圆心 (d=5.4, 0) 半径 R2=10.6，精确求两圆交点避免自交
+		var r1_m := 13.2
+		var r2_m := 10.6
+		var d_m := 5.4
+		var ix := (r1_m * r1_m - r2_m * r2_m + d_m * d_m) / (2.0 * d_m)
+		var iy := sqrt(maxf(0.01, r1_m * r1_m - ix * ix))
+		var a1_top := atan2(-iy, ix)
+		var a1_bot := atan2(iy, ix)
+		var a2_top := atan2(-iy, ix - d_m)
+		var a2_bot := atan2(iy, ix - d_m)
+		# 外弧走左侧大弧：从 a1_bot 逆时针增至 a1_top + TAU
+		var cres := PackedVector2Array()
+		var steps := 18
+		for i in range(steps + 1):
+			var a := lerpf(a1_bot, a1_top + TAU, float(i) / float(steps))
+			cres.append(center + Vector2(cos(a) * r1_m, sin(a) * r1_m))
+		# 内弧走左侧弧回到底部交点：从 a2_top + TAU 顺时针回到 a2_bot（跳过端点避免重合）
+		for i in range(1, steps):
+			var a := lerpf(a2_top + TAU, a2_bot, float(i) / float(steps))
+			cres.append(center + Vector2(d_m + cos(a) * r2_m, sin(a) * r2_m))
+		ci.draw_colored_polygon(cres, col)
+		var cres_outline := PackedVector2Array(cres)
+		cres_outline.append(cres[0])
+		ci.draw_polyline(cres_outline, hi_col, 1.1, true)
 	else:
-		ci.draw_rect(Rect2(0.0, 0.0, VIEW_W, VIEW_H), Color(0.06, 0.065, 0.072, 1.0), true)
-	ci.draw_rect(Rect2(0.0, 0.0, VIEW_W, VIEW_H), Color(0.02, 0.02, 0.025, 0.24), true)
+		# 哥特沙漏 × 命运天平
+		# 沙漏框架
+		ci.draw_line(center + Vector2(-11.0, -17.0), center + Vector2(11.0, -17.0), col, 2.4, true)
+		ci.draw_line(center + Vector2(-11.0, 17.0), center + Vector2(11.0, 17.0), col, 2.4, true)
+		var upper_glass := PackedVector2Array([
+			center + Vector2(-9.0, -15.5),
+			center + Vector2(9.0, -15.5),
+			center + Vector2(1.4, -1.0),
+			center + Vector2(-1.4, -1.0),
+		])
+		var lower_glass := PackedVector2Array([
+			center + Vector2(-1.4, 1.0),
+			center + Vector2(1.4, 1.0),
+			center + Vector2(9.0, 15.5),
+			center + Vector2(-9.0, 15.5),
+		])
+		ci.draw_colored_polygon(upper_glass, Color(col.r, col.g, col.b, 0.24))
+		ci.draw_colored_polygon(lower_glass, Color(col.r, col.g, col.b, 0.34))
+		var ug_line := PackedVector2Array(upper_glass)
+		ug_line.append(upper_glass[0])
+		var lg_line := PackedVector2Array(lower_glass)
+		lg_line.append(lower_glass[0])
+		ci.draw_polyline(ug_line, col, 1.7, true)
+		ci.draw_polyline(lg_line, col, 1.7, true)
+		# 天平横梁与两侧托盘
+		ci.draw_line(center + Vector2(-21.0, -11.5), center + Vector2(21.0, -11.5), col, 1.8, true)
+		for side: float in [-1.0, 1.0]:
+			var bx := center.x + side * 18.0
+			var by := center.y - 11.5
+			ci.draw_line(Vector2(bx, by), Vector2(bx - 5.5, by + 13.5), Color(col.r, col.g, col.b, 0.85), 1.2, true)
+			ci.draw_line(Vector2(bx, by), Vector2(bx + 5.5, by + 13.5), Color(col.r, col.g, col.b, 0.85), 1.2, true)
+			ci.draw_arc(Vector2(bx, by + 13.0), 6.2, 0.15, PI - 0.15, 12, col, 1.8, true)
+
+func _draw_lobby_pocket_watch(ci: CanvasItem, f_body: Font, f_black: Font, wc: Vector2, rad: float, best_str: String, parchment_tex: Texture2D) -> void:
+	# 右上方延展至顶缘的双股古铜怀表链条
+	var crown_ang := -PI * 0.42
+	var crown_dir := Vector2(cos(crown_ang), sin(crown_ang))
+	var crown_base := wc + crown_dir * (rad + 4.0)
+	var bow_center := wc + crown_dir * (rad + 18.0)
+
+	# 链条 1：从吊环顶缘优雅斜上延伸至顶框右上方
+	var chain_start := bow_center + crown_dir * 12.0
+	var chain_col := Color(0.78, 0.64, 0.37, 0.94)
+	var chain_hi := Color(0.98, 0.87, 0.60, 0.78)
+	var chain_sh := Color(0.05, 0.03, 0.02, 0.78)
+	for i in range(10):
+		var t := float(i) / 9.0
+		var p := chain_start.lerp(Vector2(wc.x + 42.0, 10.0), t) + Vector2(sin(t * PI) * 9.0, 0.0)
+		ci.draw_set_transform(p, -0.24 + float(i % 2) * 0.34, Vector2(1.0, 0.68))
+		ci.draw_arc(Vector2(1.0, 2.0), 5.8, 0.0, TAU, 12, chain_sh, 2.5, true)
+		ci.draw_arc(Vector2.ZERO, 5.5, 0.0, TAU, 12, chain_col, 2.1, true)
+		ci.draw_arc(Vector2(-1.0, -1.0), 3.6, -2.2, -0.5, 8, chain_hi, 1.2, true)
+		ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	# 链条 2：从吊环右缘向右边界垂落的副链
+	var chain2_start := bow_center + Vector2(11.0, 5.0)
+	for i in range(8):
+		var t := float(i) / 7.0
+		var p := chain2_start.lerp(Vector2(VIEW_W + 8.0, wc.y - 16.0), t) + Vector2(0.0, sin(t * PI) * 16.0)
+		ci.draw_set_transform(p, 0.56 + float(i % 2) * 0.30, Vector2(1.0, 0.68))
+		ci.draw_arc(Vector2(1.0, 2.0), 5.4, 0.0, TAU, 12, chain_sh, 2.3, true)
+		ci.draw_arc(Vector2.ZERO, 5.1, 0.0, TAU, 12, chain_col, 1.9, true)
+		ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+	# 顶部表冠与吊环
+	ci.draw_arc(bow_center + Vector2(1.5, 3.0), 14.0, 0.0, TAU, 24, Color(0.0, 0.0, 0.0, 0.48), 4.0, true)
+	ci.draw_arc(bow_center, 13.5, 0.0, TAU, 24, Color(0.68, 0.54, 0.30, 1.0), 3.6, true)
+	ci.draw_arc(bow_center, 13.5, -2.5, -0.4, 16, Color(0.95, 0.84, 0.56, 0.85), 1.6, true)
+	ci.draw_set_transform(crown_base, crown_ang + PI * 0.5, Vector2.ONE)
+	ci.draw_rect(Rect2(-9.5, -6.5, 19.0, 13.0), Color(0.56, 0.43, 0.22, 1.0), true)
+	ci.draw_rect(Rect2(-9.5, -6.5, 19.0, 13.0), Color(0.88, 0.74, 0.46, 0.90), false, 1.4)
+	for ki in range(-6, 7, 3):
+		ci.draw_line(Vector2(float(ki), -6.0), Vector2(float(ki), 6.0), Color(0.24, 0.17, 0.08, 0.70), 1.1)
+	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+	# 怀表主体多重投影与古铜金属壳体
+	ci.draw_circle(wc + Vector2(4.0, 9.0), rad + 4.0, Color(0.0, 0.0, 0.0, 0.58))
+	ci.draw_circle(wc + Vector2(2.0, 5.0), rad + 1.0, Color(0.0, 0.0, 0.0, 0.42))
+	ci.draw_circle(wc, rad, Color(0.32, 0.24, 0.13, 1.0))
+	ci.draw_arc(wc, rad - 1.5, 0.0, TAU, 48, Color(0.74, 0.59, 0.34, 0.95), 4.2, true)
+	ci.draw_arc(wc, rad - 1.5, -2.6, -0.5, 24, Color(0.98, 0.88, 0.62, 0.85), 2.4, true)
+	ci.draw_circle(wc, rad - 6.0, Color(0.56, 0.44, 0.24, 1.0))
+	ci.draw_arc(wc, rad - 7.5, 0.0, TAU, 48, Color(0.24, 0.17, 0.09, 0.92), 2.2, true)
+
+	# 表盘底面（使用羊皮贴图纹理多边形贴圆盘，零纯色扁平感）
+	var face_r := rad - 9.5
+	var poly := PackedVector2Array()
+	var uvs := PackedVector2Array()
+	var cols := PackedColorArray()
+	for i in range(40):
+		var a := float(i) * TAU / 40.0
+		var d := Vector2(cos(a), sin(a))
+		poly.append(wc + d * face_r)
+		uvs.append(Vector2(0.50 + d.x * 0.22, 0.50 + d.y * 0.24))
+		cols.append(Color(0.95, 0.91, 0.82, 0.99))
+	if parchment_tex != null:
+		ci.draw_polygon(poly, cols, uvs, parchment_tex)
+	else:
+		ci.draw_circle(wc, face_r, Color(0.90, 0.85, 0.74, 0.99))
+
+	# 表镜内凹阴影圈 + 精细轨道圈
+	ci.draw_arc(wc, face_r - 1.5, 0.0, TAU, 40, Color(0.20, 0.14, 0.08, 0.36), 4.0, true)
+	ci.draw_arc(wc, face_r - 4.5, 0.0, TAU, 40, Color(0.32, 0.24, 0.14, 0.72), 1.3, true)
+	ci.draw_arc(wc, face_r - 12.5, 0.0, TAU, 36, Color(0.46, 0.36, 0.22, 0.38), 0.9, true)
+
+	# 60 精细刻度 + 12 主刻度
+	for mi in range(48):
+		var ang := float(mi) * TAU / 48.0 - PI * 0.5
+		var major := (mi % 4 == 0)
+		var r0 := face_r - (12.5 if major else 8.2)
+		var r1 := face_r - 4.8
+		ci.draw_line(
+			wc + Vector2(cos(ang), sin(ang)) * r0,
+			wc + Vector2(cos(ang), sin(ang)) * r1,
+			Color(0.20, 0.15, 0.09, 0.88 if major else 0.45),
+			2.0 if major else 1.0,
+			true
+		)
+
+	# 暗纹指针（极低透明不影响数字阅读，强化仪表盘质感）
+	var min_ang := -0.72 + anim_t * 0.06
+	var hr_ang := 2.38 + anim_t * 0.008
+	ci.draw_line(wc, wc + Vector2(cos(hr_ang), sin(hr_ang)) * (face_r * 0.46), Color(0.34, 0.25, 0.14, 0.14), 2.8, true)
+	ci.draw_line(wc, wc + Vector2(cos(min_ang), sin(min_ang)) * (face_r * 0.68), Color(0.34, 0.25, 0.14, 0.13), 1.8, true)
+	ci.draw_circle(wc, 2.6, Color(0.46, 0.34, 0.18, 0.22))
+
+	# 表盘文字（微倾 +0.16 rad 呼应设计稿与左侧票根形成动势呼应）
+	ci.draw_set_transform(wc, 0.14, Vector2.ONE)
+	TarotRenderer.draw_text_heavy_fit(ci, f_body, Vector2(0.0, -16.0), "最佳纪录", 104.0, 14, Color(0.26, 0.19, 0.12, 0.95), 11, 0.0)
+	TarotRenderer.draw_text_heavy_fit(ci, f_black, Vector2(0.0, 11.0), best_str, 118.0, 20, Color(0.11, 0.08, 0.05, 1.0), 13, 0.0)
+	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+	# 顶部曲面玻璃微弱斜高光弧
+	ci.draw_arc(wc + Vector2(-4.0, -4.0), face_r - 7.0, -2.55, -1.15, 20, Color(1.0, 0.97, 0.88, 0.24), 2.2, true)
+
+func _draw_lobby(ci: CanvasItem, font: Font, hover_pos: Vector2, vfx_node: RefCounted, top_safe_lift: float) -> void:
+	# 14_race_mode_and_calamity_ladder.png — 灾厄竞速与天梯试炼（1:1 商业级贴图精修对齐版）
+	var f_black := TarotRenderer.font_display_black()
+	var f_bold := TarotRenderer.font_display_bold()
+	var f_body := TarotRenderer.font_body_serif()
+	var f_caps := TarotRenderer.font_latin_caps()
+	if f_black == null:
+		f_black = _font_display if _font_display != null else font
+	if f_bold == null:
+		f_bold = _font_display if _font_display != null else font
+	if f_body == null:
+		f_body = font
+	if f_caps == null:
+		f_caps = font
+
+	var top := top_safe_lift
+	var tex_bg := TarotRenderer.get_tex("res://assets/ui/race_clockwork_bg.png")
+	if tex_bg == null:
+		tex_bg = TarotRenderer.get_tex("res://assets/ui/race_sanctum_bg.png")
+	var tex_title := TarotRenderer.get_tex("res://assets/ui/ui_gothic_title_plaque.png")
+	var tex_wager_norm := TarotRenderer.get_tex("res://assets/ui/ui_wager_bar_normal.png")
+	var tex_wager_crim := TarotRenderer.get_tex("res://assets/ui/ui_wager_bar_crimson.png")
+	var tex_wager_gold := TarotRenderer.get_tex("res://assets/ui/ui_wager_bar_golden_selected.png")
+	var tex_tag := TarotRenderer.get_tex("res://assets/ui/ui_gothic_tag_plaque.png")
+	var tex_cta := TarotRenderer.get_tex("res://assets/ui/ui_torn_parchment_cta.png")
+
+	# 1. 深渊曜石钟表星盘底图 + 暗室聚光灯压黑层次（底层明度 ≤ 18%）
+	if tex_bg != null:
+		ci.draw_texture_rect(tex_bg, Rect2(0.0, 0.0, VIEW_W, VIEW_H), false, Color(0.84, 0.82, 0.80, 1.0))
+	else:
+		ci.draw_rect(Rect2(0.0, 0.0, VIEW_W, VIEW_H), TarotRenderer.DS_OBSIDIAN, true)
+	# 上下四角聚光灯压暗，聚焦中央灾厄阶梯与顶底核心元素
+	ci.draw_polygon(
+		PackedVector2Array([Vector2(0, 0), Vector2(VIEW_W, 0), Vector2(VIEW_W, 320), Vector2(0, 320)]),
+		PackedColorArray([Color(0.03, 0.032, 0.04, 0.56), Color(0.03, 0.032, 0.04, 0.56), Color(0.03, 0.032, 0.04, 0.14), Color(0.03, 0.032, 0.04, 0.14)])
+	)
+	ci.draw_polygon(
+		PackedVector2Array([Vector2(0, 320), Vector2(VIEW_W, 320), Vector2(VIEW_W, VIEW_H), Vector2(0, VIEW_H)]),
+		PackedColorArray([Color(0.03, 0.032, 0.04, 0.16), Color(0.03, 0.032, 0.04, 0.16), Color(0.02, 0.022, 0.03, 0.54), Color(0.02, 0.022, 0.03, 0.54)])
+	)
+
+	# 2. 克制古铜齿轮 & 仪表盘星盘刻度装饰细节（不抢前景，强化维多利亚钟表仪轨感）
+	var dial_c := Vector2(VIEW_W * 0.5, 578.0 + top * 0.35)
+	var dial_col := Color(0.76, 0.63, 0.38, 0.14)
+	ci.draw_arc(dial_c, 314.0, 0.0, TAU, 72, dial_col, 1.4, true)
+	ci.draw_arc(dial_c, 294.0, 0.0, TAU, 64, Color(dial_col.r, dial_col.g, dial_col.b, 0.09), 1.0, true)
+	for ti in range(36):
+		var a := float(ti) * TAU / 36.0 + anim_t * 0.015
+		var is_major := (ti % 3 == 0)
+		var r0 := 294.0 if is_major else 303.0
+		ci.draw_line(
+			dial_c + Vector2(cos(a), sin(a)) * r0,
+			dial_c + Vector2(cos(a), sin(a)) * 314.0,
+			Color(dial_col.r, dial_col.g, dial_col.b, 0.18 if is_major else 0.09),
+			1.5 if is_major else 1.0,
+			true
+		)
+	_draw_clockwork_gear(ci, Vector2(616.0, 298.0 + top), 62.0, 52.0, 18, anim_t * 0.14, Color(0.78, 0.64, 0.38, 0.16), 1.4)
+	_draw_clockwork_gear(ci, Vector2(96.0, 886.0), 74.0, 62.0, 20, -anim_t * 0.10, Color(0.78, 0.64, 0.38, 0.15), 1.4)
+	# 左右纵边中央古金菱形定位饰（还原设计稿外框中腰菱形）
+	for side_x: float in [21.0, VIEW_W - 21.0]:
+		TarotRenderer.draw_diamond(ci, Vector2(side_x, 608.0), 8.0, Color(0.78, 0.64, 0.38, 0.65))
+		TarotRenderer.draw_diamond(ci, Vector2(side_x, 608.0), 3.6, Color(0.10, 0.09, 0.08, 0.95))
+
 	if vfx_node != null and vfx_node.has_method("draw_background_fx"):
 		vfx_node.draw_background_fx(ci, VIEW_W, VIEW_H, anim_t, 5, 14)
 
-	var disp_f: Font = _font_display if _font_display != null else font
-	var top := top_safe_lift
+	# 3. 顶部哥特雕花标题牌匾（ui_gothic_title_plaque.png · 顶冠与左右卷草完整无裁切）
+	var title_r := Rect2(56.0, 20.0 + top, 608.0, 224.0)
+	if tex_title != null:
+		ci.draw_texture_rect(tex_title, Rect2(title_r.position + Vector2(0.0, 7.0), title_r.size), false, Color(0.0, 0.0, 0.0, 0.56))
+		ci.draw_texture_rect(tex_title, title_r, false, Color(1.04, 1.0, 0.95, 1.0))
+	else:
+		TarotRenderer.draw_ornate_panel(ci, Rect2(76.0, 62.0 + top, 568.0, 118.0), Color(0.18, 0.06, 0.065, 0.95), Color(0.10, 0.04, 0.045, 0.96), TarotRenderer.DS_GILDED)
 
-	# 顶部鎏金标题框：灾厄竞速 / CALAMITY RACE
-	var hdr_r := Rect2(14.0, 52.0 + top, VIEW_W - 28.0, 134.0)
-	ci.draw_rect(hdr_r, Color(0.07, 0.075, 0.082, 0.86), true)
-	ci.draw_rect(hdr_r, Color(0.68, 0.56, 0.34, 0.85), false, 2.2)
-	ci.draw_rect(hdr_r.grow(-7.0), Color(0.46, 0.37, 0.21, 0.52), false, 1.1)
-	TarotRenderer.draw_text_outlined(ci, disp_f, Vector2(VIEW_W * 0.5, 108.0 + top), "灾厄竞速", 40, Color(0.92, 0.83, 0.62, 1.0), Color(0.03, 0.02, 0.01, 0.96), 2.8)
-	TarotRenderer.draw_text_outlined(ci, font, Vector2(VIEW_W * 0.5, 152.0 + top), "CALAMITY RACE", 18, Color(0.76, 0.68, 0.50, 0.92), Color(0.03, 0.02, 0.01, 0.92), 1.6)
+	var title_cy := title_r.position.y + title_r.size.y * 0.555
+	# 标题两侧对称星芒细线
+	var deco_col := Color(0.88, 0.74, 0.46, 0.84)
+	for side: float in [-1.0, 1.0]:
+		var sx0 := VIEW_W * 0.5 + side * 116.0
+		var sx1 := VIEW_W * 0.5 + side * 168.0
+		ci.draw_line(Vector2(sx0, title_cy - 6.0), Vector2(sx1, title_cy - 6.0), deco_col, 1.5, true)
+		TarotRenderer.draw_diamond(ci, Vector2(sx0 - side * 5.0, title_cy - 6.0), 4.6, TarotRenderer.DS_GILDED_TEXT)
+	TarotRenderer.draw_text_outlined(ci, f_black, Vector2(VIEW_W * 0.5, title_cy - 8.0), "灾厄竞速", 40, Color(0.98, 0.89, 0.66, 1.0), Color(0.06, 0.02, 0.015, 0.96), 2.8)
+	TarotRenderer.draw_text_outlined(ci, f_caps, Vector2(VIEW_W * 0.5, title_cy + 27.0), "CALAMITY RACE", 15, Color(0.90, 0.78, 0.52, 0.98), Color(0.05, 0.02, 0.015, 0.92), 1.4)
 
-	# 左上倾斜古旧票根：SEASON 01 / 限时试炼
-	ci.draw_set_transform(Vector2(130.0, 212.0 + top), -0.14, Vector2.ONE)
-	var tick_r := Rect2(-82.0, -40.0, 164.0, 80.0)
-	ci.draw_rect(tick_r.grow(3.0), Color(0.0, 0.0, 0.0, 0.48), true)
-	ci.draw_rect(tick_r, Color(0.88, 0.83, 0.71, 0.97), true)
-	ci.draw_rect(tick_r, Color(0.46, 0.36, 0.21, 0.82), false, 1.6)
-	TarotRenderer.draw_text_fit(ci, font, Vector2(0.0, -14.0), "SEASON 01", 140.0, 16, Color(0.18, 0.14, 0.10, 1.0), 12)
-	TarotRenderer.draw_text_fit(ci, disp_f, Vector2(0.0, 14.0), "限时试炼", 140.0, 20, Color(0.14, 0.11, 0.08, 1.0), 13)
+	# 4. 左上倾斜古旧邮票锯齿票根（SEASON 01 / 限时试炼 · 真实羊皮纸纹 + 打孔齿边 + 复古虚线框）
+	ci.draw_set_transform(Vector2(126.0, 228.0 + top), -0.155, Vector2.ONE)
+	var tick_r := Rect2(-82.0, -41.0, 164.0, 82.0)
+	var tick_poly := _build_perforated_ticket_poly(tick_r, 11, 5, 3.6)
+	var tick_sh := PackedVector2Array()
+	var tick_uvs := PackedVector2Array()
+	var tick_cols := PackedColorArray()
+	for p in tick_poly:
+		tick_sh.append(p + Vector2(3.5, 6.5))
+		var ux := lerpf(0.24, 0.76, (p.x - tick_r.position.x) / tick_r.size.x)
+		var uy := lerpf(0.26, 0.74, (p.y - tick_r.position.y) / tick_r.size.y)
+		tick_uvs.append(Vector2(ux, uy))
+		tick_cols.append(Color(0.98, 0.94, 0.85, 0.99))
+	ci.draw_colored_polygon(tick_sh, Color(0.0, 0.0, 0.0, 0.54))
+	if tex_cta != null:
+		ci.draw_polygon(tick_poly, tick_cols, tick_uvs, tex_cta)
+	else:
+		ci.draw_colored_polygon(tick_poly, Color(0.89, 0.84, 0.72, 0.98))
+	var tick_closed := PackedVector2Array(tick_poly)
+	tick_closed.append(tick_poly[0])
+	ci.draw_polyline(tick_closed, Color(0.46, 0.36, 0.22, 0.88), 1.4, true)
+	# 票根内部真正短虚线框
+	var in_r := tick_r.grow(-8.5)
+	var dash_col := Color(0.40, 0.30, 0.17, 0.54)
+	for dx_i in range(12):
+		var t0 := float(dx_i) / 12.0
+		var t1 := (float(dx_i) + 0.55) / 12.0
+		ci.draw_line(Vector2(lerpf(in_r.position.x, in_r.end.x, t0), in_r.position.y), Vector2(lerpf(in_r.position.x, in_r.end.x, t1), in_r.position.y), dash_col, 1.1)
+		ci.draw_line(Vector2(lerpf(in_r.position.x, in_r.end.x, t0), in_r.end.y), Vector2(lerpf(in_r.position.x, in_r.end.x, t1), in_r.end.y), dash_col, 1.1)
+	for dy_i in range(5):
+		var t0 := float(dy_i) / 5.0
+		var t1 := (float(dy_i) + 0.55) / 5.0
+		ci.draw_line(Vector2(in_r.position.x, lerpf(in_r.position.y, in_r.end.y, t0)), Vector2(in_r.position.x, lerpf(in_r.position.y, in_r.end.y, t1)), dash_col, 1.1)
+		ci.draw_line(Vector2(in_r.end.x, lerpf(in_r.position.y, in_r.end.y, t0)), Vector2(in_r.end.x, lerpf(in_r.position.y, in_r.end.y, t1)), dash_col, 1.1)
+	TarotRenderer.draw_text_heavy_fit(ci, f_caps, Vector2(0.0, -14.0), "SEASON 01", 136.0, 15, Color(0.20, 0.15, 0.10, 1.0), 11, 0.0)
+	TarotRenderer.draw_text_heavy_fit(ci, f_black, Vector2(0.0, 14.0), "限时试炼", 136.0, 22, Color(0.13, 0.09, 0.06, 1.0), 14, 0.0)
 	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
-	# 右上古铜怀表：最佳纪录 03:42 · S+
-	var wc := Vector2(596.0, 240.0 + top)
-	ci.draw_circle(wc + Vector2(0, 6), 78.0, Color(0.0, 0.0, 0.0, 0.52))
-	ci.draw_circle(wc, 76.0, Color(0.46, 0.37, 0.22, 1.0))
-	ci.draw_circle(wc, 67.0, Color(0.88, 0.84, 0.74, 0.98))
-	ci.draw_arc(wc, 76.0, 0.0, TAU, 36, Color(0.78, 0.65, 0.38, 0.94), 2.6)
-	ci.draw_arc(wc, 64.0, 0.0, TAU, 32, Color(0.32, 0.25, 0.14, 0.78), 1.4)
-	for ti in range(12):
-		var ang := float(ti) * TAU / 12.0
-		var p1 := wc + Vector2(cos(ang), sin(ang)) * 54.0
-		var p2 := wc + Vector2(cos(ang), sin(ang)) * 62.0
-		ci.draw_line(p1, p2, Color(0.24, 0.19, 0.12, 0.82), 1.8)
-	TarotRenderer.draw_text_fit(ci, font, wc + Vector2(0.0, -16.0), "最佳纪录", 104.0, 14, Color(0.24, 0.19, 0.13, 0.95), 11)
-	TarotRenderer.draw_text_fit(ci, disp_f, wc + Vector2(0.0, 12.0), "03:42 · S+", 116.0, 19, Color(0.12, 0.09, 0.06, 1.0), 13)
+	# 5. 右上古铜怀表（带链条、表冠、刻度盘与最佳纪录）
+	var best_sec := float(career_stats.get("best_time", 0.0))
+	var best_txt := "03:42 · S+"
+	if best_sec > 1.0:
+		var bm := int(best_sec) / 60
+		var bs := int(best_sec) % 60
+		best_txt = "%02d:%02d · S+" % [bm, bs]
+	_draw_lobby_pocket_watch(ci, f_bold, f_black, Vector2(598.0, 242.0 + top), 74.0, best_txt, tex_cta)
 
-	# 三条黑曜鎏金厄兆条（左侧竖向撕纸丝带 + 绯红火漆印 + 右侧黄铜密徽）
-	var omens: Array = [
-		["厄兆 I · 敌军移速 +35%", "eye"],
-		["厄兆 II · 全暗牌狂潮", "moon"],
-		["厄兆 III · 奖励倍率 2.5×", "scale"]
+	# 6. 三条灾厄阶梯条目（复用 ui_wager_bar_normal / crimson / golden_selected 高清底板）
+	var omens: Array[Dictionary] = [
+		{
+			"tier": "厄兆 I",
+			"title": "敌军移速 +35%",
+			"badge": "速度试炼 · I阶",
+			"icon": "eye",
+			"tag_bg": Color(0.18, 0.17, 0.16, 0.92),
+			"tag_rim": Color(0.62, 0.52, 0.34, 0.82),
+			"tag_txt": Color(0.92, 0.87, 0.76, 0.98),
+		},
+		{
+			"tier": "厄兆 II",
+			"title": "全暗牌狂潮",
+			"badge": "盲牌迷局 · II阶",
+			"icon": "moon",
+			"tag_bg": Color(0.30, 0.12, 0.12, 0.94),
+			"tag_rim": Color(0.76, 0.46, 0.36, 0.85),
+			"tag_txt": Color(0.96, 0.87, 0.74, 0.98),
+		},
+		{
+			"tier": "厄兆 III",
+			"title": "奖励倍率 2.5×",
+			"badge": "终阶赏金 · 2.5×",
+			"icon": "scale",
+			"tag_bg": Color(0.28, 0.20, 0.10, 0.94),
+			"tag_rim": Color(0.86, 0.66, 0.32, 0.92),
+			"tag_txt": Color(0.98, 0.90, 0.68, 1.0),
+		},
 	]
 	for oi in range(omens.size()):
-		var oy := 374.0 + float(oi) * 148.0
-		var row := Rect2(72.0, oy, VIEW_W - 144.0, 114.0)
-		ci.draw_rect(row.grow(4.0), Color(0.0, 0.0, 0.0, 0.50), true)
-		ci.draw_rect(row, Color(0.10, 0.105, 0.115, 0.95), true)
-		ci.draw_rect(row, Color(0.68, 0.56, 0.34, 0.88), false, 2.2)
-		ci.draw_rect(row.grow(-6.0), Color(0.46, 0.37, 0.21, 0.45), false, 1.1)
-		# 左侧竖向羊皮纸带 + 绯红火漆印
-		var rib := Rect2(row.position.x + 32.0, row.position.y - 6.0, 52.0, row.size.y + 12.0)
-		ci.draw_rect(rib, Color(0.87, 0.81, 0.69, 0.97), true)
-		ci.draw_rect(rib, Color(0.46, 0.36, 0.21, 0.72), false, 1.4)
-		TarotRenderer.draw_wax_seal(ci, rib.get_center(), 20.0)
-		# 中央厄兆文案
-		TarotRenderer.draw_text_fit(ci, disp_f, Vector2(row.get_center().x + 12.0, row.get_center().y), str(omens[oi][0]), row.size.x - 180.0, 26, Color(0.94, 0.90, 0.80, 1.0), 16)
-		# 右侧克制古铜徽记
-		var ic := Vector2(row.end.x - 46.0, row.get_center().y)
-		var ic_col := Color(0.76, 0.64, 0.40, 0.88)
-		if str(omens[oi][1]) == "eye":
-			ci.draw_arc(ic, 14.0, 0.0, TAU, 20, ic_col, 1.6)
-			ci.draw_circle(ic, 5.0, ic_col)
-		elif str(omens[oi][1]) == "moon":
-			ci.draw_arc(ic, 14.0, 0.0, TAU, 20, ic_col, 2.0)
-			ci.draw_circle(ic + Vector2(5.0, 0.0), 11.0, Color(0.10, 0.105, 0.115, 1.0))
-		else:
-			ci.draw_line(ic + Vector2(-14, -8), ic + Vector2(14, -8), ic_col, 1.8)
-			ci.draw_line(ic + Vector2(0, -14), ic + Vector2(0, 14), ic_col, 1.8)
-			ci.draw_line(ic + Vector2(-10, 14), ic + Vector2(10, 14), ic_col, 1.8)
+		var om: Dictionary = omens[oi]
+		var row := _lobby_omen_rect(oi, top)
+		var is_sel := (oi == lobby_omen_idx)
+		var is_hov := row.has_point(hover_pos)
+		var draw_r := row.grow(3.0) if (is_hov and not is_sel) else row
 
-	# 全服排名黑曜玻璃胶囊
-	var rank_r := Rect2(154.0, 848.0, VIEW_W - 308.0, 62.0)
-	ci.draw_rect(rank_r.grow(3.0), Color(0.0, 0.0, 0.0, 0.48), true)
-	ci.draw_rect(rank_r, Color(0.11, 0.115, 0.125, 0.94), true)
-	ci.draw_rect(rank_r, Color(0.68, 0.56, 0.34, 0.86), false, 1.8)
+		# 卡片深投影
+		ci.draw_rect(Rect2(draw_r.position + Vector2(0.0, 6.0), draw_r.size), Color(0.0, 0.0, 0.0, 0.42), true)
+
+		# 高清阶梯底板贴图：选中态金色火焰 / II 阶暗红 / I 阶黑曜
+		if is_sel and tex_wager_gold != null:
+			var glow_p := 0.74 + 0.26 * sin(anim_t * 3.8)
+			var gold_r := draw_r.grow_individual(24.0, 22.0, 24.0, 22.0)
+			ci.draw_texture_rect(tex_wager_gold, gold_r, false, Color(1.0 + 0.05 * glow_p, 1.0 + 0.03 * glow_p, 0.96, 1.0))
+		elif oi == 1 and tex_wager_crim != null:
+			var crim_r := draw_r.grow_individual(8.0, 9.0, 8.0, 9.0)
+			ci.draw_texture_rect(tex_wager_crim, crim_r, false, Color(1.04, 1.02, 1.0, 1.0) if is_hov else Color.WHITE)
+		elif tex_wager_norm != null:
+			var norm_r := draw_r.grow_individual(8.0, 5.0, 8.0, 5.0)
+			var n_tint := Color(1.05, 1.02, 0.97, 1.0) if is_hov else (Color(1.03, 0.98, 0.90, 1.0) if oi == 2 else Color.WHITE)
+			ci.draw_texture_rect(tex_wager_norm, norm_r, false, n_tint)
+		else:
+			TarotRenderer.draw_ornate_panel(ci, draw_r, Color(0.12, 0.12, 0.14, 0.95), Color(0.08, 0.08, 0.10, 0.96), TarotRenderer.DS_GILDED)
+
+		# 左侧暗区（0%~31%）：左缘封印火漆印 + 阶梯名（厄兆 I / II / III）
+		var seal_c := Vector2(draw_r.position.x + 22.0, draw_r.get_center().y)
+		if is_sel:
+			ci.draw_circle(seal_c, 24.0, Color(0.98, 0.78, 0.32, 0.30))
+		TarotRenderer.draw_wax_seal(ci, seal_c, 21.0 if is_sel else 18.0)
+
+		var left_txt_c := Vector2(draw_r.position.x + draw_r.size.x * 0.198, draw_r.get_center().y)
+		if is_sel:
+			# 选中态左区鎏金较亮，叠一层柔和深棕暗影托底确保文字极高对比度
+			ci.draw_set_transform(left_txt_c, 0.0, Vector2(1.0, 0.42))
+			ci.draw_circle(Vector2.ZERO, 66.0, Color(0.09, 0.045, 0.015, 0.46))
+			ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		var left_col := Color(1.0, 0.95, 0.78, 1.0) if is_sel else Color(0.95, 0.90, 0.80, 1.0)
+		TarotRenderer.draw_text_outlined(ci, f_black, left_txt_c, str(om["tier"]), 24, left_col, Color(0.05, 0.025, 0.01, 0.98), 2.8 if is_sel else 2.2)
+
+		# 右侧羊皮纸主区（33%~97%）：深渊墨高对比度文案 + 复古小铭牌 + 古铜密徽
+		var right_x := draw_r.position.x + draw_r.size.x * 0.355
+		var emblem_c := Vector2(draw_r.end.x - 58.0, draw_r.get_center().y)
+		var max_tw := (emblem_c.x - 36.0) - right_x
+		var title_str := str(om["title"])
+		var title_sz := f_black.get_string_size(title_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 24)
+		var title_cx := right_x + minf(title_sz.x * 0.5, max_tw * 0.5)
+		TarotRenderer.draw_text_heavy_fit(ci, f_black, Vector2(title_cx, draw_r.position.y + draw_r.size.y * 0.36), title_str, max_tw, 24, Color(0.11, 0.08, 0.05, 1.0), 15, 0.0)
+
+		# 紧凑复古暗底小铭牌（高对比度衬托阶梯效果）
+		var badge_str := str(om["badge"])
+		var badge_w := clampf(f_bold.get_string_size(badge_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 28.0, 118.0, 178.0)
+		var badge_r := Rect2(right_x, draw_r.position.y + draw_r.size.y * 0.57, badge_w, 25.0)
+		TarotRenderer.draw_bordered_pill(ci, badge_r, om["tag_bg"], om["tag_rim"], 1.3, 1.0)
+		TarotRenderer.draw_diamond(ci, Vector2(badge_r.position.x + 12.0, badge_r.get_center().y), 3.6, om["tag_rim"])
+		TarotRenderer.draw_text_heavy_fit(ci, f_bold, Vector2(badge_r.get_center().x + 6.0, badge_r.get_center().y), badge_str, badge_r.size.x - 24.0, 13, om["tag_txt"], 10, 0.0)
+
+		# 右侧精细古铜密徽（在羊皮纸上采用深铜墨色 + 暖金提亮，清晰度极高）
+		var emb_col := Color(0.38, 0.25, 0.11, 0.94) if is_sel else Color(0.32, 0.24, 0.15, 0.88)
+		var emb_hi := Color(0.88, 0.68, 0.32, 0.92) if is_sel else Color(0.68, 0.55, 0.34, 0.72)
+		ci.draw_arc(emblem_c, 28.0, 0.0, TAU, 28, Color(emb_col.r, emb_col.g, emb_col.b, 0.24), 1.1, true)
+		_draw_omen_emblem(ci, emblem_c, str(om["icon"]), emb_col, emb_hi)
+
+		# 选中态右上角复古鎏金标签（SELECTED · 已选中）
+		if is_sel:
+			var sel_tag := Rect2(draw_r.end.x - 146.0, draw_r.position.y - 16.0, 134.0, 23.0)
+			TarotRenderer.draw_torn_paper_rect(ci, sel_tag, Color(0.96, 0.89, 0.72, 0.99), Color(0.72, 0.52, 0.22, 0.96), 41 + oi * 7, 1.8, Vector2(1.0, 3.0), 1.0, true)
+			TarotRenderer.draw_text_heavy_fit(ci, f_bold, sel_tag.get_center(), "SELECTED · 已选中", sel_tag.size.x - 10.0, 10, Color(0.14, 0.09, 0.05, 1.0), 8, 0.0)
+
+	# 7. 全服排名哥特雕花铭牌（ui_gothic_tag_plaque.png）
+	var rank_r := Rect2(124.0, 804.0 + top, 472.0, 114.0)
+	if tex_tag != null:
+		ci.draw_texture_rect(tex_tag, Rect2(rank_r.position + Vector2(0.0, 5.0), rank_r.size), false, Color(0.0, 0.0, 0.0, 0.52))
+		ci.draw_texture_rect(tex_tag, rank_r, false, Color(1.02, 0.98, 0.92, 1.0))
+	else:
+		TarotRenderer.draw_bordered_pill(ci, Rect2(154.0, 822.0 + top, VIEW_W - 308.0, 58.0), Color(0.10, 0.105, 0.12, 0.94), TarotRenderer.DS_GILDED, 1.8, 1.0)
 	var cw := int(career_stats.get("wins", 0))
 	var cm := int(career_stats.get("matches", 0))
 	var rank_txt := "全服排名 #128 · 前 5%" if cm <= 0 else "全服排名 #128 · 生涯 %d胜/%d战" % [cw, cm]
-	TarotRenderer.draw_text_fit(ci, font, rank_r.get_center(), rank_txt, rank_r.size.x - 36.0, 20, Color(0.92, 0.84, 0.64, 1.0), 14)
+	var rank_c := rank_r.get_center()
+	TarotRenderer.draw_diamond(ci, rank_c + Vector2(-132.0, 0.0), 3.8, Color(0.86, 0.72, 0.44, 0.85))
+	TarotRenderer.draw_diamond(ci, rank_c + Vector2(132.0, 0.0), 3.8, Color(0.86, 0.72, 0.44, 0.85))
+	TarotRenderer.draw_text_outlined(ci, f_bold, rank_c, rank_txt, 20, Color(0.95, 0.86, 0.64, 1.0), Color(0.04, 0.03, 0.02, 0.96), 1.8)
 
-	# 底部羊皮撕纸 + 右侧绯红火漆主按钮：压秒开局 · 发起竞速
+	# 8. 底部撕裂羊皮主按钮 + 右侧高清绯红火漆印（ui_torn_parchment_cta.png + ui_wax_seal_crimson.png）
 	var cta_r := BTN_LOBBY_START
 	var cta_h := cta_r.has_point(hover_pos)
-	ci.draw_rect(cta_r.grow(4.0), Color(0.0, 0.0, 0.0, 0.52), true)
-	ci.draw_rect(cta_r, Color(0.89, 0.84, 0.72, 0.98) if not cta_h else Color(0.94, 0.89, 0.78, 1.0), true)
-	ci.draw_rect(cta_r, Color(0.46, 0.36, 0.20, 0.82), false, 1.8)
-	ci.draw_circle(Vector2(cta_r.position.x + 22.0, cta_r.get_center().y), 5.0, Color(0.48, 0.36, 0.18, 1.0))
-	TarotRenderer.draw_text_fit(ci, disp_f, cta_r.get_center() + Vector2(-12.0, 0.0), "压秒开局 · 发起竞速", cta_r.size.x - 92.0, 26, Color(0.12, 0.09, 0.06, 1.0), 17)
-	TarotRenderer.draw_wax_seal(ci, Vector2(cta_r.end.x - 6.0, cta_r.get_center().y + 4.0), 30.0)
+	var cta_draw := cta_r.grow(3.0) if cta_h else cta_r
+	var cta_tex_r := cta_draw.grow_individual(34.0, 26.0, 34.0, 26.0)
+	if tex_cta != null:
+		ci.draw_texture_rect(tex_cta, Rect2(cta_tex_r.position + Vector2(0.0, 8.0), cta_tex_r.size), false, Color(0.0, 0.0, 0.0, 0.50))
+		ci.draw_texture_rect(tex_cta, cta_tex_r, false, Color(1.06, 1.03, 0.98, 1.0) if cta_h else Color(0.99, 0.97, 0.93, 1.0))
+	else:
+		TarotRenderer.draw_torn_paper_rect(ci, cta_draw, Color(0.90, 0.85, 0.73, 0.98), Color(0.46, 0.36, 0.20, 0.85), 73, 4.2)
 
-	# 底部五槽主城导航栏（高亮第 4 槽「竞速」）
+	# 左侧立体黄铜铆钉（1:1 呼应设计稿左侧铆钉细节）
+	var rivet_c := Vector2(cta_draw.position.x + 28.0, cta_draw.get_center().y)
+	ci.draw_circle(rivet_c + Vector2(1.0, 2.0), 6.2, Color(0.0, 0.0, 0.0, 0.38))
+	ci.draw_circle(rivet_c, 5.8, Color(0.54, 0.41, 0.21, 1.0))
+	ci.draw_arc(rivet_c, 5.8, 0.0, TAU, 16, Color(0.30, 0.22, 0.11, 0.92), 1.2, true)
+	ci.draw_circle(rivet_c + Vector2(-1.6, -1.6), 2.0, Color(0.95, 0.86, 0.62, 0.82))
+
+	# 主 CTA 文字（高对比度深渊墨色 + 副标题拉丁铭文）
+	TarotRenderer.draw_text_heavy_fit(ci, f_black, cta_draw.get_center() + Vector2(-14.0, -7.0), "压秒开局 · 发起竞速", cta_draw.size.x - 108.0, 28, Color(0.11, 0.08, 0.05, 1.0), 18, 0.0)
+	TarotRenderer.draw_text_fit(ci, f_caps, cta_draw.get_center() + Vector2(-14.0, 20.0), "INSTANT START · CALAMITY RACE", cta_draw.size.x - 124.0, 11, Color(0.32, 0.22, 0.13, 0.90), 9, 0.0)
+
+	# 右侧骑缝高清绯红火漆印
+	TarotRenderer.draw_wax_seal(ci, Vector2(cta_draw.end.x - 10.0, cta_draw.get_center().y + 2.0), 36.0)
+
+	# 9. 底部五槽主城导航栏（高亮第 4 槽「竞速」）+ 柔和顶线金辉
 	TarotRenderer.draw_hub_nav_bar(ci, font, 3, VIEW_W, VIEW_H, anim_t)
+	var nav_sr := TarotRenderer.hub_nav_slot_rect(3, VIEW_W, VIEW_H)
+	var glow_pulse := 0.78 + 0.22 * sin(anim_t * 3.0)
+	ci.draw_set_transform(Vector2(nav_sr.get_center().x, nav_sr.position.y + 2.0), 0.0, Vector2(1.0, 0.24))
+	ci.draw_circle(Vector2.ZERO, 62.0, Color(0.95, 0.78, 0.40, 0.14 * glow_pulse))
+	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 func _draw_sanctum_backdrop(ci: CanvasItem, vfx_node: RefCounted, dim_alpha: float) -> void:
 	var bg := TarotRenderer.get_tex("res://assets/race/bg_sanctum.png")
