@@ -85,6 +85,27 @@ strong{font-weight:550;color:#edcf9a}
 @media(min-width:971px) and (max-height:855px){nav a{min-height:32px;padding-top:5px;padding-bottom:5px}nav hr{margin:10px}nav{padding-top:16px}}
 @media(max-width:730px){#spread:not(.book) #sourceLink{display:block}#hint{bottom:auto;top:100px;width:max-content;max-width:92%}aside{scroll-margin-top:98px}#view{width:min(84%,236px,46dvh)}}
 @media(max-width:370px){.actions button{padding:5px 7px}#choose{padding:6px 0}.transport{gap:4px}#meter{font-size:11px}#clips{gap:12px}}
+/* Card entrance studies use a perspective transform for each rigid card. */
+#deck{position:absolute;inset:0;pointer-events:none;overflow:hidden;container-type:inline-size;isolation:isolate}
+#deck .paper{position:absolute;aspect-ratio:2/3;transform-origin:50% 50%;transform-style:preserve-3d}
+#deck .side{position:absolute;inset:0;border:1px solid #b49257;border-radius:5%;background:#131117 center / cover no-repeat;backface-visibility:hidden;-webkit-backface-visibility:hidden;box-shadow:0 1px 2px #0009,0 0 3px #0009;overflow:hidden}
+#deck .reverse{background-image:url('../assets/ui/card_back.png');transform:rotateY(180deg) translateZ(.45px)}
+#deck .obverse{transform:translateZ(.45px)}
+#deck .foil{position:absolute;inset:0;background:linear-gradient(112deg,transparent 32%,#ffe59e38 42%,#fff3caaf 49%,#f2b35255 53%,transparent 63%);background-size:300% 100%;mix-blend-mode:screen}
+#deck .name{position:absolute;bottom:6%;left:0;width:100%;padding:4% 0;color:#ffedc3;text-shadow:0 1px 2px black;font:600 3.7cqw/1.25 var(--serif);background:linear-gradient(90deg,transparent,#1b120dfc 12% 88%,transparent);border-block:1px solid #c8a25a99}
+#deck.hand .name{font-size:3.2cqw;padding-right:9%}
+#deck .guard{position:absolute;inset:4% 0 6%;background:center / contain no-repeat}
+#deck .edge{position:absolute;left:50%;top:0;bottom:0;width:1.6px;background:#ffe2a4;box-shadow:0 0 6px #ffca4f;transform:rotateY(90deg)}
+#deck .under{position:absolute;border-radius:6%;background:#050407cb;filter:blur(5px);aspect-ratio:2/3}
+#deck .lit{position:absolute;inset:0;pointer-events:none;z-index:16}
+#jump{display:inline-block;color:var(--gold);font-size:14px;margin-top:16px;border-bottom:1px solid #665335}
+#spread.deals #clips{gap:0;justify-content:space-between}
+@media(max-width:420px){#spread.deals #clips button{font-size:12px}}
+.related{display:flex;flex-wrap:wrap;gap:5px 18px;color:var(--gold);margin-top:16px;font-size:13px}
+.newShots{color:var(--gold);align-self:center;padding-right:6px}
+@media(max-width:730px){.newShots{position:absolute;right:14px;top:14px;padding:0;font-size:12px}}
+@media(max-width:395px){header b{font-size:14px}.newShots{font-size:11px;right:9px}}
+@media(max-width:350px){.newShots{font-size:10px}header{padding:6px 10px;gap:4px 7px}}
 </style>
 </head>
 <body>
@@ -92,22 +113,22 @@ strong{font-weight:550;color:#edcf9a}
 <svg viewBox="0 0 48 54" fill="none" stroke="currentColor" aria-hidden="true"><path d="M24 1 44 13v28L24 53 4 41V13zM24 6l16 10v22L24 48 8 38V16z"/><circle cx="24" cy="27" r="12"/><path d="m24 9 2.5 14 11.5 4-11.5 4L24 45l-2.5-14L10 27l11.5-4z" fill="#191819"/><path d="M12 15l24 24M12 39l24-24" opacity=".6"/><circle cx="24" cy="27" r="2.5" fill="currentColor"/></svg>
 <b>灰雾之上 · 第零牌局<small>交互与动效设计手册</small></b>
 <div class="space"></div><select id="choose" aria-label="章节目录"></select>
-<div class="actions"><button id="export" title="下载包含全部设计规格的 Markdown 文档">导出全文</button><button id="copy">复制本页</button></div>
+<div class="actions"><a class="newShots" href="#15">新增 15–23 ↗</a><button id="export" title="下载包含全部设计规格的 Markdown 文档">导出全文</button><button id="copy">复制本页</button></div>
 </header>
 <nav aria-label="手册目录"></nav>
 <main><div id="spread">
 <aside>
 <div class="above"><span class="label">MOTION STUDY</span><a id="raw" target="_blank" rel="noopener">查看原稿 ↗</a></div>
-<button id="view" aria-label="播放或暂停本段光效"><img id="ref" alt=""><canvas id="stage" width="720" height="1280" aria-hidden="true"></canvas></button>
+<button id="view" aria-label="播放或暂停本段动效"><img id="ref" alt=""><canvas id="stage" width="720" height="1280" aria-hidden="true"></canvas><span id="deck" aria-hidden="true" hidden></span></button>
 <input type="range" id="seek" min="0" value="0" aria-label="分镜时间（毫秒）">
 <div class="transport"><button id="play">▶ 播放</button><button id="reset" aria-label="回到开头" title="回到开头" style="font-size:19px">↺</button><output id="meter"></output><select id="rate" aria-label="播放速度"><option value="1">1×</option><option value=".5">0.5×</option><option value=".25">0.25×</option></select></div>
 <div id="cue"></div>
-<small>原稿叠光示意 · 点击分镜可定位<br>底图保持静止，实际动作以文字规格为准</small>
+<small id="caption">原稿动效示意 · 点击分镜可定位<br>画面中的文字和数值以实际游戏为准</small>
 </aside>
 <article>
 <div id="intro"><div class="tools"><span id="tag" class="label"></span><a id="sourceLink" target="_blank" rel="noopener"></a></div>
 <h1></h1><blockquote></blockquote></div>
-<div id="clips"></div><div id="steps"></div><div id="body"></div><div class="bottom"></div>
+<div id="clips"></div><div id="steps"></div><a id="jump" hidden></a><div id="body"></div><div class="bottom"></div>
 </article>
 </div></main>
 <dialog id="fallback"><p>当前浏览器需要手动复制，已选中本页规格。</p><textarea readonly></textarea><button class="sub" onclick="this.closest('dialog').close()">关闭</button></dialog>
@@ -116,7 +137,7 @@ strong{font-weight:550;color:#edcf9a}
 <script id="source" type="text/markdown">
 # 灰雾之上 · 第零牌局 / 交互与动效设计手册
 
-适用范围为 design_mockups 的 14 张竖屏原稿及其已有玩法。以 720 × 1280 逻辑画布为基准。本文是交互提案，“现状”来自写稿时的工作区代码静读，数值以接入时的游戏数据为准。所有分镜均可在 HTML 内逐段查看。预览只演示叠加光效和注意力顺序，原稿内的文字、连线、亮边和印章已烘在底图上。
+适用范围为 design_mockups 的 23 张竖屏原稿及其已有玩法。以 720 × 1280 逻辑画布为基准。本文是交互提案，“现状”来自写稿时的工作区代码静读，数值以接入时的游戏数据为准。所有分镜均可在 HTML 内逐段查看。E 节使用项目内的独立牌面演示牌组旋转与翻面。其余预览展示局部动作、叠加光效和注意力顺序，原稿内的文字、连线、亮边和印章已烘在底图上。
 
 ## A · 交互总则
 
@@ -156,7 +177,7 @@ strong{font-weight:550;color:#edcf9a}
 
 - **压下、归位、翻面**　压下用二次缓出，归位用三次缓出，翻面和跨页用平滑起止。公式分别为 1−(1−t)²、1−(1−t)³、t²(3−2t)，t 限制在 0–1。手指跟随只平滑装饰，准星与命中逐帧同步。
 - **只亮一个决定**　同屏优先级为失守警告和有效落点、结算结果、当前操作提示、氛围。新目标出现时，旧目标的装饰在 60 ms 内淡出，旧的有效标志立即撤销。主提示同时最多一条，保留资源变化与后续可操作区。
-- **打开方式**　先按图号定位，再点画面或播放键。时间条可来回拖动，点任一分镜行可停在该段中间。02 有三段可切换。复制时同时带上原稿路径与共通约束。导出全文便于按章节拆分工作。
+- **打开方式**　先按图号定位，再点画面或播放键。时间条可来回拖动，点任一分镜行可停在该段中间。E 节可切换四种牌组入场，12 可看古铜三连印。15–23 依次覆盖局内外选择、剧情、结算与竞速。复制时同时带上原稿路径与共通约束。导出全文便于按章节拆分工作。
 
 ## B · 页面切换
 
@@ -172,10 +193,10 @@ strong{font-weight:550;color:#edcf9a}
 ### 按现有流程接线
 
 - **第一次进入**　07 启动 → 03 序章 → 01 密室。已读序章可直接抵达密室。有可用续局时，从启动或密室恢复实际存档阶段。读取失败保留原地并显示原因，不拿空存档开启新局。
-- **开局**　01 → 08 契约 → 已有章节牌或 02 备战。序章另有去契约、从 13 重温后回残章两条分支。章节牌的标题只做一次 220 ms 亮边，沿用点按略过和当前 2.35 s 自动收束，发牌只触发一次。
+- **开局**　01 → 08 契约 → 17 章节牌或 02 备战。序章另有去契约、从 13 重温后回残章两条分支。章节牌的标题只做一次 220 ms 亮边，沿用点按略过和当前 2.35 s 自动收束，发牌只触发一次。
 - **守关**　02 备战 → 普通波直接开战。遇到未处理的首领波 → 05 → 确认档位回到战斗。下注单从下方覆盖到原棋盘，不重放章节牌。Boss 入场警示与下注页共用一次低钟。
-- **波末**　普通胜利 → 09 择牌。第 3、5、8 波若有法器可选且有空槽，先 09 法器再择牌。法器满时沿用补偿。进入第 3、7 波前接 10，第 5、8 波前接 11，之后接相应章节牌或备战。第 10 波胜利先进已有结局再到 06，失败直接进 06。
-- **局外**　01 的密藏就地抽出，牌典到 04，竞速到 14，残章到 13。12 是来源页上的鉴赏层。03 重温返回时恢复原记录位置。14 的择骑、竞速和轮次结算保留独立节奏。
+- **波末**　普通胜利 → 09 择牌。第 3、5、8 波若有法器可选且有空槽，先 16 法器再 09 择牌。法器满时沿用补偿。进入第 3、7 波前接 10，第 5、8 波前接 11，之后接相应章节牌或备战。第 10 波胜利先进 19 再到 06，失败进 18。
+- **局外**　01 的 15 密藏就地抽出，牌典到 04，竞速到 14，残章到 13。12 是来源页上的鉴赏层。03 重温返回时恢复原记录位置。14 竞速大厅 → 21 择骑 → 22 赛道。前两轮结算后回 21，第三轮结束进入 23。20 菜单与配方速查保留各自的调用入口。
 
 ### 中途打断与重复进入
 
@@ -211,6 +232,47 @@ strong{font-weight:550;color:#edcf9a}
 - **重**　融合走 play_fusion，冠位奥义用 play_ultimate，失败用 play_deny。现有接口内含震动，应在事件汇总后只选最重一次。建议 80 ms 内合并同源震动，保留伤害预警。尊重音效和触感独立开关及设备能力。
 - **层级**　由后至前为背景与浮尘、地面和范围、单位与卡牌、局部冲击、操作轮廓与必要文字、顶栏底栏、当前弹层。贴纸躲开手指上方 80 px、敌方血条、费用和下一枚暗牌。使用加色混合的图层只画亮点，黑底雾、纸、蜡用普通透明混合。
 
+## E · 牌组入场
+
+> 先让人看见牌是从哪里来的，再让人看清抽到了什么。序章给一张牌完整的一圈，打起来以后，把时间还给玩家。
+
+### 分镜 · 序章旋牌
+
+- **0–120 ms · 收紧牌叠**　三张牌背叠在光下。顶牌逆时针蓄势 8°，下两张只露一线金边，桌上影子向牌底收拢。
+- **120–360 ms · 抛起回旋**　顶牌离桌，绕牌面中心顺时针旋转。过半圈时达到最高点，牌面稍向后仰，右上角拖出一截金弧。下两张沿桌面向两侧滑出。
+- **360–680 ms · 扇形展开**　顶牌转满一圈，越过中线 3° 再停正。左右两张各自只转约 14°，拉开高低差。金弧在牌边掠过，留 6 点短火星。
+- **680–880 ms · 留白等手**　中央牌先落，两侧晚半拍贴稳。最下方一圈桌面反光向外淡去。三张都保持背面，等玩家亲手揭开，接 03 的翻牌与破印。
+
+### 分镜 · 契约对翻
+
+- **0–100 ms · 露出三层**　牌背从中间向两边错开，三张共用一片落影。中牌提起，两个外角朝不同方向转开。
+- **100–240 ms · 中牌先转**　中牌绕竖轴从背面翻向正面。左、右牌分别晚 45、90 ms 启动，像把两扇窗向外推开。牌背转到侧面时，留一条细金边。
+- **240–430 ms · 正面见光**　中牌先露画心。左牌经左边缘打开，右牌经右边缘打开，三张错开通过侧立位置。金线只追随正在转动的牌边。
+- **430–580 ms · 各自停稳**　三张落到各自位置，牌名随本牌停稳出现。保留轻微左右倾角，不提前盖印。按住比较接 08，任何一张都能选。
+
+### 分镜 · 开局发牌
+
+- **0–170 ms · 牌库出手**　以红蜡秘约的四张起手牌为例。每隔 85 ms 从左下抽牌位送出一张。起手约 −20°，牌背朝上，先离桌再向右带出。
+- **170–360 ms · 空中翻腕**　首牌在飞行约 202 ms 时侧立换面，翻转时沿飞行方向多带 12°，回到自己的扇形角度。第一张停稳时第四张已离开牌库。
+- **360–530 ms · 依次落手**　第二、三张按序落在手中。转向终点时影子贴近，原有牌不跟着转。相邻牌的落点按实际槽位排布。
+- **530–615 ms · 手感交接**　最后一张收住，牌边的反光随即熄灭。单张耗时 360 ms，四张合计 615 ms。先落稳的手牌可以先拿走。
+
+### 分镜 · 战后揭牌
+
+- **0–140 ms · 左牌切入**　奖励牌叠停在桌心下方。左牌先贴桌划开，绕画面法线转出约 24°，到达左侧前开始翻正。
+- **140–360 ms · 依次翻面**　中、右牌在 140、280 ms 出发。每张单独绕竖轴翻 180°，依次在约 221、361、501 ms 经过侧面。厚度只闪一线，不能同时看见三条窄边。
+- **360–620 ms · 陆续可选**　左、中牌分别在 480、620 ms 停稳，按最终构图保留轻微倾角。已稳定的牌可以先选，未落稳的牌不抢触点。
+- **620–760 ms · 看清三张**　右牌落定。只在有实际协同时补一次牌肩窄光。牌名、费用与说明保持静止，选定后接 09 的入库动作。
+
+### 旋转、出牌与接手
+
+- **两根轴分工**　屏内旋转绕 Z 轴，走过 360° 要保留累计角度，避免按最短路径插值时跳过整圈。正反翻面绕牌心的局部 Y 轴，背面与正面背靠背。侧立只画 1–2 逻辑 px 的金属边，越过 90° 才显示正面，文字不能镜像。
+- **抛起时分层**　先计算牌心弧线，再叠加平面旋转与翻面。序章顶牌比落点最多抬起 76 逻辑 px，影子留在桌上变软。拖尾取牌角最近 70 ms 的轨迹，缩短到一段弧，沿运动反方向淡去。落桌光圈画在牌下，不能盖住画心。
+- **接入现有时钟**　02 复用 _enqueue_hand_deal 和 _sync_hand_anim，取每张牌自己的 deal_t / deal_dur。首手错开 85 ms，平时补牌沿用 95 ms，只转新增牌。09 复用 _update_card_pick_anim 中的 480 ms 和 140 ms。08 若采用 580 ms 的提案，替换原来的 pact_enter_t 入场位移，避免在旧动画后再排一遍。
+- **按下就接手**　入场阶段只给已落稳的牌启用命中。首个已落稳的选择提交后，撤掉其他入场动画。若玩家拿起已到手的牌，立即交给拖动弹簧。点击仍在飞的牌可快进到齐牌，消耗本次触点，不能顺带选牌。03 的第一下只收齐牌背，不自动翻牌。
+- **短版与减弱动态**　整圈只给序章首见。重温时牌背在 220 ms 内滑开。单次抽牌沿原轨迹翻正，去掉蓄势。减弱动态时取消抛转、翻面、拖尾与回弹，120 ms 在终点淡入正确一面。切后台、重入和跳过只补齐静态位置，不重抽、不改顺序、不补放声音。
+- **声音与验收**　离开牌库用一次 play_card_deal，转到侧面给短促纸刷声，整组只在最后一张落定时考虑一次轻触感。手册示意无声。慢放检查每张牌的正背、角度、遮挡和终点，再用正常速度验证先出手、连点跳过、单张补牌与带旧手牌续局。素材来自 assets/ui、assets/cards 和 assets/units，示意卡名与构图仅供对照。
+
 ## 01 · 缄默密室
 
 > 玩家刚进门，最亮的是庄家指间那张牌。片刻后，光顺着桌上的牌阵走到入座印章，轮到玩家出手。
@@ -226,7 +288,7 @@ strong{font-weight:550;color:#edcf9a}
 
 - **待机**　手腕随呼吸 6.4 s 起伏 2 px，两支蜡烛错相。5.2 s 后只扫一次主按钮。点现有换景入口时，窗色先退，160 ms 后新剪影接上。庄家没有绑定操作的位置不追手指。
 - **入座或续局**　整条纸签共用一次命中。按下纸凹，松手后印面拧转 5°，接 B 的 450 ms 入座。续局显示实际波次，沿用原进度。新局清档沿用已有再次确认，第一次按下只显示后果，第二次确认后才碎蜡。
-- **五槽底栏**　按下的槽内铜牌上提 4 px，120 ms 下划线对齐，旧槽归位。密藏抽屉见 13。点已在的牌局槽只回正。设置页遮住庄家后停其高光，窗外浮尘减半。
+- **五槽底栏**　按下的槽内铜牌上提 4 px，120 ms 下划线对齐，旧槽归位。密藏抽屉见 15。点已在的牌局槽只回正。设置页遮住庄家后停其高光，窗外浮尘减半。
 - **声音与验收**　进门只留环境声，真正入座才有纸响。连点底栏后再续局，最终只有一个高亮槽、一个场景和一次读档。检查 _enter_world_hub、_draw_world_hub_overlay、hub_nav_slot_rect。
 
 ## 02 · 战斗牌桌
@@ -450,6 +512,18 @@ strong{font-weight:550;color:#edcf9a}
 - **150–220 ms · 第三颗星**　亮芯在主纹后方张开，第三颗星压进上沿。属性换到预览态，明确标注“预览”，不触发战斗升级。
 - **220–500 ms · 复位**　外环散开后只留几片金箔沿框下落。长文字区全程清晰。此时反向切回不需等待。
 
+### 分镜 · 古铜三连印
+
+- **0–105 ms · 提章**　卡面已定位，红线先绷直。首枚圆章由 1.38 倍贴近纸面，偏转约 6° 再停正，投影从松散到贴紧。
+- **105–200 ms · 攻**　首枚接触时只让波浪外缘摊开 6%，内芯保持圆形。数值在接触后 34 ms 内清晰，纸纤维沿径向散出。
+- **200–295 ms · 速**　第二枚落下，前一枚的金线余光掠过上缘。红线只在相邻两枚之间轻颤，数字保持固定。
+- **295–500 ms · 射程**　第三枚压实，最后一圈窄光退下。三次轻重不同的铜响合成一组，触感只留最后一次，不震整页。
+
+### 盖章的时机
+
+- **首次查阅**　卡框稳定后开始，三枚间隔 95 ms。若非守卫就从 stat_medals 读取对应名称和数值。仅属性章有这段动作。点到章本身不触发战斗升级。
+- **再次查阅**　连看多张牌时只淡入。星阶切换只对实际变化的数值补一次轻压，三枚都没变化就保持安静。退出时撤销余响，减弱动态直接显示最终属性。
+
 ### 触摸、陀螺仪与返回
 
 - **入口**　手牌长按从 120 ms 开始在牌肩画细弧，320 ms 走满打开。14 px 以上移动立即中断。右键、牌典、场上物件沿用各自入口。展开约 238 ms，保留现有前 180 ms 误关保护，抬起原手指不关闭。
@@ -489,15 +563,206 @@ strong{font-weight:550;color:#edcf9a}
 
 ### 从大厅到终点
 
-- **大厅**　现有三行厄兆是说明，不能假装可逐行切换。静态名次、赛季、最佳纪录样例不做实时上涨或倒计时。仅对已有真实记录做更新反馈。榜单未接真数据时宜去掉示意名次。
+- **大厅**　现有三行厄兆可以点选，铜环和角标跟随 lobby_omen_idx。当前只见选中表现，未见该索引改变竞速规则，不能提示奖励倍率已生效。静态名次、赛季、最佳纪录样例不做实时上涨或倒计时。仅对已有真实记录做更新反馈。榜单未接真数据时宜去掉示意名次。
 - **择骑**　有效选择后先压住座鞍徽记，再沿地面扩开一圈，沿用 550 ms 锁定。已用座驾保留斜线与文字，拒绝时只动该张。上一页返回不残留选中光。
 - **竞速手牌**　单点选中抬 16 px。首张决定整段划选或撤选，同一手势内每张只切一次。360 ms 内双击同一张按已有逻辑选中多张同点数牌，错开 22 ms、总长不超过 110 ms。牌型提示跟随实际选择，不遮住牌点。
 - **出牌与冲线**　合法出牌后 80 ms 合成一束沿己方赛道出发，速度线只沿赛道两侧。无效组合保留选择，指出需重新组合。过线以实际名次锁定帧为准，奖章晚 140 ms，轮次结算与最终结算明确区分“下一轮”和“再来一局”。
 - **验收**　划过三张再划回不反选，双击只选同点数，提示与清空只改变选牌。检查 RaceMode 的 handle_pointer_down、handle_pointer_move、handle_pointer_up 与 pending_record，离场一次只记一场成绩。
 
+## 15 · 缄默密藏
+
+> 抽屉升起时，窗花还留在它身后。拨动下方的铜徽，窗光跟着换色，玩家关上抽屉就能看见自己的选择。
+
+### 分镜 · 推开密藏
+
+- **0–80 ms · 松扣**　密藏槽铜扣下沉 3 px，左下撕纸边松开，背景窗光降低一档。轻短一声木扣响。
+- **80–170 ms · 上推**　面板沿桌面向上滑 32 px，装饰留在框内，阴影从下沿展开。临近终点先让顶端火漆停稳。
+- **170–220 ms · 靠稳**　纸页惯性上行 4 px 再归位，标题清晰，关闭入口就绪。接收一次新的手势才能操作面板。
+- **220–440 ms · 找到当前位置**　细光沿已有选择的边框走到右端印章，留下实心标志。第一次打开只强调当前项，不演领奖。
+
+### 分镜 · 铜徽换景
+
+- **0–70 ms · 按住**　示例从左侧铜徽移向中间。按下新徽时，内刻线转过 6°，已有选择保留。移出松手按原光色复位。
+- **70–160 ms · 松手确认**　按同一枚铜徽松手，旧标记收起，新铜徽的内圈闭合。两个动作共用一次金属轻响。
+- **160–250 ms · 窗色应答**　银月色先落在窗花，余光再到桌沿。字面和蜡印维持原色，避免把光色切换误读为禁用。
+- **250–440 ms · 留下选择**　外晕消散，铜徽保留双刻痕。连续切换时从当前混色向新颜色过渡，只保留最后一个目标。
+
+### 注意原稿与当前密藏的区别
+
+- **落点**　15 的三行画的是灾厄档位。当前 _draw_hub_vault_drawer 提供烛火馈赠、三种氛围和契约入口。原稿用来指示构图和动势。上线时选中印绑定 hub_theme_idx，不将换景解释成更改难度，不给未接入的锁行添加可点反馈。
+- **馈赠**　沿用 13 的星屑回收入账。已领状态以当前反馈为准，余额只改一次，星屑只飞向实际余额。换景不发星屑。契约入口松手后直达 08，不经过选择难度。
+- **返回**　点空白或收起走 160 ms 反向路径。切到底栏其他入口则撤下本层并直达目标。测试领完马上关闭、连续换景和点击背后的入座位置，确认不会重复领取、误开局或带着上一层光晕离开。
+
+## 16 · 契约赐福
+
+> 法器从牌里取出来的那一下，要能让人看出它会留在这局牌桌上。卡框退场，徽记去找自己的槽位。
+
+### 分镜 · 从画心取出法器
+
+- **0–120 ms · 验看**　按住中间灯笼，灯芯由暗转暖。两个邻框只退光，效果签保持可读。按住移出时原地熄回。
+- **120–240 ms · 脱框**　示例在 120 ms 有效松手。画心亮点向内收，铜制徽记从画心浮起，顺时针转 18°。空框留在桌上。
+- **240–480 ms · 归槽**　徽记走上方弧线，逐渐转正、缩至顶栏大小。已占槽原地不动。预览用空心环示意目标，接入时取实际新增法器的位置。
+- **480–620 ms · 扣紧**　铜环合上，轻响一声。选择纸签向下退去，给下一组牌让位。后续择牌可以在余光中开始。
+
+### 与普通择牌的分界
+
+- **进场**　先显三座牌框，框内的法器各转 12° 后正对玩家，间隔 60 ms。与 09 的牌背翻转区别开。仅有真实协同关系时才贴“核心赐福”，中间牌无默认选择。
+- **现状**　RELIC_PICK 点牌即选，右键能鉴赏。若接按住验看，需先将提交移至抬起，不能按下就加入 relics。原稿“跳过并 +30 星屑”和重抽图标尚无对应路径，保持隐藏。不能借用 09 的跳过奖励。
+- **去向**　pending_card_pick_after_relic 成立时接 09，否则走现有下一波流程。业务已切页时只保留飞行徽记的只读副本。没有可见槽位就收成当页角标，返回牌桌再点亮一次。法器满或无候选直接沿用现有分支。
+- **验收**　快速点两次中牌，法器只加一个，下一手择牌仍待选择。查看法器后返回不改变候选。减弱动态时只亮起来源和目标各一次。
+
+## 17 · 章节揭幕
+
+> 横幅横切钟楼时能看见撕纸的速度。标题就位后，让整句话安静地留给玩家。
+
+### 分镜 · 斜切幕牌
+
+- **0–120 ms · 取光**　钟楼窗心亮起，壁烛各回应一次，旧场景压暗。幕号和章节名都来自当前章节。
+- **120–340 ms · 拉开纸边**　沿左下至右上的斜线拉开横幅，前缘带 4 条纸纤维。一次撕纸声，章名与底纸一起停，不让字逐个跳出。
+- **340–560 ms · 压住上角**　上方火漆扣住纸边，标题金线只亮一次。引语整句出现，读字期间不再移动。
+- **560–2040 ms · 留给阅读**　仅保留底部轻触入口的微光。章节牌可随时略过，已读章节不再加长等待。
+- **2040–2350 ms · 交还牌桌**　窗心光落向台阶，底缘薄雾打开一条缝。章牌收走，进入备战后才开始手牌飞行。
+
+### 点按与自动结束共用一个出口
+
+- **守关变体**　_open_chapter_or_prep 若同时遇到幕首和守关，沿用本次选出的标题与引语。守关只把封口换成暗红、加一记低钟，不叠第二条整屏警告。05 的下注选择仍在实际开波时发生。
+- **跳过**　点按当帧把装饰收至终态，清掉延迟音效。手势归本页，绝不能落在下一屏的抽牌或开波。章牌退出后，给新手引导留出牌面出现的时间。
+- **验收**　在 100、550、2340 ms 各点一次并比较自然结束。每次只进一次 PREP，_flush_pending_wave_draw 只消耗一批待发牌。减弱动态用淡入标题替代切入，沿用阅读时间。
+
+## 18 · 败局战报
+
+> 失守之后留一拍安静。玩家先看清自己走到第几波，再决定回密室还是再试一次。
+
+### 分镜 · 裂塔余烬
+
+- **0–140 ms · 止声**　最后一次失守反馈结束，塔楼边光向下退。保留安静的停顿，停止新连锁横幅，无第二次震屏。
+- **140–360 ms · 塔身裂光**　沿倒塌处画一道短裂光，石屑受重力坠落，边缘残灰缓慢朝上。两类碎片都留在画框内。
+- **360–560 ms · 停在这一波**　卷轴沿中心向两端展开，直接显示真实波次。右上评级贴纸轻贴到位，单次纸响，没有庆功爆点。
+- **560–800 ms · 读出成绩**　底部铜章只过一遍暗金反光，统计值从第一帧就稳定。两枚离场按钮同时可读，不诱导误触重开。
+
+### 让玩家保留决定权
+
+- **复用与区别**　06 提供画框、数值和按钮规则。18 只给失败分支使用。波次、评级、统计项由 _draw_end_overlay 取值，已知失守原因才显示具体原因。不能借示例“第 7 波”或暗示可以续关。
+- **操作**　返回密室和重开对应现有入口。保留结算前最后一次按住的归属，松开不算重开。若支持点击主图快进，第一次只完成展示。两枚按钮各用一次明确点按，胜利专属灾厄入口不出现。
+- **验收**　末击时手还在划、立刻点返回、战报未播完就重开。检查无重复清档或重复开局。减弱动态只留冷色切换、波次和结果。
+
+## 19 · 日蚀终局
+
+> 庄家手里的牌先亮，面具上的裂纹稍后才接住那束光。玩家停在哪一句，画面就停在那一刻。
+
+### 分镜 · 面具裂开一角
+
+- **0–180 ms · 认出印记**　切入第二段文字时，牌心细线聚拢，周围彩窗退亮。第一段尚未推进时，面具不能提前透光。
+- **180–400 ms · 光走向面具**　金线从庄家两手之间向上，在眼眶前停一拍。声音从纸响转为一声细小的金属绷紧声。
+- **400–620 ms · 裂口显影**　沿面具原有分缝朝外裂开，主裂纹在前，支线晚 45 ms。3 片金属碎角向侧下方离开，眼内只留一次微光。
+- **620–980 ms · 静候下一句**　碎角变暗，牌心归静。面具保留一道暗金裂口，底部提示慢慢清晰。停留再久也不重复裂开。
+
+### 演出服从阅读
+
+- **四段既有文字**　第一段只让钟楼指针走一格。第二段接上面的裂面。第三段让牌面亮度退下，第四段把微光交给继续入口。全部取 TRUE_ENDING_LINES，原稿台词仅作排版参考，不增加结局分支。
+- **一触一步**　现状为 ending_step 逐次推进。轻触直接显示下一句，上一段粒子立即退掉，已发生的裂口保留。最后一次明确点按才进入 06。长按、同一触点松开、时间轴播完均不替玩家翻页。
+- **验收**　各段停留 10 秒，再快速逐句推进。不要把第二段裂纹提早用在第一段，离场时停止所有延迟音效。减弱动态用 120 ms 静态裂纹淡换。原稿已经画出裂口，预览在其上标示走光顺序。
+
+## 20 · 系统菜单与融合典籍
+
+> 玩家想查一眼配方，回来时要找得到手里那张牌。打开菜单、查看结果和放弃当前牌局，三者的操作代价应当一眼能分清。
+
+### 分镜 · 查阅配方
+
+- **0–90 ms · 找到材料**　示例触碰第一行。墨线只在两张材料名下面亮起，按下处留一道压痕。
+- **90–200 ms · 汇到结果**　两个光点在分隔符相遇，一道短光划向结果名。原有倍率不动。查看配方不计入连锁，也不消耗牌。
+- **200–360 ms · 打开档案**　从结果名向外展开 12 的卡框，典籍降至背景。档案里的星阶切换仍然是预览。
+- **360–560 ms · 返回定位**　示例在 360 ms 关闭档案。视线回到这一行，留一枚金角再淡去。实际停留多久由玩家决定。
+
+### 分镜 · 重开前反悔
+
+- **0–100 ms · 初次点按**　重开按钮先压下，出现暗红角标，原位显示“确认放弃当前牌局？”。单次点击不清存档。
+- **100–440 ms · 等待决定**　危险边线停住，不倒计时、不自动确认。实际等待不限。按住不连发，避免连续双击跳过风险提示。
+- **440–620 ms · 继续对局**　示例点底部继续，红边撤销，菜单随印章收起。消耗本次手势，恢复原控件上的焦点，不触发牌桌。
+
+### 原稿合在一页，代码是两层入口
+
+- **现状**　menu_open 与 codex_open 有各自的绘制和点击分支。先保持原入口，动作分别应用于对应控件。配方行以 CardData.FUSIONS 为准，倍率条取连锁档位，不能把示例行末的倍率当作各配方的增益。
+- **暂停要真实**　当前 _process 在 BATTLE 中仍会调用 _update_battle，不能只凭遮罩写“战局暂停”。若要标暂停，先验证敌人、技能和连锁时钟一同停止。未冻结时用“系统菜单”并保留风险提示。竞速的引导层单独验收。
+- **开关**　音效、触感和倍速在原槽内翻转 100 ms，状态立即可读。关触感时不补震，关声音时不补响。查阅后逐层返回。存档返回与重新开局保持两个热区，只有保存结果确定后才给成功回执。
+- **验收**　打开配方、看守卫、关闭两层后对照手牌和选中项。重开第一次再关闭，重进时应清除 confirm_new_game。切倍速、查询、保存均不得算作重开确认。若要避免误双击，建议第一次松手后留 300 ms 再接受第二次确认。
+
+## 21 · 星轨择骑
+
+> 先看手中这八张牌，再决定这轮让谁上场。选中的座驾从卡框里抬起头，手牌仍然留在原处。
+
+### 分镜 · 锁定座驾
+
+- **0–95 ms · 鞍扣锁定**　示例点左侧座驾。卡框两边各亮一枚金角，角标贴紧。其余选择退亮，手牌与计时器不动。
+- **95–240 ms · 翼尖出框**　从脚座向上打一束光，只让可拆分的飞行立绘抬高 12 px，翅尖越过画框，卡名不动。
+- **240–410 ms · 星盘接应**　两条细线从牌肩并向上方星盘。星盘回转 12°，投影仍压在下缘，响一声短扣。
+- **410–550 ms · 等候发令**　星光落回牌肩，留“已选”与实心角标。尚未开赛就保持当前状态，进入赛道时交给同一只座驾。
+
+### 倒计时结束前后
+
+- **直接选择**　现有点可用座驾即 _lock_mount，首个有效选择生效。原稿右下“确认出战”若保留外观，应改成“点座驾出战 / 已锁定”等状态提示。不要让玩家以为还能换骑。手牌区仅预览，不进入比赛划选。
+- **用过的座驾**　斜封条保留已出战标记。点到时短压封条并说明“本局已出战”，计时继续，其他牌不晃。下一轮只对仍可用的座驾做亮边。
+- **时钟**　前两轮起始 12 s，第三轮 3.5 s。全部锁定后剩余时间至多 0.85 s，取 pick_timer 显示。到时未选沿用当前首个可用座驾，不演随机抽取。进入 RACING 则立即结束旧特效，不能等动画再起跑。
+- **验收**　测试最后 0.1 秒选中、已用座驾、只剩一张、开关引导与超时自动锁定。每人每轮只记录一次座驾，赛前牌序与首帧选择一致。减弱动态仅保留锁定章。
+
+## 22 · 星轨赛道
+
+> 眼睛跟着自己的座驾，拇指留在手牌。出牌时，冲刺从手里传上去。过门时，补牌从赛道回到手里。
+
+### 分镜 · 划选与冲刺
+
+- **0–180 ms · 划过牌肩**　示例从左到右划过五张数字牌。经过一张就抬高 16 px 并亮上沿，同一笔退回不反复开关。倍率条同步读取已选牌。
+- **180–300 ms · 读牌型**　手指离开后选择保留。金线从牌肩汇入牌型条，组合名、倍率和效果直接显示计算结果。未按出牌不消耗牌。
+- **300–380 ms · 出牌**　示例在 300 ms 点出牌。合法组合压为一道窄光，从倍率条指向玩家座驾。无效组合只压暗出牌印，保留选择。
+- **380–680 ms · 加速**　光到座驾脚下，纵向速度线向后拉，最长残影 190 ms。所有人仍按各自实际里程前进，名次只在逻辑变化时更新。
+
+### 分镜 · 过门补牌
+
+- **0–110 ms · 穿门**　经过星门时铜沿向两边亮开，声音与通过判定同帧。示例手牌 8/10，本次有两个空位。
+- **110–260 ms · 先数空位**　两枚短光点从门边滑向手牌区边缘。满手改为容量标记短压并提示“手牌已满”，零张入手时不发牌背。
+- **260–490 ms · 新牌归位**　示例只把两张蓝背牌翻入新槽，错开 55 ms。按牌的唯一标识找回选中项。重排途中，拇指下的旧牌保持可辨。
+- **490–680 ms · 更新上限**　容量原位显示 10/10，停一拍归静。若仍在划选，已选牌上的角标持续可见。
+
+### 高速下只强调一个决定
+
+- **划选**　沿用 14 的单点、同向划选与 360 ms 同牌双击。提示只替换候选，清空只清选择。道具描述放在倍率条上沿，目标取实际受影响的骑手。引导打开时停止本笔划选，关闭后需要新的触点。
+- **过门**　赛道 720 m，当前补给点为 180、360、540 m。每门尝试补 3 张，按实际容量裁切。_trigger_checkpoint_draw 已区分全收、部分和满手。补牌时 _sort_hand_keep_selection 按 UID 保留选择，若指下牌已换位，不让新来的牌自动被选中。
+- **冲线**　冲刺尾迹只在己方道内，赛道移动不影响手牌命中。补给、攻防和冲线相遇时保留实际名次与手牌状态，缩掉装饰。前两轮进入单轮成绩，下一轮接 21。第三轮进入 23。
+- **验收**　连续划选跨补给点，检查被选 UID 集合与实际出牌一致。手牌 8/10 应补 2，10/10 不补。用每次冲刺前后的实际里程核对名次，不能从截图中的顺子或倍率推算奖励。
+
+## 23 · 终局裁定与开匣
+
+> 先让玩家沿自己的成绩找到对应宝匣。触碰锁芯才打开，打开后仍然能读清三轮表现。
+
+### 分镜 · 名次引向宝匣
+
+- **0–140 ms · 定榜**　横幅只盖一次名次印。总名次和用时直接展示最终结果，成绩表不滚动洗牌。
+- **140–370 ms · 读自己的行**　金线从玩家名字下方经过三轮名次，停在总积分。其他行保持可读。过线名次与总榜名次分开标记。
+- **370–630 ms · 沿边找锁**　引线绕过表格右侧和底缘，滑到自己对应的匣位。示例为第 1 名，实际跟随最终排序。
+- **630–820 ms · 等待触碰**　锁孔与拱门出现一次反光。未点时只留“点击启封”。原图展示已开启状态，预览用“点击启封”覆盖原有状态，标示启封前的操作。
+
+### 分镜 · 开匣见光
+
+- **0–140 ms · 解锁**　点到自己的宝匣，锁舌下沉 3 px。一次金属短响。首帧记下实际槽位，后续点击不能重新触发。
+- **140–340 ms · 蓄力**　两道弧光向锁孔收紧，箱体横向震幅从 1 增至 3 px，底座与榜单静止。亮度停在箱缝内。
+- **340–630 ms · 光从缝里出来**　进入已有爆发帧，先出窄光，再向拱顶展开。金箔有高低两层，近处较重的碎片先落回台面。亮区截止在表格下方。
+- **630–1300 ms · 余光落座**　拱门反光退去，底部保留“已启封”。返回和再来始终能用。不额外播放一次榜单盖章。
+
+### 谁能开、什么时候记成绩
+
+- **认自己的宝匣**　_sorted_standings 按总积分降序，同分比较总用时。点自己名次对应的 _final_chest_rect 才启封。其他槽保持安静，触碰时只引回自己的槽。第 2–4 名也有完整仪式，色调用各自的箱体色。
+- **只记一次**　pending_record 在比赛终局产生，与开匣分开。沿用 chest_open_t 从 1.30 降到 0.96 时的一次爆发和 play_race_chest 两段声效。开匣表现不擅自增加星屑、法器或额外积分。离场取消未播放的碎片和声音。
+- **验收**　未开直接返回、点错箱、双击、蓄力中再来、非首名、同分不同用时各测一次。只有对应锁孔响应。成绩只记一次，重开无上一局残光。减弱动态下保留锁孔与“已启封”文字变化。
+
 ## D · 接入与验收
 
 > 先做一张能放心松手的战斗牌桌，再用同一套按压和收尾手感串起其他页面。每一步都能独立验收。
+
+### 新原稿的接入重点
+
+- **先把输入接对**　15 的氛围、16 的法器、20 的菜单与配方、21 的择骑都有原稿与现有点击分支的差别。先用真实按钮和操作次数排版，避免给原稿示意按钮补空功能。
+- **再把接力做顺**　17 与首手发牌、16 与 09 选牌、19 与 06 胜利、18 与重开各测一次快速跳过。页面交接不能漏掉一次应有操作，也不能让一次点击连续执行两步。
+- **单独验收竞速**　从 14 到 23 连跑三轮。在 22 过门时按住一张牌，录下补牌前后牌序与选中状态。23 用非首名和未开箱离场两种结果核对成绩。12 的三连印只接属性展示，不扩展到每个带蜡印的按钮。
 
 ### 建议实施顺序
 
@@ -508,7 +773,7 @@ strong{font-weight:550;color:#edcf9a}
 ### Godot 接入图
 
 - **输入与状态**　scripts/main.gd 的 _input 统一触摸与鼠标，_handle_click 分发，_try_play_card 与 _try_swipe_detonate_at 决定结果。效果只读成功、失败、目标、净变化和事件编号。绘制、动画回调与插值都不修改牌库、生命、进度或货币。
-- **先核对阶段编号**　写稿时 main.gd 的 Phase 在 PREP 和 BATTLE 间已插入 BOSS_WAGER。scripts/ui/transition_director.gd 仍按旧编号 8–10 解释战斗和两种奖励，标签也缺下注。接入 B 节转场前用共享阶段定义或显式映射核对所有阶段，防止错幕、错标题、重复转场。
+- **先核对阶段编号**　当前 scripts/ui/transition_director.gd 已列出 BOSS_WAGER，并将备战、下注、战斗和两种奖励列为同桌切换。入场动画从新页真正可见时起算，检查幕布退去前不会提前翻完牌。
 - **绘制与动效**　scripts/ui/tarot_renderer.gd 统一纸条、牌框、刻线和文字。scripts/ui/grimoire_fx.gd 接翻页、拖尾、纸尘、鉴赏层。scripts/ui/vfx_engine.gd 接环、链线、飞弹及融合展示。scripts/ui/glow_layer.gd 只承接相应亮部。复用现有能力，不再并行维护第二套同类效果。
 - **打击与声音**　scripts/ui/enemy_motion.gd 处理受击、await_contact 与 finishing，assets/shaders/enemy_ash.gdshader 处理灰化。scripts/audio/sfx.gd 负责声音及 haptic。竞速触摸只交给 scripts/race_mode.gd。低配或关闭特效时也保留同一份结算门槛。
 - **切图交付**　每页先标一张静态底、受光遮罩、前景可动件和文字安全区。重点拆 01 的手牌和窗、03 的印与裂纹、05 的筹码、06 的评级、10 的灯与秤、12 的画心和框、13 的图钉、14 的表针。只有整图时先做局部亮边，避免整幅插画拉伸。原稿 756 × 1344，标注乘 20/21 可换算到 720 × 1280。运行时用控件矩形或格心，不能硬套原图坐标。
@@ -544,7 +809,16 @@ const images={
   "11": "design_mockups/11_workshop_arcane_forge.png",
   "12": "design_mockups/12_card_inspector_3d_dossier.png",
   "13": "design_mockups/13_chronicle_and_hub_vault.png",
-  "14": "design_mockups/14_race_mode_and_calamity_ladder.png"
+  "14": "design_mockups/14_race_mode_and_calamity_ladder.png",
+  "15": "design_mockups/15_hub_vault_drawer.png",
+  "16": "design_mockups/16_relic_pick_blessing.png",
+  "17": "design_mockups/17_chapter_card_cutin.png",
+  "18": "design_mockups/18_battle_defeat_report.png",
+  "19": "design_mockups/19_true_ending_eclipse.png",
+  "20": "design_mockups/20_menu_and_fusion_codex.png",
+  "21": "design_mockups/21_race_mount_pick.png",
+  "22": "design_mockups/22_race_track_live.png",
+  "23": "design_mockups/23_race_final_podium_chest.png"
 };
 const $=q=>document.querySelector(q);
 const source=$('#source').textContent.trim();
@@ -573,27 +847,53 @@ function sectionHTML(page){
     block.split('\n').map(s=>'<p>'+escapeHTML(s.replace(/^- /,'')).replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>')+'</p>').join('')).join('');
 }
 function links(ids){return ids.map(k=>'<a href="#'+k+'"><i>'+k+'</i>'+pages[k].title+'</a>').join('')}
-const sections=['A','B','C','D'], screens=order.filter(k=>images[k]);
+const sections=['A','B','C','D','E'], screens=order.filter(k=>images[k]);
 const sequence=sections.concat(screens);
-$('nav').innerHTML='<div class="label">设计规则 / GUIDE</div>'+links(sections)+'<hr><div class="label">逐页分镜 / SCENES</div>'+links(screens)+'<hr><footer>720 × 1280 &nbsp; / &nbsp; GODOT 4<br>14 张设计稿 · 16 段示意<br><a href="../design_mockups/silent-table-ui-design-system.html" target="_blank" rel="noopener" style="padding-left:0">原 UI 设计规范 ↗</a></footer>';
+const studyCount=order.reduce((n,k)=>n+pages[k].clips.length,0);
+$('nav').innerHTML='<div class="label">设计规则 / GUIDE</div>'+links(sections)+'<hr><div class="label">逐页分镜 / SCENES</div>'+links(screens.slice(0,14))+'<hr><div class="label">新增 15–23</div>'+links(screens.slice(14))+'<hr><footer>720 × 1280 &nbsp; / &nbsp; GODOT 4<br>'+screens.length+' 张设计稿 · '+studyCount+' 段示意<br><a href="../design_mockups/silent-table-ui-design-system.html" target="_blank" rel="noopener" style="padding-left:0">原 UI 设计规范 ↗</a></footer>';
 for(const k of sequence)$('#choose').add(new Option(k+' · '+pages[k].title,k));
 $('#choose').onchange=e=>location.hash=e.target.value;
 const seek=$('#seek'),play=$('#play'),ref=$('#ref');
 let page,clip,track,time=0,duration=0,playing=false,raf=0,mark=0,active=-1;
 function openPage(){
-  const key=location.hash.slice(1);
-  page=pages[sequence.includes(key)?key:'02'];
-  const {id,title,quote}=page, has=!!images[id];
+  const [key,sceneKey]=location.hash.slice(1).split('-');
+  page=pages[sequence.includes(key)?key:'E'];
+  const {id,title,quote}=page, gallery=id==='E',has=gallery||!!images[id];
+  deck.hidden=!gallery;
+  if(!gallery)deck.replaceChildren();
+  if(id==='12')studyTexture('ui/ui_bronze_wax_medallion');
+  if(id==='22')studyTexture('race/card_back_race');
+  $('#spread').classList.toggle('deals',gallery);
+  $('#caption').innerHTML=gallery?'卡牌动态示意 · 点击画面播放<br>拖动时间条或选择 0.25× 慢看翻面':'原稿动效示意 · 点击分镜可定位<br>画面中的文字和数值以实际游戏为准';
+  $('#raw').textContent='查看原稿 ↗';
+  const related=deals.findIndex(s=>s.id===id);
+  $('#jump').hidden=!gallery&&related<0;
+  if(related>=0){
+    $('#jump').href='#E-'+id;
+    $('#jump').textContent='查看入场示意 · '+pages.E.clips[related].name+' →';
+  }
   stop();
   $('aside').hidden=!has;
   $('#spread').classList.toggle('book',!has);
   $('#choose').value=id;
-  $('#tag').textContent=(has?'SCENE  '+id+'  /  14':'GUIDE  /  '+id);
+  $('#tag').textContent=(has?'SCENE  '+id+'  /  '+screens.length:'GUIDE  /  '+id);
   $('#sourceLink').textContent=has?'设计稿 '+id+' ↗':'原 UI 设计规范 ↗';
   $('#sourceLink').href='../'+(images[id]||'design_mockups/silent-table-ui-design-system.html');
   $('h1').textContent=title;
   $('blockquote').textContent=quote;
   $('#body').innerHTML=sectionHTML(page);
+  const seeAlso={'01':['15'],'06':['18'],'09':['16'],'14':['21','22','23'],'13':['15'],'15':['01'],'16':['09'],'17':['02'],'18':['06'],'19':['06'],'20':['12-2'],'21':['22'],'22':['21','23'],'23':['22'],'E':['12-2','15','22-2','23-2']};
+  const named={'12-2':'12 古铜三连印','22-2':'22 过门补牌','23-2':'23 开匣见光'};
+  const refs=seeAlso[id]||[];
+  if(refs.length){
+    const row=document.createElement('div');row.className='related';
+    for(const dest of refs){
+      const a=document.createElement('a');a.href='#'+dest;
+      a.textContent=(named[dest]||dest+' '+pages[dest].title)+' ↗';
+      row.append(a);
+    }
+    $('#body').prepend(row);
+  }
   document.title=title+' ｜ 第零牌局 · 交互动效手册';
   document.querySelectorAll('nav a').forEach(a=>{
     if(a.getAttribute('href')==='#'+id)a.setAttribute('aria-current','page');
@@ -605,14 +905,18 @@ function openPage(){
   $('#clips').hidden=$('#steps').hidden=!has;
   if(has){
     ref.alt=title+'设计原稿';
-    ref.src=$('#raw').href='../'+images[id];
+    if(!gallery)ref.src=$('#raw').href='../'+images[id];
     $('#clips').replaceChildren(...page.clips.map((c,i)=>{
       const btn=document.createElement('button');
       btn.textContent=c.name;
-      btn.onclick=()=>{selectClip(i);toggle()};
+      btn.onclick=()=>{
+        history.replaceState(null,'',gallery?'#E-'+deals[i].id:'#'+id+(i?'-'+(i+1):''));
+        selectClip(i);toggle();
+      };
       return btn;
     }));
-    selectClip(0);
+    const slot=gallery?deals.findIndex(s=>s.id===sceneKey):Number(sceneKey)-1;
+    selectClip(Number.isInteger(slot)&&slot>=0&&slot<page.clips.length?slot:0);
   }
   window.scrollTo(0,0);
   const nav=$('nav'),item=$('nav a[aria-current]');
@@ -623,6 +927,7 @@ function openPage(){
 function selectClip(index){
   stop();
   track=index; clip=page.clips[index]; active=-1;
+  if(page.id==='E')prepareCards(index);
   seek.max=duration=clip.steps[clip.steps.length-1].b;
   [...$('#clips').children].forEach((b,i)=>b.setAttribute('aria-pressed',String(i===index)));
   $('#steps').replaceChildren(...clip.steps.map(({a,b,name,note})=>{
@@ -680,10 +985,11 @@ function hint(s){
   messageTimer=setTimeout(()=>$('#hint').hidden=true,2200);
 }
 function chapter(p){
+  if(p.id==='E')return p.text+'\n\n关联原稿\n\n'+deals.map(d=>'- '+images[d.id]).join('\n');
   return p.text+(images[p.id]?'\n\n对应原图见 '+images[p.id]:'');
 }
 $('#copy').onclick=async()=>{
-  const text=intro.trim()+'\n\n'+chapter(page)+'\n\n配套规则见 docs/INTERACTION_MOTION.html 的 A–D 节。仅接入已有功能，分镜示例时间不改变真实判定。按下首帧反馈，纸签 64 ms 缩至 0.96，松手 110 ms 归位。金色 #E5B85B 指引，红蜡 #C83E3B 示警。提交动作只执行一次，关闭动效仍能读懂状态。';
+  const text=intro.trim()+'\n\n'+chapter(page)+'\n\n配套规则见 docs/INTERACTION_MOTION.html 的 A–E 节。仅接入已有功能，分镜示例时间不改变真实判定。按下首帧反馈，纸签 64 ms 缩至 0.96，松手 110 ms 归位。金色 #E5B85B 指引，红蜡 #C83E3B 示警。提交动作只执行一次，关闭动效仍能读懂状态。';
   try{await navigator.clipboard.writeText(text);hint('已复制「'+page.title+'」及共通约束')}
   catch{const d=$('#fallback');d.showModal();const area=$('textarea');area.value=text;area.select()}
 };
@@ -696,7 +1002,7 @@ $('#export').onclick=()=>{
   hint('已生成 Markdown 全文，含原稿相对路径');
 };
 // All coordinates below refer to the 360 x 640 half-size preview.
-// Only the transparent light pass is animated. The supplied plates stay still.
+// On the mockups only light is animated. Study E uses independent front and back faces.
 const g=$('#stage').getContext('2d');
 const PI=Math.PI,TAU=2*PI,G='#ffc15e',R='#fb5736',W='#fff1bb',V='#c897ff';
 const sat=t=>Math.min(1,Math.max(0,t)),lerp=(a,b,t)=>a+(b-a)*t,ease=t=>1-(1-t)**3;
@@ -757,9 +1063,268 @@ function burst(x,y,u,n=12,c=G,r=60){
 function dark(a){
   g.save();g.globalAlpha=sat(a);g.fillStyle='#090813';g.fillRect(0,0,360,640);g.restore();
 }
+// A separate study stage reuses the project artwork. Poses depend only on local time.
+const deals=[
+  {id:'03',bg:'prologue_table_bg',label:'三牌序章',tag:'THE  PRELUDE',names:[[],[],[]]},
+  {id:'08',bg:'prologue_table_bg',label:'缔结初始契约',tag:'PACT  OF  ZERO',names:[
+    ['风雷猎誓','ui/frame_unit','storm_eagle'],['红蜡秘约','cards/eclipse_mirror'],['圣殿遗铁','ui/frame_spell','colossus']]},
+  {id:'02',bg:'battle_uroad_altar_bg',label:'红蜡秘约',tag:'OPENING  HAND',names:[
+    ['夜枭','ui/frame_unit','owl'],['尖刺阵','cards/spike_trap'],['连环引信','cards/chain_fuse'],['日蚀镜','cards/eclipse_mirror']]},
+  {id:'09',bg:'title_bg_cinematic',label:'战后择牌',tag:'THE  DRAFT',names:[
+    ['黑金超载','cards/overload'],['连环引信','cards/chain_fuse'],['秘典抽牌','cards/draw_tome']]}
+];
+const deck=$('#deck');
+let pieces=[],fxTop;
+const asset=key=>'../assets/'+key+'.png';
+const smooth=u=>u*u*(3-2*u);
+const between=(t,a,b)=>sat((t-a)/(b-a));
+function prepareCards(i){
+  const scene=deals[i];
+  const raw=$('#raw'),link=$('#sourceLink');
+  ref.alt=scene.label+'入场演示';
+  ref.src=asset('ui/'+scene.bg);
+  link.href=raw.href='../'+images[scene.id];
+  link.textContent=raw.textContent='原稿 '+scene.id+' ↗';
+  $('#tag').textContent='MOTION  /  '+scene.id+'    ·    '+scene.label;
+  deck.classList.toggle("hand",i===2);
+  deck.replaceChildren();
+  pieces=scene.names.map(([name,key,unit])=>{
+    const paper=document.createElement('span'),shade=document.createElement('span');
+    shade.className='under';paper.className='paper';
+    paper.innerHTML='<span class="side reverse"><span class="foil"></span></span>'+
+      '<span class="side obverse">'+(unit?'<span class="guard"></span>':'')+
+      '<span class="name">'+(name||'')+'</span><span class="foil"></span></span><span class="edge"></span>';
+    paper.querySelector('.obverse').style.backgroundImage='url("'+asset(key||'ui/card_back')+'")';
+    if(unit)paper.querySelector('.guard').style.backgroundImage='url("'+asset('units/'+unit)+'")';
+    deck.append(shade,paper);
+    return {paper,shade,foils:paper.querySelectorAll('.foil')};
+  });
+  const top=document.createElement('canvas');
+  top.width=720;top.height=1280;top.className='lit';deck.append(top);
+  fxTop=top.getContext('2d');fxTop.scale(2,2);
+  $('#jump').href='#'+scene.id;
+  $('#jump').textContent='接着看 '+scene.id+' · '+pages[scene.id].title+' →';
+}
+function card(i,x,y,w,roll,yaw,depth,layer,shine=0,tilt=0){
+  const {paper,shade,foils}=pieces[i];
+  paper.style.left=shade.style.left=x/3.6+'%';
+  paper.style.top=y/6.4+'%';
+  paper.style.width=shade.style.width=w/3.6+'%';
+  paper.style.zIndex=layer;
+  paper.style.transform='translate(-50%,-50%) perspective(165cqw) rotateZ('+roll+'deg) rotateX('+tilt+'deg) rotateY('+yaw+'deg)';
+  shade.style.top=(y+4+depth*.75)/6.4+'%';
+  shade.style.transform='translate(-50%,-50%) rotate('+roll+'deg) scale('+(.1+.89*Math.abs(Math.cos(yaw*PI/180)))+',.98)';
+  shade.style.opacity=Math.max(.15,.94-depth/58);
+  for(const foil of foils){
+    foil.style.backgroundPosition=(100-100*shine)+'% 50%';
+    foil.style.opacity=Math.sin(PI*shine)*.84;
+  }
+}
+function movingFoil(x,y,size,alpha){
+  const c=fxTop;
+  c.save();c.globalAlpha=sat(alpha);c.translate(x,y);
+  c.shadowColor='#ffbe5a';c.shadowBlur=10;c.fillStyle='#fff3c3';
+  c.beginPath();c.moveTo(-size,0);c.lineTo(-1,-1);c.lineTo(0,-size*1.4);
+  c.lineTo(1,-1);c.lineTo(size,0);c.lineTo(1,1);c.lineTo(0,size*1.4);c.lineTo(-1,1);
+  c.fill();c.restore();
+}
+function drawDeal(variant,t){
+  const scene=deals[variant],hand=variant===2;
+  const p=(a,b)=>between(t,a,b), s=(a,b)=>smooth(p(a,b)),pulse=(a,b)=>Math.sin(PI*p(a,b));
+  fxTop.clearRect(0,0,360,640);
+  dark(hand ? .1 : variant===3 ? .58 : .22);
+  g.save();
+  const center=hand?508:323;
+  if(!hand){
+    const pool=g.createRadialGradient(180,center,20,180,center,202);
+    pool.addColorStop(0,'#ffbd553f');pool.addColorStop(1,'#2d180600');
+    g.fillStyle=pool;g.fillRect(0,100,360,475);
+    for(const radius of [134,141,155])ring(180,center,radius,.26,G,1,0,.91,.65);
+    for(let j=0;j<24;j++){
+      const a=TAU*j/24;
+      star(180+141*Math.sin(a),center+128*Math.cos(a),j%3 ? 1.4 : 3,.72,G,a);
+    }
+  }
+  for(let j=0;j<29;j++){
+    const v=t*.001, k=j*2.37;
+    const x=180+151*Math.sin(k+v*.05),y=center+178*Math.cos(2.3*k)-v*(10+j*.32);
+    const a=(.2+.18*Math.sin(k+v*5))*(hand ? .6 : 1);
+    glow(x,y,5,a,G);star(x,y,j%4===2?2:1,a*2,W,k);
+  }
+  g.textAlign='center';g.shadowColor='#0c0703';g.shadowBlur=12;
+  const heading=hand?57:110;
+  g.font='11px Georgia,serif';g.fillStyle='#f6d190';g.fillText(scene.tag,180,heading-27);
+  g.font='bold 24px "Songti SC",serif';g.fillStyle='#ffebc3';g.fillText(scene.label,180,heading+6);
+  for(const sign of [-1,1])stroke(()=>{g.moveTo(180+sign*10,heading+25);g.lineTo(180+sign*73,heading+25)},G,.7,.7,0);
+  star(180,heading+25,5,.95,G);
+  g.restore();
+  if(variant===0){
+    // The face stays hidden throughout the spin. No input is simulated here.
+    const open=s(122,643),lift=pulse(120,703),squash=s(0,120)-s(120,240);
+    const pose=ms=>{
+      const l=Math.sin(PI*between(ms,120,703));
+      const f=smooth(between(ms,120,630));
+      const angle=-8*smooth(between(ms,0,120))+371*f-3*smooth(between(ms,630,690));
+      return [180+10*Math.sin(f*TAU),322-38*l+8*(smooth(between(ms,0,120))-smooth(between(ms,120,240))),angle,119+17*l];
+    };
+    const [x,y,spin,width]=pose(t);
+    for(const d of [-1,1]){
+      const b=8-4*squash+open*78;
+      card(1+d,180+d*b,334+open*9-5*pulse(554,798),110-9*open,d*(5+14*open),180,7+6*lift,2);
+    }
+    ring(180,409,60+89*ease(p(632,880)),pulse(632,880)*.85,G,1,0,.16,1.2);
+    glow(x,y,155,.34+.35*lift,G);
+    card(1,x,y,width,spin,180,8+38*lift,6,p(455,835),-17*lift);
+    if(t>120&&t<693){
+      const c=fxTop;
+      for(let j=0;j<18;j++){
+        const [cx,cy,a,w]=pose(t-j*4),b=a*PI/180-.983;
+        const X=cx+w*.89*Math.cos(b),Y=cy+w*.89*Math.sin(b);
+        c.save();c.fillStyle='#ffe4a4';c.shadowColor='#ffbe48';c.shadowBlur=11;
+        c.globalAlpha=(1-j/18)*lift;c.beginPath();c.arc(X,Y,1.9-j*.075,0,TAU);c.fill();c.restore();
+        if(!j)movingFoil(X,Y,7,lift);
+      }
+    }
+    burst(191,404,p(552,877),6,G,108);
+  }else if(variant===1){
+    for(let i=0;i<3;i++){
+      const d=i-1,delay=[45,0,90][i],split=s(0,300),flip=s(100+delay,394+delay),float=pulse(0,500);
+      const x=180+d*(9+99*split-12*float),y=332-16*split+Math.abs(d)*10-26*float;
+      const yaw=180*(1-flip)*(d===1?-1:1);
+      const shine=p(247+delay,489+delay);
+      glow(x,y,80,.45*pulse(140+delay,480+delay),[V,R,G][i]);
+      card(i,x,y,96+9*float+(!d?5:0),d*(5+14*float-2*split),yaw,5+24*float,d?2:6,shine,-9*float);
+      movingFoil(x,y-64,5,Math.sin(PI*flip)**12);
+      burst(x,401,p(351+delay,488+delay),5,G,33);
+    }
+  }else if(hand){
+    for(let i=0;i<4;i++){
+      const u=p(i*85,i*85+360),h=ease(u),d=i-1.5;
+      const x=lerp(62.5,180+d*64,h),y=lerp(599,503+3*d*d,h)-145*h*(1-h);
+      const r=lerp(-20,d*3.9,h)+12*Math.sin(PI*u);
+      const yaw=180*(1-smooth(between(u,.28,.84)));
+      const ar=Math.sin(PI*u);
+      glow(x,y,46,.52*ar);
+      card(i,x,y,lerp(40,73,ease(u))+6*ar,r,yaw,4+22*ar,2+i,between(u,.58,1),ar*7);
+      movingFoil(x,y-44,4,Math.sin(yaw*PI/180)**8);
+      if(u>0&&u<1)burst(63,598,u,5,G,31);
+    }
+  }else{
+    for(let i=0;i<3;i++){
+      const d=i-1,u=p(i*140,i*140+480),v=ease(u),tilt=Math.sin(PI*u);
+      const x=180+5*d+102*d*v,y=395-73*v+9*v*Math.abs(d)-48*tilt;
+      const yaw=180*(1-smooth(between(u,.1,.82)))*(d===1?-1:1);
+      const angle=d*(4+23*Math.sin(PI*v))+(-7*d)*(1-v);
+      card(i,x,y,94+6*v+9*tilt,angle,yaw,4+25*tilt,5-i,between(u,.54,.99),8*tilt);
+      movingFoil(x,y-63,6,Math.sin(PI*between(u,.1,.82))**12);
+      ring(x,405+9*Math.abs(d),28+26*u,tilt*.78,G,1,0,.16);
+    }
+  }
+  if(!hand){
+    const end=p(duration-120,duration);
+    g.save();g.globalAlpha=.65+.35*end;g.textAlign='center';
+    g.fillStyle='#f6dfb1';g.shadowBlur=6;g.shadowColor='#1c1007';g.font='15px "Songti SC",serif';
+    g.fillText(['三张暗牌，静候启封','择一份旧世誓约','','三选一，纳入牌库'][variant],180,525);
+    g.restore();
+  }
+}
+
+// Half-resolution landmarks on the portrait concept sheets. All effects are seekable.
+const studyTextures={};
+function studyTexture(path){
+  if(!studyTextures[path]){
+    const pic=new Image();
+    pic.onload=()=>{if(!playing&&page)draw(page.id,track,time)};
+    pic.src='../assets/'+path+'.png';
+    studyTextures[path]=pic;
+  }
+  const pic=studyTextures[path];
+  return pic.complete&&pic.naturalWidth?pic:null;
+}
+function paperLabel(x,y,str,c,a,size=13){
+  if(a<=0)return;
+  g.save();g.globalAlpha=sat(a);g.font='bold '+size+'px "Songti SC",serif';
+  const w=g.measureText(str).width+18;
+  g.translate(x,y);g.fillStyle='#1d1616';g.strokeStyle=c;g.lineWidth=1;
+  g.beginPath();g.roundRect(-w/2,-13,w,26,5);g.fill();g.stroke();
+  g.textAlign='center';g.textBaseline='middle';g.fillStyle=c;g.fillText(str,0,1);g.restore();
+}
+function cornerLight(x,y,w,h,a,c=G,rot=0){
+  g.save();g.translate(x,y);g.rotate(rot);
+  for(const i of [-1,1])for(const j of [-1,1]){
+    const X=i*w/2,Y=j*h/2;
+    stroke(()=>{g.moveTo(X-i*12,Y);g.lineTo(X,Y);g.lineTo(X,Y-j*12)},c,a,2.2);
+  }
+  g.restore();
+}
+function falling(x,y,u,count,c,dist){
+  if(u<=0||u>=1)return;
+  g.save();
+  for(let i=0;i<count;i++){
+    const f=sat((u-i*.13/count)*1.15);
+    g.save();g.translate(x+Math.sin(i*7.4+1)*dist*f,y-dist*(.25+.65*Math.abs(Math.cos(4*i)))*f+dist*1.55*f*f);
+    g.rotate(f*(i%2?4:-6));g.globalAlpha=Math.sin(PI*f);g.fillStyle=c;g.beginPath();
+    g.moveTo(-1.5,-4);g.lineTo(i%3+1.5,0);g.lineTo(-2,4);g.fill();g.restore();
+  }
+  g.restore();
+}
+function bronzeRun(t){
+  const medal=studyTexture('ui/ui_bronze_wax_medallion');
+  const centers=[104,180,255];
+  const labels=[['攻','96'],['速','1.8'],['射程','3 格']];
+  // Cover the baked medallions while the live versions enter.
+  for(const x of centers){
+    const patch=g.createRadialGradient(x,484,25,x,484,37);
+    patch.addColorStop(0,'#231f1a');patch.addColorStop(.55,'#231f1afa');patch.addColorStop(1,'#231f1a00');
+    g.fillStyle=patch;g.fillRect(x-38,446,76,76);
+  }
+  for(let i=0;i<2;i++){
+    const dt=Math.max(0,t-105-i*95);
+    const bend=7*Math.sin(.088*dt)*Math.exp(-dt/61);
+    stroke(()=>{g.moveTo(centers[i],484);g.quadraticCurveTo(centers[i]+38,484+bend,centers[i+1],484)},'#932f2c',.94,1.7,0);
+  }
+  centers.forEach((x,i)=>{
+    const age=t-i*95;
+    if(age<=0)return;
+    const q=sat(age/105),lift=1-q*q*q,hit=age-105,press=Math.sin(PI*sat(hit/78)),v=sat(hit/205);
+    const y=484-12*lift+1.6*press;
+    g.save();g.globalAlpha=sat(age/42);g.translate(x,y);g.rotate((i-1)*.12*lift);
+    g.shadowColor='#090300ed';g.shadowBlur=6+lift*12;g.shadowOffsetY=4+15*lift;
+    const r=32*(1+.38*lift+.06*press);
+    if(medal)g.drawImage(medal,-r,-r,2*r,2*r);
+    else{g.fillStyle='#6f4e2b';g.beginPath();g.arc(0,0,r*.92,0,TAU);g.fill();ring(0,0,r*.83,.9,G,1,0,1,2)}
+    g.restore();
+    if(hit<0)return;
+    g.save();g.translate(x,y);g.globalAlpha=sat(hit/34);
+    g.fillStyle='#34201099';g.beginPath();g.arc(0,0,21,0,TAU);g.fill();
+    g.fillStyle='#fff0c4';g.textAlign='center';g.font='bold 11px "Songti SC",serif';g.fillText(labels[i][0],0,-3);
+    g.font='bold 15px Georgia,"Songti SC",serif';g.fillText(labels[i][1],0,13);g.restore();
+    ring(x,y,29+9*ease(v),.75*(1-v),G,1,0,1,.8);
+    ring(x,y,25,Math.sin(v*PI),W,.23,-PI+v*PI);
+    burst(x,y,sat(hit/190),7,G,45);
+  });
+}
+function raceCards(t){
+  const back=studyTexture('race/card_back_race');
+  for(let i=0;i<2;i++){
+    const a=sat((t-260-i*55)/175);
+    if(a<=0||a>=1)continue;
+    const x=42+ease(a)*(i?234:157),y=396+134*a-75*Math.sin(PI*a);
+
+    g.save();g.beginPath();g.rect(0,0,360,428);g.rect(0,467,360,173);g.clip();
+    g.translate(x,y);g.rotate(-.5+.8*a);g.scale(Math.max(.055,Math.abs(Math.cos(a*PI))),1);
+    g.globalAlpha=sat((1-a)*6);g.shadowColor='#8ab8ff';g.shadowBlur=12;
+    g.fillStyle='#1b2745';g.strokeStyle='#ecc675';g.fillRect(-13,-20,26,40);
+    if(back&&a<.5)g.drawImage(back,-13,-20,26,40);
+    else{g.strokeRect(-12,-19,24,38);star(0,0,7,1,W)}
+    g.restore();
+  }
+}
+
 function draw(id,variant,t){
   g.setTransform(2,0,0,2,0,0);g.clearRect(0,0,360,640);
-  if(!t)return;
+  if(id==='E'){drawDeal(variant,t);return}
+  if(!t&&!(id==='12'&&variant===1)&&id!=='23')return;
   const p=(a,b)=>sat((t-a)/(b-a));
   const pulse=(a,b)=>Math.sin(PI*p(a,b));
   const beat=(x,y,start,end,r,c=G)=>{
@@ -771,6 +1336,161 @@ function draw(id,variant,t){
   const line=(pts,start,end,c=G,tail=.42)=>pathThrough(pts,p(start,end),p(start,start+32)*(1-p(end,end+85)),c,tail);
   const shine=(x,y,r,start,end,c=G)=>glow(x,y,r,pulse(start,end)*.85,c);
   switch(id){
+    case '15':
+      if(variant===0){
+        const progress=ease(p(14,220));
+        g.save();g.fillStyle='#0b0a11';g.globalAlpha=.72*(1-progress);
+        g.fillRect(34,89,293,465);g.restore();
+        line([[46,594],[36,547],[39,154],[177,124]],0,209);
+        beat(181,122,90,290,30,R);
+        line([[73,349],[168,350],[247,350],[289,334]],210,398,W);
+        shine(289,334,27,287,440,R);
+      }else{
+        const q=p(70,160);
+        ring(100,471,28,.7*(1-q),G,1-q,PI/2);
+        ring(180,471,34,p(0,55),W,q,-PI/2);
+        ring(180,471,29,p(40,125)*.72,G,q,.15);
+        glow(180,471,49,.51*pulse(0,315),W);
+        for(const x of [127,180,230])glow(x,89,73,p(151,250)*.34,'#95c9ff');
+        line([[177,514],[177,493],[177,472]],0,143);
+        star(180,437,5,p(145,190),W);
+      }break;
+    case '16':{
+      shine(178,319,76,0,272);
+      cornerLight(180,325,115,204,pulse(0,310),G);
+      const f=smooth(p(210,480)),size=lerp(27,13,f);
+      const x=180+96*f+36*Math.sin(PI*f),y=319-264*f;
+      const a=p(110,177)*(1-p(568,620));
+      ring(276,55,15,.8*pulse(170,620),W,.88,t*.003);
+      g.save();g.globalAlpha=a;g.fillStyle='#3a1d12';g.beginPath();g.arc(x,y,size,0,TAU);g.fill();g.restore();
+      ring(x,y,size,a,G);ring(x,y,size*.8,.75*a,W,1,0,1,.9);
+      star(x,y,size*.62,a,W,.31*pulse(105,485));glow(x,y,size*1.55,a*.48,G);
+      beat(276,55,437,620,28);burst(276,55,p(476,620),7,G,32);
+      break;
+    }
+    case '17':{
+      const u=ease(p(120,340)),x=390*u;
+      g.save();g.beginPath();g.moveTo(x,249-.13*x);g.lineTo(360,201);g.lineTo(360,406);g.lineTo(x,462-.16*x);g.closePath();
+      g.globalAlpha=.84*(1-p(286,340));g.fillStyle='#131017';g.fill();g.restore();
+      shine(180,90,90,0,270,V);
+      line([[0,276],[169,259],[335,228]],120,340,G,.68);
+      line([[0,439],[156,411],[358,382]],122,342,W,.47);
+      falling(315,254,p(222,530),4,W,55);
+      beat(249,237,318,560,29,R);
+      line([[112,590],[180,591],[246,590]],580,1990,G,.32);
+      glow(178,591,72,.39*pulse(560,2030),G);
+      line([[181,146],[178,220],[174,450],[178,590]],2040,2300);
+      dark(.33*p(2130,2350));
+      break;
+    }
+    case '18':{
+      dark(.3*(1-p(0,190)));
+      line([[222,177],[216,195],[221,199],[199,249],[188,255],[171,313]],123,355,'#e4dfcc',.7);
+      falling(171,298,p(206,553),9,'#bf9670',51);
+      for(let j=0;j<9;j++)glow(166+36*Math.sin(j*4.5),323-76*p(188,621)+j*4,4+j%3,.38*pulse(193,619),'#cbbda9');
+      for(const d of [-1,1])line([[182,412],[180+60*d,405],[180+114*d,398]],354,536,'#e0bf8c');
+      shine(285,201,46,420,590,'#c97958');
+      for(let i=0;i<3;i++)ring(94+86*i,484,34,pulse(543+i*43,704+i*43)*.81,'#d9ac6d',.27,-PI+p(550,800)*PI,1,1.3);
+      break;
+    }
+    case '19':{
+      const q=p(0,620);
+      dark(.31*(1-q));
+      beat(179,375,0,270,25);
+      line([[177,367],[180,338],[184,285]],173,395,W,.5);
+      {
+        const main=[[184,284],[193,291],[199,282],[207,284],[216,267],[220,249]];
+        line(main,396,601,W,.95);line([[200,283],[202,300],[211,304]],442,612,G,.71);
+        stroke(()=>{for(const [x,y] of main)g.lineTo(x,y)},G,p(450,605)*.62,1.1);
+      }
+      glow(194,279,24,pulse(480,803)*.76,W);
+      star(194,279,7,pulse(565,729),W);
+      falling(214,277,p(518,926),3,G,36);
+      shine(181,602,45,715,990);
+      break;
+    }
+    case '20':
+      if(!variant){
+        for(const x of [88,152])line([[x-20,325],[x+18,325]],0,91);
+        for(const x of [88,151])line([[x,325],[164,316],[210,312]],78,193,G,.82);
+        cornerLight(219,311,78,31,pulse(139,420),W);
+        shine(218,311,45,201,400);
+        line([[252,332],[198,330],[88,329]],355,527);
+        star(73,313,4,p(441,514),W);
+      }else{
+        cornerLight(240,487,109,34,p(0,91)*(1-p(440,545)),R);
+        paperLabel(238,486,'确认放弃本局？','#ffb886',p(37,99)*(1-p(441,521)),11);
+        glow(293,486,23,.38*pulse(82,467),R);
+        beat(100,548,425,622,28,R);
+        line([[149,565],[276,564]],456,590,W);
+      }break;
+    case '21':{
+      const lock=p(0,90);
+      cornerLight(69,330,107,196,lock,G,-.02);
+      const l=pulse(85,413);
+      for(const d of [-1,1]){
+        line([[66,398],[68,336],[66+43*d,290]],93,242,W,.75);
+        line([[70+48*d,248],[108+29*d,224],[180,152]],226,395,G,.56);
+      }
+      glow(68,319,68,l*.63,G);
+      beat(180,152,285,506,41);
+      ring(180,152,55,pulse(221,550),W,.4,-2.7+p(220,412)*.21);
+      paperLabel(68,411,'已锁定',W,p(396,475),11);
+      break;
+    }
+    case '22':
+      if(!variant){
+        const path=[[41,517],[76,506],[109,502],[143,499],[178,497]];
+        path.forEach(([x,y],i)=>{
+          const a=p(i*34,i*34+36)*(1-p(300,384));
+          cornerLight(x,y,32,65,a,G,-.22+i*.057);
+          star(x,y-36,4,a,W);
+        });
+        line(path,0,180,W,.68);
+        line([[45,479],[115,462],[171,450]],178,296,G,.73);
+        beat(172,451,218,356,24);
+        beat(130,598,290,406,26,R);
+        line([[165,446],[126,384],[99,302]],301,380,G,.76);
+        const v=ease(p(380,662));
+        for(let j=-2;j<=2;j++)stroke(()=>{g.moveTo(98+j*8,399-91*v);g.lineTo(98+j*8,349-115*v)},j%2?G:W,pulse(370,671)*.74,1.6);
+        beat(99,269,354,625,44);
+      }else{
+        line([[69,191],[179,191],[285,191]],0,109,W,.59);
+        for(const d of [0,1])arcPath(101+d*21,194,42,395,16+d*14,237,p(106+23*d,231+23*d),pulse(101,298),'#a6d9ff',.44);
+        raceCards(t);
+        for(const x of [199,276])beat(x,530,386+(x-199)*.68,584+(x-199)*.68,25,'#99c9ff');
+        if(t>=490)paperLabel(335,587,'10/10',W,1,10);
+      }break;
+    case '23':{
+      const x=66,y=477;
+      if(!variant){
+        beat(302,71,0,204,35,R);
+        line([[82,246],[156,246],[244,246],[289,246]],122,371,G,.57);
+        line([[288,245],[334,246],[335,317],[335,372],[269,374],[193,374],[125,375],[69,381],[66,474]],370,632,G,.35);
+        beat(x,y,583,823,37);
+        cornerLight(x,y,71,118,p(568,650),G);
+        paperLabel(x,504,'点击启封',W,1,10);
+      }else{
+        if(t<340)paperLabel(x,504,'解锁中',W,1,11);
+        const f=p(140,340);
+        const j=Math.sin(t*.092)*1.5*pulse(105,340);
+        dark((1-p(167,457))*.21);
+        for(const a of [0,PI])ring(x+j,y,35-32*f,pulse(88,375),W,.39,a-1.4+f*2.4,1,1.6);
+        glow(x,y+2,18,pulse(0,211),W);
+        g.save();g.beginPath();g.rect(10,374,155,163);g.clip();
+        for(let i=0;i<12;i++){
+          const u=p(340+i*7,722+i*8),rx=65*Math.sin(i*4.27),a=(1-u)*u*3.9;
+          stroke(()=>{g.moveTo(x,477);g.lineTo(x+rx*u,475-u*(108+i%3*12))},i%2?W:G,a*.64,1+i%3,9);
+        }
+        glow(x,466,71,pulse(330,854)*.84);
+        for(let i=0;i<24;i++){
+          const u=p(360+6*i,1070+i*9);
+          star(x+Math.sin(i*2.41)*u*58,474-(216+140*Math.abs(Math.cos(i*2)))*u*(1-u)+16*u*u,1.4+i%3,Math.sin(u*PI),i%3?G:W,i+u*4);
+        }
+        g.restore();
+        line([[36,495],[68,501],[98,493]],935,1260,G,.4);
+      }break;
+    }
     case '01':
       shine(177,152,116,0,350);line([[130,151],[151,117],[179,102],[210,120],[232,152]],0,200);
       beat(179,292,140,490,23);
@@ -874,6 +1594,7 @@ function draw(id,variant,t){
       beat(178,346,312,570,46);burst(178,348,p(358,766),15,G,80);
       shine(70,380,48,482,656);shine(291,377,48,570,777);break;
     case '12':
+      if(variant===1){bronzeRun(t);break}
       shine(298,132,37,0,146);line([[295,132],[266,198],[243,210]],0,106);
       for(const s of [-1,1])line([[183+s*65,181],[183+s*29,213],[184,230]],65,170);
       beat(184,234,118,354,63,V);star(146,119,11,pulse(144,382));

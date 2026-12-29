@@ -57,7 +57,7 @@ func impact(enemy: Dictionary, origin: Vector2, source: String, strong: bool, le
 		_hits.remove_at(i)
 	if not lethal:
 		_hits.append({"enemy": enemy, "age": 0.0, "duration": 0.26 if kind in ARMOR else 0.21,
-			"dir": aim, "power": power})
+			"dir": aim, "power": power, "strong": strong})
 		return
 	var boss := kind in BOSS
 	if _fades.size() >= MAX_FADES:
@@ -144,7 +144,31 @@ func sync(visible: bool, offset: Vector2) -> void:
 		mat.set_shader_parameter("armored", heavy)
 		sprite.modulate.a = 0.90 if fx.kind == "wraith" else 1.0
 
-func draw_fragments(ci: CanvasItem) -> void:
+# 飞弹/打击命中时的偏来向短切光（0–130 ms，清晰表达受击来向）
+func draw_hit_slices(ci: CanvasItem, reduced_motion: bool = false) -> void:
+	for fx: Dictionary in _hits:
+		var age := float(fx.get("age", -1.0))
+		if age < 0.0 or age > 0.13:
+			continue
+		var enemy: Dictionary = fx.enemy
+		if enemy.is_empty():
+			continue
+		var p: Vector2 = enemy.get("pos", Vector2.ZERO)
+		var d: Vector2 = fx.dir
+		var u := clampf(age / 0.13, 0.0, 1.0)
+		var a := (1.0 - u) * (0.55 if reduced_motion else 0.92)
+		var pwr := float(fx.get("power", 1.0))
+		var len_px := lerpf(16.0, 30.0, clampf(pwr - 0.6, 0.0, 1.0)) * (0.65 + 0.35 * (1.0 - u))
+		var side := d.orthogonal()
+		var center := p - d * 10.0
+		var tip_f := center + d * (len_px * 0.55) + side * (len_px * 0.38)
+		var tip_b := center - d * (len_px * 0.55) - side * (len_px * 0.38)
+		ci.draw_line(tip_b, tip_f, Color(CardData.COL_GOLD_BRIGHT, a * 0.55), 4.6 * (1.0 - u * 0.5), true)
+		ci.draw_line(tip_b, tip_f, Color(1.0, 0.97, 0.90, a), 1.9, true)
+
+func draw_fragments(ci: CanvasItem, reduced_motion: bool = false) -> void:
+	if reduced_motion:
+		return
 	for fx: Dictionary in _fades:
 		var u := float(fx.age) / float(fx.duration)
 		if u < 0.07:

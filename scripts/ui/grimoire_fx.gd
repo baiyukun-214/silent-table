@@ -10,6 +10,8 @@ extends RefCounted
 ## 5) 3D 陀螺仪鉴赏分层景深星尘与切星爆光
 
 var _rng := RandomNumberGenerator.new()
+var reduced_motion: bool = false
+var dust_budget: int = 24
 
 # 古籍 3D 翻页状态
 var page_flip_t: float = 1.0
@@ -64,9 +66,13 @@ func trigger_star_burst(accent: Color = CardData.COL_GOLD_BRIGHT) -> void:
 	star_burst_col = accent
 
 func emit_card_dust(pos: Vector2, col: Color, count: int = 4, spd_min: float = 28.0, spd_max: float = 110.0, dur: float = 0.48) -> void:
-	if dust.size() > 180:
+	# 帧预算：普通页新增活动粒子 <= 24，战斗页由 main.gd 设上限 <= 64；减弱动态禁用飞散粒子
+	if reduced_motion:
 		return
-	for _i in range(count):
+	var cap := maxi(0, dust_budget)
+	if dust.size() >= cap:
+		return
+	for _i in range(mini(count, cap - dust.size())):
 		var ang := _rng.randf() * TAU
 		var spd := _rng.randf_range(spd_min, spd_max)
 		dust.append({

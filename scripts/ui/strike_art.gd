@@ -99,6 +99,14 @@ static func shatter(ci: CanvasItem, fx: Dictionary, u: float) -> void:
 	var fade := 1.0 - smoothstep(0.22, 0.89, u)
 	var ice := CardData.COL_ICE
 	_light(ci, p, Vector2(36, 29), ice, 0.54 * fade)
+	# 三道清晰主方向短晶棱（去饱和下几何轮廓仍一眼可辨）
+	var base_ang := aim.angle() if not aim.is_zero_approx() else float(fx.rot)
+	for tri_i in range(3):
+		var a3 := base_ang + (float(tri_i) - 1.0) * 0.92
+		var dir3 := Vector2.from_angle(a3)
+		var tip3 := p + dir3 * (r * (0.58 + 0.34 * reach))
+		var tail3 := p + dir3 * (r * 0.14)
+		facet(ci, tail3, tip3, minf(7.2, r * 0.12) * (1.0 - u * 0.65), ice, fade * 0.98)
 	for i in range(11 if wide else 7):
 		var phase := float(fx.rot) + i * 2.40
 		var ray := Vector2.from_angle(phase) * Vector2(1.0, 0.81)
@@ -117,6 +125,16 @@ static func poison(ci: CanvasItem, cloud: Dictionary, u: float) -> void:
 	var opacity := smoothstep(0.0, 0.09, u) * (1.0 - smoothstep(0.28, 1.0, u))
 	var at: Vector2 = cloud.pos
 	var spread: float = cloud.r * (0.28 + 0.78 * (1.0 - pow(1.0 - u, 3)))
+	# 贴地扩散扁平毒雾轮廓（去饱和后仍可凭扁平扩散双环区分于冰/雷/重击）
+	var ground_c := at + Vector2(0.0, 12.0)
+	for ring_k in range(2):
+		var rx := spread * (0.62 + float(ring_k) * 0.36)
+		var ry := rx * 0.44
+		var pts := PackedVector2Array()
+		for seg in range(25):
+			var ang := float(seg) * TAU / 24.0
+			pts.append(ground_c + Vector2(cos(ang) * rx, sin(ang) * ry))
+		ci.draw_polyline(pts, Color(CardData.COL_POISON, opacity * (0.52 - float(ring_k) * 0.18)), 2.2 - float(ring_k) * 0.6, true)
 	var half := Vector2(0.53, 0.42) * spread
 	for offset: Vector2 in cloud.blobs:
 		var p := at + offset * spread * Vector2(1.6, 0.94)
@@ -134,6 +152,16 @@ static func fault(ci: CanvasItem, crack: Dictionary, bounds: Rect2) -> void:
 	if radius < 4 or fade < 0.02:
 		return
 	var p: Vector2 = crack.pos + Vector2.DOWN * 18
+	# 重击贴地同心压痕（两圈透视椭圆，去饱和时仍具清晰几何辨识）
+	for ring_i in range(2):
+		var rx := radius * (0.52 + float(ring_i) * 0.42)
+		var ry := rx * 0.50
+		var ring_pts := PackedVector2Array()
+		for s in range(25):
+			var ang := float(s) * TAU / 24.0
+			ring_pts.append(p + Vector2(cos(ang) * rx, sin(ang) * ry))
+		ci.draw_polyline(ring_pts, Color(CardData.COL_INK, 0.62 * fade), 3.0 - float(ring_i) * 0.8, true)
+		ci.draw_polyline(ring_pts, Color(tone, (0.66 - float(ring_i) * 0.22) * fade), 1.6, true)
 	for a: float in crack.rays:
 		var d := Vector2.from_angle(a) * Vector2(1, 0.56)
 		var length := radius * (0.90 + 0.18 * sin(a * 5.3))

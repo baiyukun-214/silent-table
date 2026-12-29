@@ -95,6 +95,9 @@ func _ready() -> void:
 func is_busy() -> bool:
 	return _state == CurtainState.CLOSING or _state == CurtainState.HOLDING
 
+func is_curtain_opaque() -> bool:
+	return _state == CurtainState.CLOSING or _state == CurtainState.HOLDING
+
 func transition_to(label: String, subtitle: String, on_midpoint: Callable) -> void:
 	_phase_label = label
 	_sub_label = subtitle
@@ -139,7 +142,8 @@ func _is_seamless_table_transition(prev_phase: int, next_phase: int) -> bool:
 	return _seamless_table_phases.has(prev_phase) and _seamless_table_phases.has(next_phase)
 
 func _process(delta: float) -> void:
-	_rot_t += delta
+	var real_delta := clampf(delta / maxf(Engine.time_scale, 0.01), 0.0, 0.05)
+	_rot_t += real_delta
 	var prev_state := _state
 	var current := _read_parent_phase()
 	if current != _phase_seen and _state == CurtainState.OPEN:
@@ -156,7 +160,7 @@ func _process(delta: float) -> void:
 			_clock = 0.0
 	match _state:
 		CurtainState.CLOSING:
-			_clock += delta
+			_clock += real_delta
 			if _clock >= _close_dur:
 				_clock = 0.0
 				if _pending_midpoint.is_valid():
@@ -166,12 +170,12 @@ func _process(delta: float) -> void:
 				_phase_seen = _read_parent_phase()
 				_state = CurtainState.HOLDING if _hold_dur > 0.01 else CurtainState.OPENING
 		CurtainState.HOLDING:
-			_clock += delta
+			_clock += real_delta
 			if _clock >= _hold_dur:
 				_clock = 0.0
 				_state = CurtainState.OPENING
 		CurtainState.OPENING:
-			_clock += delta
+			_clock += real_delta
 			if _clock >= _open_dur:
 				_clock = _open_dur
 				_state = CurtainState.OPEN

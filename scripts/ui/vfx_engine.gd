@@ -45,6 +45,7 @@ var boss_phase_max: float = 0.60
 var boss_phase_pos := Vector2.ZERO
 var screen_flash_t: float = 0.0
 var screen_flash_col: Color = CardData.COL_GOLD_FX
+var reduced_motion: bool = false
 var _rng := RandomNumberGenerator.new()
 
 func _init() -> void:
@@ -102,6 +103,8 @@ func init_motes(view_w: float, view_h: float) -> void:
 		})
 
 func trigger_flash(col: Color, duration: float = 0.22) -> void:
+	if reduced_motion:
+		return
 	screen_flash_col = col
 	screen_flash_t = maxf(screen_flash_t, duration)
 
@@ -302,7 +305,11 @@ func add_ring(pos: Vector2, start_r: float, end_r: float, col: Color, dur: float
 	})
 
 func add_sparks(pos: Vector2, col: Color, count: int = 12, speed_min: float = 90.0, speed_max: float = 280.0, dur: float = 0.36) -> void:
-	for _i in range(mini(count, 96 - sparks.size())):
+	# 战斗新增装饰硬预算 <= 64；减弱动态下不生成飞散碎片
+	if reduced_motion:
+		return
+	var budget := maxi(0, 64 - sparks.size())
+	for _i in range(mini(count, budget)):
 		var a := _rng.randf() * TAU
 		var spd := _rng.randf_range(speed_min, speed_max)
 		sparks.append({
@@ -331,7 +338,7 @@ func add_fusion_pillar(pos: Vector2, title: String) -> void:
 	add_dissolve_burst(pos, 116.0, CardData.COL_GOLD_BRIGHT, CardData.COL_WAX_LIGHT, 0.50)
 	add_ring(pos, 16.0, 93.0, CardData.COL_UI_PRIMARY, 0.40, 2.5)
 	add_sparks(pos, CardData.COL_UI_PRIMARY, 16, 80.0, 215.0, 0.38)
-	trigger_flash(CardData.COL_GOLD_FX, 0.28)
+	# 严禁用全屏白光遮挡换图，只留局部星轨与立绘升华
 
 # 融合揭示卡只保留卡名与星阶。
 func add_fusion_reveal(pos: Vector2, from_id: String, to_visual_id: String, title: String, subtitle: String, star_level: int, accent_col: Color) -> void:
@@ -348,13 +355,30 @@ func add_death_burst(pos: Vector2, is_boss: bool = false) -> void:
 		trigger_flash(CardData.COL_WAX_LIGHT, 0.18)
 
 func add_chain_stamp(chain_lv: int, mult: float) -> void:
-	chain_stamps.clear()
-	chain_stamps.append({
-		"lv": chain_lv, "mult": mult, "t": 1.15, "max_t": 1.15,
-	})
+	# 链二起显示小倍率；链四首次撕纸重音占 220 ms；更高层在 1.15 s 共用同一条横幅原地改数字
+	var prev_lv := 0
+	var already_tore := false
+	if not chain_stamps.is_empty():
+		var cur: Dictionary = chain_stamps.back()
+		prev_lv = int(cur.get("lv", 0))
+		already_tore = bool(cur.get("tore_four", false))
+		cur["lv"] = chain_lv
+		cur["mult"] = mult
+		cur["t"] = 1.15
+		cur["max_t"] = 1.15
+		cur["bump_t"] = 0.16
+		if chain_lv >= 4 and not already_tore and prev_lv < 4:
+			cur["tear_t"] = 0.22
+			cur["tore_four"] = true
+	else:
+		var first_four := (chain_lv >= 4)
+		chain_stamps.append({
+			"lv": chain_lv, "mult": mult, "t": 1.15, "max_t": 1.15,
+			"bump_t": 0.16, "tear_t": 0.22 if first_four else 0.0, "tore_four": first_four,
+		})
 	if chain_lv >= 2:
 		board_resonance_t = maxf(board_resonance_t, 1.05)
-		trigger_flash(CardData.COL_GOLD_FX if chain_lv < 3 else CardData.COL_GOLD_BRIGHT, 0.22 + float(mini(chain_lv, 4)) * 0.04)
+		trigger_flash(CardData.COL_GOLD_FX if chain_lv < 3 else CardData.COL_GOLD_BRIGHT, 0.16 + float(mini(chain_lv, 4)) * 0.025)
 
 func add_banner(title: String, subtitle: String, accent: Color, dur: float = 1.65) -> void:
 	banners.clear()
@@ -450,6 +474,10 @@ func update(delta: float, real_delta: float, view_w: float, view_h: float) -> vo
 	for arr_rt in [banners, chain_stamps]:
 		for i in range(arr_rt.size() - 1, -1, -1):
 			arr_rt[i]["t"] = float(arr_rt[i]["t"]) - real_delta
+			if arr_rt[i].has("tear_t"):
+				arr_rt[i]["tear_t"] = maxf(0.0, float(arr_rt[i]["tear_t"]) - real_delta)
+			if arr_rt[i].has("bump_t"):
+				arr_rt[i]["bump_t"] = maxf(0.0, float(arr_rt[i]["bump_t"]) - real_delta)
 			if float(arr_rt[i]["t"]) <= 0.0:
 				arr_rt.remove_at(i)
 	for i in range(fusion_reveals.size() - 1, -1, -1):
@@ -707,17 +735,22 @@ func draw_combat_fx(ci: CanvasItem, font: Font, view_w: float, _view_h: float, _
 	var smoke_tex := FxTextures.smoke_puff()
 	var star_tex := FxTextures.star_flare()
 
-	# 2. 羽化符文扩散环（先暗墨托底再柔光环，取代生硬双线圆弧）
-	for r: Dictionary in rings:
+	# 2. 羽化符文扩散环（帧预算硬限：同屏发光主环 <= 2，其余仅留细线轮廓）
+	var ring_start := maxi(0, rings.size() - 2)
+	for r_idx in range(rings.size()):
+		var r: Dictionary = rings[r_idx]
 		var prog := clampf(1.0 - float(r["t"]) / float(r["max_t"]), 0.0, 1.0)
 		var ease_out := 1.0 - pow(1.0 - prog, 2.5)
 		var rad := lerpf(float(r["r0"]), float(r["r1"]), ease_out)
 		var a := (1.0 - prog) * minf(1.0, 2.4 / maxf(1, rings.size()))
 		var col: Color = r["col"]
 		var rp: Vector2 = r["pos"]
-		var rr := rad * 1.24
-		ci.draw_texture_rect(smoke_tex, Rect2(rp - Vector2(rr * 0.85, rr * 0.85), Vector2(rr * 1.7, rr * 1.7)), false, Color(0.05, 0.04, 0.04, a * 0.14))
-		ci.draw_texture_rect(ring_tex, Rect2(rp - Vector2(rr, rr), Vector2(rr * 2.0, rr * 2.0)), false, Color(col.r, col.g, col.b, a * 0.45))
+		if r_idx >= ring_start and not reduced_motion:
+			var rr := rad * 1.24
+			ci.draw_texture_rect(smoke_tex, Rect2(rp - Vector2(rr * 0.85, rr * 0.85), Vector2(rr * 1.7, rr * 1.7)), false, Color(0.05, 0.04, 0.04, a * 0.14))
+			ci.draw_texture_rect(ring_tex, Rect2(rp - Vector2(rr, rr), Vector2(rr * 2.0, rr * 2.0)), false, Color(col.r, col.g, col.b, a * 0.45))
+		else:
+			ci.draw_arc(rp, rad, 0.0, TAU, 24, Color(col.r, col.g, col.b, a * 0.42), 1.6, true)
 
 	# 3. 轻量核心电弧骨架（主外焰交由 VfxShaderLayer 的双层噪声滚动 Shader 渲染）
 	for b: Dictionary in beams:
@@ -731,7 +764,8 @@ func draw_combat_fx(ci: CanvasItem, font: Font, view_w: float, _view_h: float, _
 		var end_r := maxf(14.0, float(b["w"]) * 4.5) * a
 		ci.draw_texture_rect(star_tex, Rect2(b["b"] - Vector2(end_r, end_r), Vector2(end_r * 2.0, end_r * 2.0)), false, Color(col.r, col.g, col.b, a * 0.85))
 
-	foes.draw_fragments(ci)
+	foes.draw_hit_slices(ci, reduced_motion)
+	foes.draw_fragments(ci, reduced_motion)
 	_draw_elements(ci)
 	for sig: Dictionary in ult_sig_fx:
 		_draw_signature(ci, sig)
@@ -762,18 +796,18 @@ func draw_combat_fx(ci: CanvasItem, font: Font, view_w: float, _view_h: float, _
 		var tint := Color(col.r, col.g, col.b, a * 0.92)
 		ci.draw_polygon(pts, PackedColorArray([tint, tint, tint, tint]), streak_uvs, streak_tex)
 
-	# 瞬时色温变化，保持道心、手牌和操作栏原色。
-	if screen_flash_t > 0.0:
+	# 瞬时色温变化，保持道心、手牌和操作栏原色（减弱动态关闭）
+	if screen_flash_t > 0.0 and not reduced_motion:
 		var fa := minf(screen_flash_t * 0.16, 0.055)
 		ci.draw_rect(Rect2(0.0, BOARD_TOP, view_w, BOARD_BOTTOM - BOARD_TOP), Color(screen_flash_col, fa))
 	if include_notices:
 		draw_combat_notices(ci, font, view_w)
 
-func draw_combat_notices(ci: CanvasItem, font: Font, view_w: float, battling: bool = false) -> void:
+func draw_combat_notices(ci: CanvasItem, font: Font, view_w: float, battling: bool = false, compact_cutin: bool = false, suppress_ult_for_victory: bool = false) -> void:
 	if not fusion_reveals.is_empty():
 		var fr: Dictionary = fusion_reveals.back()
-		if battling:
-			# 战中合体沿用消息带，战斗数字与受击目标始终留在牌桌上。
+		if battling and int(fr.get("star", 2)) < 3:
+			# 战中二阶合体沿用消息带；三阶冠位升华直接在格位走五段演绎（保留脚座且无全屏白光）
 			var u := float(fr.t) / float(fr.dur)
 			var opacity := smoothstep(0, 0.10, u) * (1.0 - smoothstep(0.76, 1.0, u))
 			var center := Vector2(view_w * 0.5, NOTICE_Y)
@@ -788,7 +822,7 @@ func draw_combat_notices(ci: CanvasItem, font: Font, view_w: float, battling: bo
 		return
 	# 融合 > 奥义、连锁 > 开波或妖王。共存时左右分区，动画也不跨区。
 	var has_chain := not chain_stamps.is_empty()
-	var has_cutin := not ult_cutins.is_empty()
+	var has_cutin := (not ult_cutins.is_empty()) and (not suppress_ult_for_victory)
 	var center := Vector2(view_w * 0.5, NOTICE_Y)
 	if not has_cutin and not has_chain and not banners.is_empty():
 		var banner: Dictionary = banners.back()
@@ -800,29 +834,72 @@ func draw_combat_notices(ci: CanvasItem, font: Font, view_w: float, battling: bo
 	if has_chain:
 		var stamp: Dictionary = chain_stamps.back()
 		var u := 1.0 - float(stamp["t"]) / float(stamp["max_t"])
-		var fade := 1.0 - smoothstep(0.65, 1.0, u)
-		var crest := Vector2(view_w - 169.0, NOTICE_Y) if has_cutin else center
-		var half_w := 117.0 if has_cutin else 162.0
-		var tint := CardData.COL_UI_TEXT.lerp(CardData.COL_UI_DANGER, 0.46)
-		TarotRenderer.draw_inscription_banner(ci, Rect2(crest - Vector2(half_w, 25), Vector2(half_w * 2.0, 50)), tint, fade)
-		var label := "CHAIN ×%d" % int(stamp["lv"])
-		var ink := CardData.COL_UI_TEXT.lerp(CardData.COL_UI_PRIMARY, smoothstep(0.0, 0.18, u))
-		TarotRenderer.draw_text_fit(ci, font, crest, label, half_w * 1.52, 25 if has_cutin else 30, Color(ink, fade), 19, 1.7)
+		var fade := 1.0 - smoothstep(0.72, 1.0, u)
+		var lv := int(stamp["lv"])
+		var mult := float(stamp.get("mult", 1.0))
+		var tear_u := clampf(float(stamp.get("tear_t", 0.0)) / 0.22, 0.0, 1.0)
+		var bump_u := clampf(float(stamp.get("bump_t", 0.0)) / 0.16, 0.0, 1.0)
+		var crest := Vector2(view_w - 169.0, NOTICE_Y) if (has_cutin and not compact_cutin) else center
+		var half_w := 124.0 if (has_cutin and not compact_cutin) else 174.0
+		var tint := CardData.COL_UI_TEXT.lerp(CardData.COL_UI_DANGER, 0.62 if lv >= 4 else 0.46)
+		var tear_off := (Vector2(0.0, -3.0) * sin(tear_u * PI)) if (not reduced_motion and tear_u > 0.0) else Vector2.ZERO
+		var banner_r := Rect2(crest + tear_off - Vector2(half_w, 25), Vector2(half_w * 2.0, 50))
+		TarotRenderer.draw_inscription_banner(ci, banner_r, tint, fade)
+		# 链四首次撕纸重音（220 ms 内左右两道撕纸亮缝）
+		if tear_u > 0.0 and not reduced_motion:
+			var split := (1.0 - tear_u) * 14.0
+			for side_s: float in [-1.0, 1.0]:
+				var sx := crest.x + side_s * (half_w - 6.0 + split)
+				ci.draw_line(Vector2(sx, banner_r.position.y + 4.0), Vector2(sx - side_s * 7.0, banner_r.end.y - 4.0), Color(CardData.COL_GOLD_BRIGHT, fade * tear_u * 0.95), 2.4, true)
+		var num_sc := 1.0 + (0.14 * sin(bump_u * PI) if (not reduced_motion and bump_u > 0.0) else 0.0)
+		var mult_txt := ("  ×%.2f" % mult) if lv >= 2 else ""
+		var label := "连锁 ×%d%s" % [lv, mult_txt]
+		var ink := CardData.COL_GOLD_BRIGHT if lv >= 4 else CardData.COL_UI_TEXT.lerp(CardData.COL_UI_PRIMARY, smoothstep(0.0, 0.18, u))
+		ci.draw_set_transform(crest + tear_off, 0.0, Vector2(num_sc, num_sc))
+		TarotRenderer.draw_text_fit(ci, font, Vector2.ZERO, label, half_w * 1.62, 23 if (has_cutin and not compact_cutin) else 27, Color(ink, fade), 16, 1.7)
+		ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	if has_cutin:
 		var cutin: Dictionary = ult_cutins.back()
-		var u := float(cutin["t"]) / float(cutin["dur"])
-		var enter := smoothstep(0.0, 0.16, u)
-		var fade := enter * (1.0 - smoothstep(0.74, 1.0, u))
-		var mark := Vector2(229.0, NOTICE_Y) if has_chain else center
-		TarotRenderer.draw_inscription_banner(ci, Rect2(mark - Vector2(177, 26), Vector2(354, 52)), CardData.COL_UI_TEXT, fade)
+		var t_ms := float(cutin["t"]) * 1000.0
+		var dur_ms := maxf(620.0, float(cutin["dur"]) * 1000.0)
 		var uid := str(cutin["uid"])
 		var art := TarotRenderer.unit_texture(uid, int(cutin["star"]))
-		if art != null:
-			# 沿脸部取横向特写，图像上下界与卷轴平齐。
-			var portrait := Rect2(mark.x - 143.0 - (1.0 - enter) * 14.0, mark.y - 31.0, 104.0, 62.0)
-			_draw_cutin_portrait(ci, art, uid, portrait, fade)
-		var text_at := mark + Vector2(49.0 + (1.0 - enter) * 8.0, 0.0)
-		TarotRenderer.draw_text_fit(ci, font, text_at, str(cutin["ult_name"]), 180.0, 26, Color(CardData.COL_UI_PRIMARY, fade), 16, 1.6)
+		var acc_col: Color = cutin.get("col", CardData.COL_GOLD_BRIGHT)
+		if compact_cutin:
+			# 拖拽/瞄准或出口告急时自动缩为顶栏小章，绝不挡操作与出口视线
+			var fade_c := smoothstep(0.0, 90.0, t_ms) * (1.0 - smoothstep(dur_ms - 140.0, dur_ms, t_ms))
+			var pill := Rect2(view_w - 236.0, 126.0, 218.0, 34.0)
+			TarotRenderer.draw_sleek_pill(ci, pill, Color(0.10, 0.07, 0.05, 0.92 * fade_c), Color(acc_col, 0.86 * fade_c), fade_c)
+			TarotRenderer.draw_text_fit(ci, font, pill.get_center(), "✦ %s" % str(cutin["ult_name"]), pill.size.x - 18.0, 14, Color(CardData.COL_GOLD_BRIGHT, fade_c), 11, 0.9)
+		else:
+			# 0–100 ms 斜纸切入上部安全区 → 100–400 ms 眼部与招式名 → 400–620 ms 顺攻击方向撕开
+			var in_u := clampf(t_ms / 100.0, 0.0, 1.0)
+			var out_u := clampf((t_ms - 400.0) / maxf(180.0, dur_ms - 400.0), 0.0, 1.0)
+			var enter_e := 1.0 - pow(1.0 - in_u, 3.0)
+			var fade := in_u * (1.0 - smoothstep(0.15, 1.0, out_u))
+			var mark := Vector2(229.0, NOTICE_Y) if has_chain else center
+			var slide_in := 0.0 if reduced_motion else ((1.0 - enter_e) * -68.0)
+			var tear_dx := 0.0 if reduced_motion else (out_u * out_u * 82.0)
+			var skew_x := 0.0 if reduced_motion else 16.0
+			var box := Rect2(mark.x - 177.0 + slide_in + tear_dx, mark.y - 28.0, 354.0, 56.0)
+			# 斜纸底条（顺攻击方向斜切）
+			var slant_poly := PackedVector2Array([
+				Vector2(box.position.x + skew_x, box.position.y),
+				Vector2(box.end.x + skew_x, box.position.y),
+				Vector2(box.end.x - skew_x, box.end.y),
+				Vector2(box.position.x - skew_x, box.end.y),
+			])
+			ci.draw_colored_polygon(slant_poly, Color(0.09, 0.065, 0.05, 0.92 * fade))
+			ci.draw_polyline(PackedVector2Array([slant_poly[0], slant_poly[1], slant_poly[2], slant_poly[3], slant_poly[0]]), Color(acc_col, 0.88 * fade), 2.0, true)
+			# 400–620 ms 顺攻击方向斜向撕开亮痕
+			if out_u > 0.01 and not reduced_motion:
+				var slash_x := lerpf(box.position.x + 26.0, box.end.x - 20.0, out_u)
+				ci.draw_line(Vector2(slash_x + 12.0, box.position.y - 4.0), Vector2(slash_x - 14.0, box.end.y + 4.0), Color(CardData.COL_GOLD_BRIGHT, fade * 0.95), 2.6, true)
+			if art != null:
+				var portrait := Rect2(box.position.x + 34.0, mark.y - 31.0, 104.0, 62.0)
+				_draw_cutin_portrait(ci, art, uid, portrait, fade)
+			var text_at := Vector2(box.position.x + 226.0, mark.y)
+			TarotRenderer.draw_text_fit(ci, font, text_at, str(cutin["ult_name"]), 184.0, 25, Color(CardData.COL_UI_PRIMARY, fade), 15, 1.6)
 
 func _draw_cutin_portrait(ci: CanvasItem, art: Texture2D, uid: String, rect: Rect2, fade: float) -> void:
 	# 只羽化四周，避免立绘裁成一块矩形贴纸。
@@ -849,37 +926,91 @@ func _draw_cutin_portrait(ci: CanvasItem, art: Texture2D, uid: String, rect: Rec
 		ci.draw_polygon(corners, colors, uvs, art)
 
 func _draw_fusion_reveal(ci: CanvasItem, font: Font, view_w: float, fr: Dictionary) -> void:
-	var u := float(fr["t"]) / float(fr["dur"])
+	var t_ms := float(fr["t"]) * 1000.0
+	var dur_ms := maxf(1.0, float(fr["dur"]) * 1000.0)
+	var u := clampf(t_ms / dur_ms, 0.0, 1.0)
 	var crown := int(fr.star) >= 3
+	var base: Vector2 = fr.pos
+	var tex := TarotRenderer.unit_texture(fr.to_id, fr.star)
+	if tex == null:
+		return
+	var accent: Color = fr.col
+	if crown:
+		# 冠位升华（2★→3★）780 ms 五段演绎：
+		# 0–70 ms 脚边双环反向收拢并压出剪影 -> 70–240 ms 第三颗星从背面升起 ->
+		# 240–560 ms 露出冠位立绘（无全屏白光遮挡） -> 560–780 ms 星轨降回地面保留脚座
+		var foot_c := base + Vector2(0.0, 26.0)
+		var gather_u := clampf(t_ms / 70.0, 0.0, 1.0)
+		var star_u := clampf((t_ms - 70.0) / 170.0, 0.0, 1.0)
+		var reveal_u := clampf((t_ms - 240.0) / 320.0, 0.0, 1.0)
+		var settle_u := clampf((t_ms - 560.0) / 220.0, 0.0, 1.0)
+		var fade := smoothstep(0.0, 40.0, t_ms) * (1.0 - smoothstep(690.0, 780.0, t_ms))
+		if fade < 0.01:
+			return
+		# 脚边双环反向收拢，最后阶段（560–780 ms）降回脚座平面
+		var ring_r_outer := lerpf(62.0, 38.0, gather_u) if t_ms < 560.0 else lerpf(38.0, 44.0, settle_u)
+		var ring_r_inner := lerpf(46.0, 26.0, gather_u) if t_ms < 560.0 else lerpf(26.0, 32.0, settle_u)
+		var ring_y_off := lerpf(0.0, -24.0, star_u) * (1.0 - settle_u) if not reduced_motion else 0.0
+		var ring_c := foot_c + Vector2(0.0, ring_y_off)
+		var rot_a := (t_ms * 0.008) if not reduced_motion else 0.0
+		var ring_a := fade * (0.90 if t_ms < 560.0 else lerpf(0.90, 0.32, settle_u))
+		ci.draw_arc(ring_c, ring_r_outer, rot_a, rot_a + PI * 1.45, 24, Color(CardData.COL_GOLD_BRIGHT, ring_a), 2.2, true)
+		ci.draw_arc(ring_c, ring_r_inner, -rot_a * 1.3, -rot_a * 1.3 + PI * 1.35, 20, Color(accent, ring_a * 0.85), 1.8, true)
+		var height := 224.0
+		var pad := height * 0.5 + 49.0
+		var center := Vector2(clampf(base.x, 129.0, view_w - 129.0), clampf(base.y - 36.0, BOARD_TOP + pad, BOARD_BOTTOM - pad))
+		var cp := base.lerp(center, (1.0 - pow(1.0 - minf(1.0, t_ms / 240.0), 3.0)) * (1.0 - settle_u * 0.65))
+		var sc := 1.0 if reduced_motion else lerpf(0.84, 1.0, smoothstep(0.0, 280.0, t_ms)) * (1.0 - settle_u * 0.22)
+		var src := TarotRenderer.guardian_source_rect(fr.to_id, tex)
+		var sz := src.size * minf(height / src.size.y, 232.0 / src.size.x) * sc
+		var card := Rect2(cp - sz * 0.5, sz)
+		# 0–70 ms 压剪影，70–240 ms 背面第三颗星升起，240–560 ms 渐现冠位立绘
+		if t_ms < 240.0 and not reduced_motion:
+			ci.draw_texture_rect_region(tex, card, src, Color(0.06, 0.05, 0.04, 0.88 * fade))
+		else:
+			var art_a := 1.0 if reduced_motion else smoothstep(0.0, 0.45, reveal_u)
+			if not reduced_motion:
+				for k in range(-6, 7):
+					var d := Vector2.from_angle(-PI * 0.5 + k * 0.23)
+					var span := (144.0 - absf(k) * 4.0) * sc * (0.45 + 0.55 * art_a)
+					StrikeArt.facet(ci, cp + d * 26.0, cp + d * span, 7.5, CardData.COL_GOLD_BRIGHT, fade * art_a * 0.62 * (1.0 - settle_u * 0.5))
+			ci.draw_texture_rect_region(tex, Rect2(card.position + Vector2(3, 8), sz), src, Color(CardData.COL_INK, 0.62 * fade * art_a))
+			ci.draw_texture_rect_region(tex, card, src, Color(1.0, 1.0, 1.0, fade * art_a))
+		# 第三颗星从背面升起至冠位顶
+		var foot := cp + Vector2(0.0, height * 0.45 * sc)
+		var star3_from := cp + Vector2(0.0, 42.0)
+		var star3_to := foot + Vector2(0.0, -34.0)
+		if t_ms >= 70.0 or reduced_motion:
+			var s_e := 1.0 if reduced_motion else (1.0 - pow(1.0 - star_u, 3.0))
+			var s3_pos := star3_from.lerp(star3_to, s_e)
+			TarotRenderer.draw_icon_star(ci, s3_pos, 12.0, Color(CardData.COL_GOLD_BRIGHT, fade))
+			if t_ms >= 240.0 or reduced_motion:
+				for side_star: float in [-1.0, 1.0]:
+					TarotRenderer.draw_icon_star(ci, foot + Vector2(side_star * 26.0, -28.0), 9.0, Color(CardData.COL_GOLD_BRIGHT, fade * smoothstep(220.0, 360.0, t_ms)))
+		var ink := smoothstep(220.0, 340.0, t_ms) * (1.0 - smoothstep(640.0, 760.0, t_ms))
+		if ink > 0.01:
+			TarotRenderer.draw_inscription_banner(ci, Rect2(foot - Vector2(116, 22), Vector2(232, 44)), CardData.COL_UI_TEXT, ink)
+			TarotRenderer.draw_text_fit(ci, font, foot, "%s · 冠位" % str(fr.title), 170.0, 22, Color(CardData.COL_GOLD_BRIGHT, ink), 14, 1.6)
+		return
+
 	var enter := 1.0 - pow(1.0 - minf(u * 3.5, 1.0), 3)
 	var leave := smoothstep(0.73, 1.0, u)
 	var fade := smoothstep(0, 0.09, u) * (1.0 - leave)
-	var base: Vector2 = fr.pos
-	var height := 236.0 if crown else 196.0
+	var height := 196.0
 	var pad := height * 0.5 + 49
 	var center := Vector2(clampf(base.x, 129, view_w - 129), clampf(base.y - 40.0, BOARD_TOP + pad, BOARD_BOTTOM - pad))
 	var cp := base.lerp(center, enter * (1.0 - leave))
 	var scale := (0.30 + enter * 0.70) * (1.0 - leave * 0.72)
-	var tex := TarotRenderer.unit_texture(fr.to_id, fr.star)
-	if tex == null or fade < 0.01:
+	if fade < 0.01:
 		return
 	var src := TarotRenderer.guardian_source_rect(fr.to_id, tex)
 	var size := src.size * minf(height / src.size.y, 240.0 / src.size.x) * scale
 	var aura := Vector2(height, height) * 0.86 * scale
 	ci.draw_texture_rect(FxTextures.soft_glow(), Rect2(cp - aura, aura * 2), false, Color(CardData.COL_INK, 0.91 * fade))
-	var accent: Color = fr.col
-	var foil := CardData.COL_UI_PRIMARY if crown else accent.lerp(CardData.COL_UI_TEXT, 0.42)
-	if crown:
-		# 冠位展开扇形金箔，星位从中间依次点亮。
-		for k in range(-7, 8):
-			var d := Vector2.from_angle(-PI * 0.5 + k * 0.216)
-			var span := (158.0 - absf(k) * 4.0 - (16.0 if k % 2 else 0.0)) * scale
-			StrikeArt.facet(ci, cp + d * 28, cp + d * span, 9, foil, fade * 0.84)
-	else:
-		var back := Vector2(110, 165) * scale
-		var frame := TarotRenderer.get_tex("res://assets/ui/card_base_t2.png")
-		if frame != null:
-			ci.draw_texture_rect(frame, Rect2(cp - back * 0.5, back), false, Color(Color.WHITE, fade))
+	var back := Vector2(110, 165) * scale
+	var frame := TarotRenderer.get_tex("res://assets/ui/card_base_t2.png")
+	if frame != null:
+		ci.draw_texture_rect(frame, Rect2(cp - back * 0.5, back), false, Color(Color.WHITE, fade))
 	var card := Rect2(cp - size * 0.5, size)
 	ci.draw_texture_rect_region(tex, Rect2(card.position + Vector2(3, 9), size), src, Color(CardData.COL_INK, 0.68 * fade))
 	ci.draw_texture_rect_region(tex, card, src, Color(Color.WHITE, fade))
@@ -891,10 +1022,10 @@ func _draw_fusion_reveal(ci: CanvasItem, font: Font, view_w: float, fr: Dictiona
 	TarotRenderer.draw_text_fit(ci, font, foot, fr.title, 160, 23, Color(CardData.COL_UI_TEXT, ink), 14, 1.6)
 	for k in range(int(fr.star)):
 		var offset := k - (int(fr.star) - 1) * 0.5
-		var at := foot + Vector2(offset * 26, -28 - (6 if crown and k == 1 else 0))
+		var at := foot + Vector2(offset * 26, -28)
 		var lit := smoothstep(0.20 + absf(offset) * 0.09, 0.35 + absf(offset) * 0.09, u) * ink
 		_flare(ci, at, 23.0, CardData.COL_AMBER, lit)
-		TarotRenderer.draw_icon_star(ci, at, 12 if crown and k == 1 else 9, Color(CardData.COL_GOLD_BRIGHT, lit))
+		TarotRenderer.draw_icon_star(ci, at, 9, Color(CardData.COL_GOLD_BRIGHT, lit))
 
 # 加法混合通道只补局部辉光。
 func draw_additive_glow(ci: CanvasItem) -> void:
@@ -909,7 +1040,10 @@ func draw_additive_glow(ci: CanvasItem) -> void:
 		ci.draw_texture_rect(glow_tex, Rect2(pp - Vector2(gr, gr), Vector2(gr * 2.0, gr * 2.0)), false, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, 0.34 * fade))
 		ci.draw_texture_rect(star_tex, Rect2(pp - Vector2(gr * 0.9, gr * 0.9), Vector2(gr * 1.8, gr * 1.8)), false, Color(1.0, 0.96, 0.82, 0.42 * fade))
 
-	for r: Dictionary in rings:
+	# 加法主发光环硬预算 <= 2
+	var glow_ring_start := maxi(0, rings.size() - 2)
+	for r_i in range(glow_ring_start, rings.size()):
+		var r: Dictionary = rings[r_i]
 		var prog := clampf(1.0 - float(r["t"]) / float(r["max_t"]), 0.0, 1.0)
 		var rad := lerpf(float(r["r0"]), float(r["r1"]), 1.0 - pow(1.0 - prog, 2.5))
 		if float(r["pos"].y) - rad < BOARD_TOP:

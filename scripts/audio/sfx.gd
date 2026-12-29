@@ -26,6 +26,11 @@ var _last_kill_ms: int = 0
 var _last_tick_ms: int = 0
 var _last_deny_ms: int = 0
 var _deny_haptic2_t: float = 0.0
+const HAPTIC_THROTTLE_MS := 80
+var _haptic_source_last_ms: Dictionary = {}
+var _haptic_last_global_ms: int = -1000
+var _haptic_last_global_prio: int = 0
+var _bronze_seal_players: Array[AudioStreamPlayer] = []
 var _ambient_state: String = "sanctum"
 var _ambient_requested: String = "sanctum"
 var _ambient_blending_to: String = "sanctum"
@@ -72,14 +77,15 @@ func _target_bgm_db(stream: AudioStream) -> float:
 func _process(delta: float) -> void:
 	if _headless:
 		return
+	var real_delta := clampf(delta / maxf(Engine.time_scale, 0.01), 0.0, 0.05)
 	if _deny_haptic2_t > 0.0:
-		_deny_haptic2_t = maxf(0.0, _deny_haptic2_t - delta)
+		_deny_haptic2_t = maxf(0.0, _deny_haptic2_t - real_delta)
 		if _deny_haptic2_t <= 0.0:
-			haptic(10, 0.45)
+			haptic(10, 0.45, "deny_echo", 2)
 	_update_environment_from_parent()
 	if _ambient_blend >= 1.0 or _bgm_alt_player == null:
 		return
-	_ambient_blend = minf(1.0, _ambient_blend + delta / AMBIENT_BLEND_SECONDS)
+	_ambient_blend = minf(1.0, _ambient_blend + real_delta / AMBIENT_BLEND_SECONDS)
 	var eased := _ambient_blend * _ambient_blend * (3.0 - 2.0 * _ambient_blend)
 	var from_db := _target_bgm_db(_bgm_player.stream)
 	var to_db := _target_bgm_db(_bgm_alt_player.stream)
@@ -200,7 +206,11 @@ func _pregenerate_all() -> void:
 	_cache["attack_heavy"] = _load_sfx_or_fallback("attack_heavy", _gen_attack_heavy)
 	_cache["enemy_kill"] = _load_sfx_or_fallback("enemy_kill", _gen_enemy_kill)
 	_cache["card_deal"] = _load_sfx_or_fallback("card_deal", _gen_card_deal)
+	_cache["card_flip_brush"] = _load_sfx_or_fallback("card_flip_brush", _gen_card_flip_brush)
 	_cache["card_tick"] = _load_sfx_or_fallback("card_tick", _gen_card_tick)
+	_cache["bronze_seal_0"] = _load_sfx_or_fallback("bronze_seal_0", func(): return _gen_bronze_seal(0))
+	_cache["bronze_seal_1"] = _load_sfx_or_fallback("bronze_seal_1", func(): return _gen_bronze_seal(1))
+	_cache["bronze_seal_2"] = _load_sfx_or_fallback("bronze_seal_2", func(): return _gen_bronze_seal(2))
 	_cache["ultimate_2"] = _load_sfx_or_fallback("ultimate_2", func(): return _gen_ultimate(2))
 	_cache["ultimate_3"] = _load_sfx_or_fallback("ultimate_3", func(): return _gen_ultimate(3))
 	_cache["wave_clear"] = _load_sfx_or_fallback("wave_clear", _gen_wave_clear)
@@ -259,22 +269,56 @@ func toggle_haptics() -> bool:
 	haptics_enabled = not haptics_enabled
 	return haptics_enabled
 
-func haptic(duration_ms: int, amplitude: float = -1.0) -> void:
+func haptic(duration_ms: int, amplitude: float = -1.0, source_tag: String = "default", priority: int = 1) -> void:
 	if not haptics_enabled or not OS.has_feature("mobile"):
 		return
+	var now := Time.get_ticks_msec()
+	# 80 ms 同源节流去重；高优先伤害预警（priority >= 3）不受低级同窗压制
+	if priority < 3:
+		var last_src := int(_haptic_source_last_ms.get(source_tag, -1000))
+		if now - last_src < HAPTIC_THROTTLE_MS:
+			return
+		if now - _haptic_last_global_ms < HAPTIC_THROTTLE_MS and priority <= _haptic_last_global_prio:
+			return
+	_haptic_source_last_ms[source_tag] = now
+	_haptic_last_global_ms = now
+	_haptic_last_global_prio = priority
 	Input.vibrate_handheld(duration_ms, amplitude)
 
 func play_unit_place() -> void:
 	_play_key("unit_place", -2.5, _rng.randf_range(0.96, 1.04))
-	haptic(12, 0.45)
+	haptic(12, 0.45, "place", 1)
 
 func play_trap_place() -> void:
 	_play_key("trap_place", -4.0, _rng.randf_range(0.95, 1.06))
-	haptic(12, 0.35)
+	haptic(12, 0.35, "place", 1)
 
 func play_card_deal(seq_idx: int = 0) -> void:
 	var pitch := clampf(0.98 + float(seq_idx) * 0.035 + _rng.randf_range(-0.015, 0.015), 0.92, 1.24)
 	_play_key("card_deal", -6.5, pitch)
+
+func play_card_flip_brush(seq_idx: int = 0) -> void:
+	var pitch := clampf(0.96 + float(seq_idx % 5) * 0.025 + _rng.randf_range(-0.015, 0.015), 0.90, 1.18)
+	_play_key("card_flip_brush", -9.0, pitch)
+
+func play_deal_settle_haptic() -> void:
+	haptic(8, 0.24, "deal_settle", 1)
+
+func play_bronze_seal_stamp(idx: int, with_haptic: bool = false, light_press: bool = false) -> void:
+	var key := "bronze_seal_%d" % clampi(idx, 0, 2)
+	var vol := -8.5 if light_press else (-5.2 + float(clampi(idx, 0, 2)) * 0.6)
+	var pitch := 1.04 if light_press else (1.0 + _rng.randf_range(-0.01, 0.01))
+	var p := _play_key_ret(key, vol, pitch)
+	if p != null and not _bronze_seal_players.has(p):
+		_bronze_seal_players.append(p)
+	if with_haptic:
+		haptic(12, 0.32 if light_press else 0.42, "bronze_seal", 1)
+
+func cancel_bronze_seal_audio() -> void:
+	for p: AudioStreamPlayer in _bronze_seal_players:
+		if is_instance_valid(p) and p.playing:
+			p.stop()
+	_bronze_seal_players.clear()
 
 func play_card_tick(seq_idx: int = 0) -> void:
 	var now := Time.get_ticks_msec()
@@ -283,21 +327,21 @@ func play_card_tick(seq_idx: int = 0) -> void:
 	_last_tick_ms = now
 	var pitch := clampf(0.96 + float(seq_idx % 6) * 0.03 + _rng.randf_range(-0.015, 0.015), 0.90, 1.18)
 	_play_key("card_tick", -7.5, pitch)
-	haptic(8, 0.25)
+	haptic(8, 0.25, "tick", 0)
 
 func play_page_turn(dir: int = 1) -> void:
 	var pitch := (1.03 if dir >= 0 else 0.94) + _rng.randf_range(-0.02, 0.02)
 	_play_key("page_turn", -4.5, pitch)
-	haptic(14, 0.35)
+	haptic(14, 0.35, "page", 1)
 
 func play_chain(chain_level: int) -> void:
 	var lv := clampi(chain_level, 1, 6)
 	_play_key("chain_%d" % lv, -2.0 + float(mini(lv - 1, 3)) * 0.4, 1.0)
-	haptic(25 if lv >= 3 else 12, clampf(0.45 + float(lv - 1) * 0.12, 0.45, 0.95))
+	haptic(25 if lv >= 3 else 12, clampf(0.45 + float(lv - 1) * 0.12, 0.45, 0.95), "chain", 2)
 
 func play_bell_clutch() -> void:
 	_play_key("bell_clutch", -0.5, 1.0)
-	haptic(40, 1.0)
+	haptic(40, 1.0, "damage_warn", 4)
 
 func play_boss_warning() -> void:
 	# A restrained low bell marks the half-health phase without invoking the
@@ -306,16 +350,16 @@ func play_boss_warning() -> void:
 
 func play_fusion() -> void:
 	_play_key("fusion", -1.5, 1.0)
-	haptic(25, 0.95)
+	haptic(25, 0.95, "fusion", 2)
 
 func play_ultimate(star_level: int = 2) -> void:
 	var key := "ultimate_3" if star_level >= 3 else "ultimate_2"
 	_play_key(key, -1.2 if star_level >= 3 else -2.0, 1.0)
-	haptic(40 if star_level >= 3 else 25, 0.85 if star_level >= 3 else 0.65)
+	haptic(40 if star_level >= 3 else 25, 0.85 if star_level >= 3 else 0.65, "ultimate", 2)
 
 func play_wave_clear() -> void:
 	_play_key("wave_clear", -3.0, 1.0)
-	haptic(35, 0.60)
+	haptic(35, 0.60, "wave_clear", 2)
 
 func play_deny() -> void:
 	var now := Time.get_ticks_msec()
@@ -323,12 +367,12 @@ func play_deny() -> void:
 		return
 	_last_deny_ms = now
 	_play_key("deny", -5.5, _rng.randf_range(0.96, 1.03))
-	haptic(10, 0.45)
+	haptic(10, 0.45, "deny", 2)
 	_deny_haptic2_t = 0.065
 
 func play_core_hit() -> void:
 	_play_key("core_hit", -1.5, _rng.randf_range(0.96, 1.02))
-	haptic(60, 1.0)
+	haptic(60, 1.0, "damage_warn", 4)
 
 func play_ui_click() -> void:
 	_play_key("ui_click", -8.0, _rng.randf_range(0.97, 1.04))
@@ -398,11 +442,14 @@ func play_defeat() -> void:
 	haptic(45, 0.85)
 
 func _play_key(key: String, vol_db: float, pitch: float) -> void:
+	_play_key_ret(key, vol_db, pitch)
+
+func _play_key_ret(key: String, vol_db: float, pitch: float) -> AudioStreamPlayer:
 	if DisplayServer.get_name() == "headless" or muted or not _cache.has(key) or _players.is_empty():
-		return
+		return null
 	var stream: AudioStream = _cache[key] as AudioStream
 	if stream == null:
-		return
+		return null
 	var p := _players[_pool_idx]
 	_pool_idx = (_pool_idx + 1) % _players.size()
 	p.stop()
@@ -410,6 +457,7 @@ func _play_key(key: String, vol_db: float, pitch: float) -> void:
 	p.volume_db = vol_db
 	p.pitch_scale = pitch
 	p.play()
+	return p
 
 func _build_wav(samples: PackedFloat32Array, fade_in_ms: float = 4.0, fade_out_ms: float = 20.0, rate: int = SAMPLE_RATE) -> AudioStreamWAV:
 	var count := samples.size()
@@ -1059,3 +1107,48 @@ func _gen_race_chest(stage: int) -> AudioStreamWAV:
 				s += (sin(TAU * arp[ai] * dt) * 0.8 + sin(TAU * arp[ai] * 2.0 * dt) * 0.2) * exp(-dt * 4.8) * 0.22
 		buf[i] = clampf(s, -0.95, 0.95)
 	return _build_wav(buf, 2.0, 55.0)
+
+# 发牌空中侧立换面：极短促柔和纸面刷声
+func _gen_card_flip_brush() -> AudioStreamWAV:
+	var dur := 0.048
+	var n := int(float(SAMPLE_RATE) * dur)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var prev1 := 0.0
+	var prev2 := 0.0
+	for i in range(n):
+		var t := float(i) / float(SAMPLE_RATE)
+		var raw := _rng.randf_range(-1.0, 1.0)
+		var hp := (raw - prev1 * 0.78) * 0.65 - prev2 * 0.18
+		prev2 = prev1
+		prev1 = raw
+		var env := sin(PI * clampf(t / dur, 0.0, 1.0)) * exp(-t * 36.0)
+		buf[i] = hp * env * 0.44
+	return _build_wav(buf, 1.2, 10.0)
+
+# 古铜三连印：三次轻重不同的古铜叩印声（idx 0=轻起 / 1=中承 / 2=稳收）
+func _gen_bronze_seal(idx: int) -> AudioStreamWAV:
+	var dur := 0.24 if idx >= 2 else 0.18
+	var n := int(float(SAMPLE_RATE) * dur)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var base_freqs: Array[float] = [392.0, 440.0, 329.63]
+	var weights: Array[float] = [0.68, 0.84, 1.0]
+	var f0: float = base_freqs[clampi(idx, 0, 2)]
+	var wt: float = weights[clampi(idx, 0, 2)]
+	var p1 := 0.0
+	var p2 := 0.0
+	var p3 := 0.0
+	var prev_n := 0.0
+	for i in range(n):
+		var t := float(i) / float(SAMPLE_RATE)
+		p1 += TAU * f0 / float(SAMPLE_RATE)
+		p2 += TAU * (f0 * 2.03) / float(SAMPLE_RATE)
+		p3 += TAU * (f0 * 3.12) / float(SAMPLE_RATE)
+		var metal := (sin(p1) * 0.56 + sin(p2) * 0.28 + sin(p3) * 0.14) * exp(-t * (14.5 if idx < 2 else 10.5))
+		var raw_n := _rng.randf_range(-1.0, 1.0)
+		var thud_n := (raw_n * 0.30 + prev_n * 0.70) * exp(-t * 130.0) * 0.55
+		prev_n = thud_n
+		var body := sin(TAU * lerpf(155.0, 74.0, clampf(t / 0.05, 0.0, 1.0)) * t) * exp(-t * 48.0) * (0.40 + 0.18 * float(idx))
+		buf[i] = (metal + thud_n + body) * wt
+	return _build_wav(buf, 1.5, 24.0)

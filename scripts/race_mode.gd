@@ -2632,13 +2632,8 @@ func _draw_lobby(ci: CanvasItem, font: Font, hover_pos: Vector2, vfx_node: RefCo
 	# 右侧骑缝高清绯红火漆印
 	TarotRenderer.draw_wax_seal(ci, Vector2(cta_draw.end.x - 10.0, cta_draw.get_center().y + 2.0), 36.0)
 
-	# 9. 底部五槽主城导航栏（高亮第 4 槽「竞速」）+ 柔和顶线金辉
+	# 9. 底部五槽主城导航栏（高亮第 4 槽「竞速」）
 	TarotRenderer.draw_hub_nav_bar(ci, font, 3, VIEW_W, VIEW_H, anim_t)
-	var nav_sr := TarotRenderer.hub_nav_slot_rect(3, VIEW_W, VIEW_H)
-	var glow_pulse := 0.78 + 0.22 * sin(anim_t * 3.0)
-	ci.draw_set_transform(Vector2(nav_sr.get_center().x, nav_sr.position.y + 2.0), 0.0, Vector2(1.0, 0.24))
-	ci.draw_circle(Vector2.ZERO, 62.0, Color(0.95, 0.78, 0.40, 0.14 * glow_pulse))
-	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 func _draw_sanctum_backdrop(ci: CanvasItem, vfx_node: RefCounted, dim_alpha: float) -> void:
 	var bg := TarotRenderer.get_tex("res://assets/race/bg_sanctum.png")

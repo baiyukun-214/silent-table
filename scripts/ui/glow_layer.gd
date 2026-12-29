@@ -13,8 +13,18 @@ func _draw() -> void:
 	if owner_main == null:
 		return
 	var ph: int = int(owner_main.get("phase"))
-	# 仅在牌桌备战与战斗阶段点亮棋盘魔法真辉光（7=PREP, 8=BATTLE）
-	if ph != 7 and ph != 8:
+	# 动态对齐 main.gd 的 Phase 枚举（经 Script 常量表读取，避免在 Node2D 实例上直接索引枚举报错）
+	var prep_id := 7
+	var battle_id := 9
+	var owner_script := owner_main.get_script() as Script
+	if owner_script != null:
+		var phase_enum: Variant = owner_script.get_script_constant_map().get("Phase")
+		if phase_enum is Dictionary:
+			prep_id = int((phase_enum as Dictionary).get("PREP", prep_id))
+			battle_id = int((phase_enum as Dictionary).get("BATTLE", battle_id))
+	if ph != prep_id and ph != battle_id:
+		return
+	if bool(owner_main.get("reduced_motion")):
 		return
 	if bool(owner_main.get("codex_open")) or float(owner_main.get("codex_open_t")) > 0.01 or str(owner_main.get("inspect_card_id")) != "" or bool(owner_main.get("menu_open")):
 		return

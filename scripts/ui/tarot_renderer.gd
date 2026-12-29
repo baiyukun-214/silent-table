@@ -2666,7 +2666,15 @@ static func draw_torn_paper_rect(ci: CanvasItem, rect: Rect2, fill_col: Color, r
 		var fy := rng.randf_range(rect.position.y + 8.0, rect.end.y - 8.0)
 		var fr := rng.randf_range(4.0, minf(rect.size.x, rect.size.y) * 0.24)
 		ci.draw_circle(Vector2(fx, fy), fr, Color(0.38, 0.28, 0.16, rng.randf_range(0.03, 0.075) * alpha))
-	ci.draw_rect(Rect2(rect.position + Vector2(6.0, 5.0), Vector2(rect.size.x - 12.0, rect.size.y * 0.36)), Color(1.0, 0.98, 0.92, 0.14 * alpha), true)
+	# 仅在浅色羊皮纸张上叠加极微弱纸折高光（深色撕纸板保持均匀做旧质感，避免产生硬直横条）
+	if fill_col.get_luminance() > 0.35:
+		var hi_poly := PackedVector2Array([
+			rect.position + Vector2(8.0, 5.0),
+			Vector2(rect.end.x - 8.0, rect.position.y + 5.0),
+			Vector2(rect.end.x - 10.0, rect.position.y + rect.size.y * 0.28),
+			Vector2(rect.position.x + 10.0, rect.position.y + rect.size.y * 0.24),
+		])
+		ci.draw_colored_polygon(hi_poly, Color(1.0, 0.98, 0.92, 0.08 * alpha))
 	var closed := PackedVector2Array(poly)
 	closed.append(poly[0])
 	ci.draw_polyline(closed, Color(rim_col.r, rim_col.g, rim_col.b, rim_col.a * alpha), 1.4, true)
@@ -2981,40 +2989,124 @@ static func _draw_hub_nav_icon(ci: CanvasItem, idx: int, c: Vector2, col: Color)
 			ci.draw_line(c + Vector2(-5, 7), c + Vector2(2, 7), col, 1.4)
 
 
-static func draw_hub_nav_bar(ci: CanvasItem, font: Font, active_idx: int, view_w: float, bottom_y: float, anim_t: float, badges: Array = []) -> void:
+# 立体古铜浮雕蜡封圆章（直接挂载 ui_bronze_wax_medallion.png，彻底移除矢量八边形）
+static func draw_bronze_wax_medallion(ci: CanvasItem, center: Vector2, radius: float, alpha: float = 1.0) -> void:
+	if alpha <= 0.01 or radius <= 4.0:
+		return
+	var glow_tex := VfxTextures.soft_glow()
+	if glow_tex != null:
+		var sh_s := radius * 2.55
+		ci.draw_texture_rect(glow_tex, Rect2(center.x - sh_s * 0.5 + 1.0, center.y - sh_s * 0.5 + 6.0, sh_s, sh_s), false, Color(0.0, 0.0, 0.0, 0.62 * alpha))
+	var medal_tex := get_tex("res://assets/ui/ui_bronze_wax_medallion.png")
+	if medal_tex != null:
+		var d := radius * 2.26
+		ci.draw_texture_rect(medal_tex, Rect2(center.x - d * 0.5, center.y - d * 0.5, d, d), false, Color(1.0, 1.0, 1.0, alpha))
+
+
+static func draw_hub_nav_bar(ci: CanvasItem, font: Font, active_idx: int, view_w: float, bottom_y: float, _anim_t: float, badges: Array = []) -> void:
 	var bar_h := DS_NAV_BAR_H
 	var bar_y := bottom_y - bar_h
-	var bar_r := Rect2(0.0, bar_y, view_w, bar_h + 30.0)
-	ci.draw_rect(bar_r, Color(DS_OBSIDIAN.r, DS_OBSIDIAN.g, DS_OBSIDIAN.b, 0.98), true)
-	# 双层鎏金顶线与正中菱形冠尖
-	ci.draw_line(Vector2(0.0, bar_y), Vector2(view_w, bar_y), Color(DS_GILDED.r, DS_GILDED.g, DS_GILDED.b, 0.72), 1.6)
-	ci.draw_line(Vector2(0.0, bar_y + 3.0), Vector2(view_w, bar_y + 3.0), Color(DS_GILDED_TEXT.r, DS_GILDED_TEXT.g, DS_GILDED_TEXT.b, 0.22), 1.0)
-	draw_diamond(ci, Vector2(view_w * 0.5, bar_y - 1.0), 6.0, Color(DS_OBSIDIAN.r, DS_OBSIDIAN.g, DS_OBSIDIAN.b, 0.98))
-	draw_diamond(ci, Vector2(view_w * 0.5, bar_y - 1.0), 4.6, DS_GILDED_TEXT)
+	var slot_w := view_w / 5.0
+	var tex_normal := get_tex("res://assets/ui/ui_nav_tab_normal.png")
+	var tex_selected := get_tex("res://assets/ui/ui_nav_tab_selected.png")
+
+	# 底部极薄深黑防漏底带（仅覆盖底部安全区缝隙，不画死板折线框与光斑）
+	ci.draw_rect(Rect2(0.0, bottom_y - 16.0, view_w, 48.0), Color(0.032, 0.028, 0.024, 0.99), true)
 
 	var labels: Array[String] = ["密藏", "牌典", "牌局", "竞速", "残章"]
+	# 先绘 4 个未选中槽位，再绘 1 个选中槽位（确保选中态哥特金顶与外溢金光浮在顶层）
+	var draw_order: Array[int] = []
 	for i in range(5):
-		var sr := hub_nav_slot_rect(i, view_w, bottom_y)
+		if i != active_idx:
+			draw_order.append(i)
+	if active_idx >= 0 and active_idx < 5:
+		draw_order.append(active_idx)
+
+	for i in draw_order:
 		var is_act := (i == active_idx)
-		var cx := sr.get_center().x
+		var x0 := slot_w * float(i)
+		var cx := x0 + slot_w * 0.5
+
 		if is_act:
-			var hi := Rect2(sr.position.x + 2.0, bar_y + 2.0, sr.size.x - 4.0, bar_h)
-			var c_top := Color(DS_GILDED.r, DS_GILDED.g, DS_GILDED.b, 0.16)
-			var c_bot := Color(DS_GILDED.r, DS_GILDED.g, DS_GILDED.b, 0.34)
-			ci.draw_polygon(
-				PackedVector2Array([hi.position, Vector2(hi.end.x, hi.position.y), hi.end, Vector2(hi.position.x, hi.end.y)]),
-				PackedColorArray([c_top, c_top, c_bot, c_bot])
-			)
-			ci.draw_line(Vector2(hi.position.x + 8.0, bar_y + 1.5), Vector2(hi.end.x - 8.0, bar_y + 1.5), DS_GILDED_TEXT, 3.0)
-		var g_col := DS_GILDED_TEXT if is_act else Color(DS_GILDED.r, DS_GILDED.g, DS_GILDED.b, 0.62)
-		var t_col := DS_GILDED_TEXT if is_act else Color(DS_MUTED.r, DS_MUTED.g, DS_MUTED.b, 0.88)
-		_draw_hub_nav_icon(ci, i, Vector2(cx, bar_y + 39.0), g_col)
+			if tex_selected != null:
+				# 按实体 opaque_bbox=(76,49,733,1022) / 833x1071 精准对齐相邻槽宽，并向上突出约 8px
+				var sel_w := (slot_w + 6.0) / 0.789
+				var sel_h := (bar_h + 24.0) / 0.908
+				var sel_x := cx - sel_w * 0.4856
+				var sel_y := (bottom_y + 2.0) - sel_h * (1022.0 / 1071.0)
+				ci.draw_texture_rect(tex_selected, Rect2(sel_x, sel_y, sel_w, sel_h), false, Color.WHITE)
+		else:
+			if tex_normal != null:
+				ci.draw_texture_rect(tex_normal, Rect2(x0 - 1.0, bar_y - 12.0, slot_w + 2.0, bar_h + 14.0), false, Color(0.96, 0.94, 0.90, 1.0))
+
+		var icon_y := bar_y + (35.0 if is_act else 42.0)
+		var text_y := bar_y + (75.0 if is_act else 79.0)
+		var g_col := Color(1.0, 0.91, 0.62, 1.0) if is_act else Color(0.76, 0.63, 0.40, 0.88)
+		var t_col := Color(1.0, 0.90, 0.58, 1.0) if is_act else Color(0.76, 0.69, 0.56, 0.92)
+		_draw_hub_nav_icon(ci, i, Vector2(cx, icon_y), g_col)
 		var nav_font := font_display_bold() if is_act else font_body_serif()
 		if nav_font == null:
 			nav_font = font
-		draw_text_outlined(ci, nav_font, Vector2(cx, bar_y + 77.0), labels[i], 15, t_col, Color(0.04, 0.03, 0.02, 0.90), 1.0)
+		draw_text_outlined(ci, nav_font, Vector2(cx, text_y), labels[i], 16 if is_act else 15, t_col, Color(0.03, 0.02, 0.01, 0.96), 1.4)
+
 		if i < badges.size() and str(badges[i]) != "":
-			var b_pos := Vector2(cx + 22.0, bar_y + 18.0)
-			ci.draw_circle(b_pos, 6.5, DS_WAX_BRIGHT)
-			ci.draw_arc(b_pos, 6.5, 0.0, TAU, 16, DS_GILDED_TEXT, 1.2)
+			var b_pos := Vector2(cx + 22.0, bar_y + (16.0 if is_act else 22.0))
+			var seal_tex := get_tex("res://assets/ui/ui_wax_seal_crimson.png")
+			if seal_tex != null:
+				ci.draw_texture_rect(seal_tex, Rect2(b_pos.x - 10.0, b_pos.y - 10.0, 20.0, 20.0), false, Color.WHITE)
+			else:
+				ci.draw_circle(b_pos, 7.0, DS_WAX_BRIGHT)
+			ci.draw_arc(b_pos, 7.0, 0.0, TAU, 16, DS_GILDED_TEXT, 1.1)
+
+# ── 第一批交互与动效只读绘制辅助（贴地预览环 / 拒绝短条纹 / 按钮按压外框）──────────
+
+## 贴地透视四段 58° 预览环（r=34–42 px，线宽 2 px）：
+## - valid=true：补齐实环感 + 上下菱钉；valid=false：仅断弧 + 短横
+static func draw_ground_preview_ring(ci: CanvasItem, center: Vector2, radius: float, col: Color, valid: bool, anim_t: float, perspective_y: float = 0.72, alpha: float = 1.0) -> void:
+	if ci == null or alpha <= 0.01:
+		return
+	var r := clampf(radius, 34.0, 42.0)
+	var span := deg_to_rad(58.0)
+	var rot := anim_t * 0.45 if valid else 0.0
+	var line_col := Color(col.r, col.g, col.b, (0.92 if valid else 0.72) * alpha)
+	# 4 段 58° 透视压扁弧
+	for k in range(4):
+		var a0 := rot + float(k) * (PI * 0.5) - span * 0.5
+		var pts := PackedVector2Array()
+		for s in range(9):
+			var a := a0 + span * (float(s) / 8.0)
+			pts.append(center + Vector2(cos(a) * r, sin(a) * r * perspective_y))
+		ci.draw_polyline(pts, line_col, 2.0, true)
+	if valid:
+		# 可用态：内层轻实环 + 上下菱钉
+		var ring_pts := PackedVector2Array()
+		for k in range(29):
+			var a := float(k) * TAU / 28.0
+			ring_pts.append(center + Vector2(cos(a) * (r - 3.5), sin(a) * (r - 3.5) * perspective_y))
+		ci.draw_polyline(ring_pts, Color(col.r, col.g, col.b, 0.34 * alpha), 1.2, true)
+		draw_diamond(ci, center + Vector2(0.0, -r * perspective_y), 4.2, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, 0.94 * alpha))
+		draw_diamond(ci, center + Vector2(0.0, r * perspective_y), 4.2, Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, 0.94 * alpha))
+	else:
+		# 不可用态：中心两道短横阻滞标记
+		var bar_c := Color(DS_WAX_BRIGHT.r, DS_WAX_BRIGHT.g, DS_WAX_BRIGHT.b, 0.88 * alpha)
+		ci.draw_line(center + Vector2(-11.0, -4.0), center + Vector2(11.0, -4.0), bar_c, 2.0, true)
+		ci.draw_line(center + Vector2(-11.0, 4.0), center + Vector2(11.0, 4.0), bar_c, 2.0, true)
+
+## 拒绝阻滞双短条纹（0–120 ms 内收 3 px），先单色清晰轮廓再配原因胶囊
+static func draw_reject_bars(ci: CanvasItem, center: Vector2, half_w: float, elapsed_sec: float, col: Color = DS_WAX_BRIGHT, alpha: float = 1.0) -> void:
+	if ci == null or alpha <= 0.01:
+		return
+	var u := clampf(elapsed_sec / 0.12, 0.0, 1.0)
+	var squeeze := 3.0 * (1.0 - (1.0 - u) * (1.0 - u))
+	var bar_len := clampf(half_w * 0.42, 18.0, 36.0)
+	var left_x := center.x - half_w + squeeze
+	var right_x := center.x + half_w - squeeze
+	var c_main := Color(col.r, col.g, col.b, 0.92 * alpha)
+	var c_ink := Color(0.04, 0.02, 0.02, 0.72 * alpha)
+	for dy in [-5.0, 5.0]:
+		ci.draw_line(Vector2(left_x, center.y + dy + 1.0), Vector2(left_x + bar_len, center.y + dy + 1.0), c_ink, 3.2, true)
+		ci.draw_line(Vector2(left_x, center.y + dy), Vector2(left_x + bar_len, center.y + dy), c_main, 2.2, true)
+		ci.draw_line(Vector2(right_x - bar_len, center.y + dy + 1.0), Vector2(right_x, center.y + dy + 1.0), c_ink, 3.2, true)
+		ci.draw_line(Vector2(right_x - bar_len, center.y + dy), Vector2(right_x, center.y + dy), c_main, 2.2, true)
+
 
