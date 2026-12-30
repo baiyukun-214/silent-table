@@ -7656,7 +7656,7 @@ func _draw_menu_overlay() -> void:
 	var in_battle := (phase == Phase.BATTLE)
 	UI.label(self, Vector2(360, 90), "SYSTEM MENU · 系统菜单" if phase != Phase.WORLD_HUB else "SILENT VAULT · 密室", 480, 26, UI.GOLD)
 	if in_battle:
-		UI.label(self, Vector2(360, 112), "战斗仍在推进 · 请谨慎操作", 320, 14, CardData.COL_WAX_LIGHT)
+		UI.label(self, Vector2(360, 113), "战斗仍在推进 · 请谨慎操作", 320, 15, Color("eba596"))
 	UI.rule(self, Vector2(360, 126 if in_battle else 121), 368)
 	UI.art(self, UI.MODAL, MENU_RECT)
 	UI.seal(self, Vector2(360, 178), 101)
@@ -10021,7 +10021,7 @@ func _draw_blessing(i: int, core: bool) -> void:
 		draw_texture_rect_region(plaque, Rect2(left, 979, 228, 27), Rect2(0, 415, 1461, 170))
 	else:
 		UI.art(self, "ui_gothic_tag_plaque", Rect2(center.x - 114, 898, 228, 106))
-	UI.label(self, Vector2(center.x, 938), "【协同】" if core else "【遗物】", 140, 17, UI.GOLD)
+	UI.label(self, Vector2(center.x, 938), "【核心】" if core else "【遗物】", 140, 17, UI.GOLD)
 	UI.label(self, Vector2(center.x, 965), relic.short, 168, 17)
 
 func _compute_mvp_guard() -> String:

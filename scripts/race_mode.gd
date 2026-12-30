@@ -3278,7 +3278,14 @@ func _draw_racing(ci: CanvasItem, font: Font, hover_pos: Vector2, _vfx_node: Ref
 	UI.glow(ci, Vector2(360, hy), Vector2(1160, 225), Color(0.018, 0.015, 0.044, 0.90))
 	UI.label(ci, Vector2(240, hy), "第 %s 轮 · 星轨竞速" % ROMAN_NUMS[round_idx + 1], 286, 30, UI.GOLD)
 	UI.label(ci, Vector2(554, hy), "%dm / %dm" % [int(me.dist), int(TRACK_DIST)], 237, 29, UI.GOLD)
-	UI.label(ci, Vector2(544, hy + 42), "%.1fs    %.1f m/s" % [race_elapsed, me.speed], 226, 17)
+	UI.label(ci, Vector2(477, hy + 42), "%.1fs" % race_elapsed, 88, 17)
+	# 实时速度仪表胶囊（直观体现加速时的极速飙升！）
+	var spd_val := float(me["speed"])
+	var spd_rect := Rect2(527, hy + 26, 128, 32)
+	var spd_rim := CardData.COL_GOLD_BRIGHT if boosting_me else Color(0.58, 0.76, 0.94, 0.72)
+	TarotRenderer.draw_sleek_pill(ci, spd_rect, Color(0.05, 0.04, 0.03, 0.86), spd_rim, 0.95)
+	var spd_lbl := ("⚡ %.1f m/s" if boosting_me else "%.1f m/s") % spd_val
+	UI.label(ci, spd_rect.get_center(), spd_lbl, 116.0, 16 if boosting_me else 15, CardData.COL_GOLD_BRIGHT if boosting_me else CardData.COL_IVORY_LIGHT, 800 if boosting_me else 600)
 	if float(me.dist) < TRACK_DIST - 18:
 		UI.brass(ci, Rect2(158, 154 + top_safe_lift, 437, 68), "苍穹终点 · %dm" % int(TRACK_DIST), 25)
 
@@ -3358,13 +3365,6 @@ func _draw_racing(ci: CanvasItem, font: Font, hover_pos: Vector2, _vfx_node: Ref
 	ci.draw_set_transform(count_pos, 0.0, Vector2(cap_sc, cap_sc))
 	UI.label(ci, Vector2.ZERO, "%d/%d" % [ph.size(), me.max_hand], 58, 15, CardData.COL_WAX_LIGHT if warning_overflow_t > 0.0 else UI.GOLD)
 	ci.draw_set_transform(Vector2.ZERO)
-	# 实时速度仪表胶囊（直观体现加速时的极速飙升！）
-	var spd_val := float(me["speed"])
-	var spd_rect := Rect2(576.0, 746.0, 128.0, 32.0)
-	var spd_rim := CardData.COL_GOLD_BRIGHT if boosting_me else Color(0.58, 0.76, 0.94, 0.72)
-	TarotRenderer.draw_sleek_pill(ci, spd_rect, Color(0.05, 0.04, 0.03, 0.86), spd_rim, 0.95)
-	var spd_lbl := ("⚡ %.1f m/s" if boosting_me else "%.1f m/s") % spd_val
-	UI.label(ci, spd_rect.get_center(), spd_lbl, 116.0, 16 if boosting_me else 15, CardData.COL_GOLD_BRIGHT if boosting_me else CardData.COL_IVORY_LIGHT, 800 if boosting_me else 600)
 	_draw_toasts(ci, font, top_safe_lift)
 
 func _draw_combo_ribbon(ci: CanvasItem, cards: Array, combo: Dictionary, blessed: bool) -> void:
@@ -3382,7 +3382,7 @@ func _draw_combo_ribbon(ci: CanvasItem, cards: Array, combo: Dictionary, blessed
 			if ITEMS.has(c_it) and not tip_items.has(c_it):
 				tip_items.append(c_it)
 	if not tip_items.is_empty():
-		var tip_rect := Rect2(74.0, 792.0, 572.0, 36.0)
+		var tip_rect := Rect2(74, 803, 572, 36)
 		var lead_item: Dictionary = ITEMS[tip_items[0]]
 		var rim_c: Color = lead_item["color"]
 		TarotRenderer.draw_sleek_pill(ci, tip_rect, Color(0.05, 0.04, 0.03, 0.90), Color(rim_c.r, rim_c.g, rim_c.b, 0.84), 0.96)
@@ -3741,7 +3741,7 @@ func _draw_racer_on_track(ci: CanvasItem, font: Font, r: Dictionary, pos: Vector
 		var icon: String = ITEMS["aegis" if shielded else "star_blessing"].relic_icon
 		UI.art(ci, icon, Rect2(c_pos + Vector2(19, 30), Vector2(29, 29)), SHIELD_ART_TINT if shielded else Color.WHITE)
 	var top_off := 92.0
-	var avatar := Vector2(c_pos.x, minf(768.0, c_pos.y + 72.0))
+	var avatar := Vector2(c_pos.x, minf(758.0, c_pos.y + 72.0))
 	UI.art(ci, r.art, Rect2(avatar - Vector2(26, 26), Vector2(52, 52)))
 	UI.label(ci, avatar + Vector2(0, 29), ORDINALS[rank_i - 1], 80, 20, UI.GOLD if is_me else UI.IVORY)
 	if slowed:
