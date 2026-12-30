@@ -253,7 +253,7 @@ const FUSIONS: Array[Dictionary] = [
 const RELICS: Dictionary = {
 	"eye": {"id": "eye", "name": "全知之眼", "short": "翻暗牌回 1 灵气", "when": "每翻开一张暗牌", "effect": "获得 1 灵气", "symbol": "eye"},
 	"hourglass": {"id": "hourglass", "name": "秘银沙漏", "short": "每波首张暗牌双发", "when": "每波首张翻开的暗牌", "effect": "触发两次", "symbol": "hourglass"},
-	"serpent": {"id": "serpent", "name": "衔尾蛇", "short": "融合或升华抽 2 张", "when": "守卫融合或升华时", "effect": "抽 2 张牌", "symbol": "serpent"},
+	"serpent": {"id": "serpent", "name": "衔尾蛇", "short": "融合或升华抽 1 张", "when": "守卫融合或升华时", "effect": "抽 1 张牌", "symbol": "serpent"},
 	"crown": {"id": "crown", "name": "骸骨王冠", "short": "二星起攻击 +40%", "when": "二星与三星守卫", "effect": "攻击伤害提高 40%", "symbol": "crown"},
 	"keys": {"id": "keys", "name": "双匙印", "short": "三连引发落雷", "when": "暗牌连锁从第 3 张起", "effect": "每张引发全场落雷", "symbol": "keys"},
 	"bell": {"id": "bell", "name": "黑金金钟", "short": "免死清场一次", "when": "本局首次受到致命伤", "effect": "清场并重回 1200 道心", "symbol": "bell"},
@@ -551,16 +551,17 @@ static func resolve_fusion(id_a: String, id_b: String) -> Dictionary:
 	var key := "%s+%s" % [pair[0], pair[1]]
 	var def: Dictionary = OMNI_FUSION_DEFS.get(key, {"visual_id": "colossus", "name": "秘仪巨像", "accent": COL_GOLD_FX})
 	var same := (id_a == id_b)
-	var dmg_mult := 1.28 if same else 1.18
-	var dmg := roundf((float(da["dmg"]) + float(db["dmg"])) * dmg_mult)
-	var rate := maxf(0.58, minf(float(da["rate"]), float(db["rate"])) * (0.78 if same else 0.90))
-	var rng_val := maxf(float(da["range"]), float(db["range"])) + (0.35 if same else 0.20)
+	# 普通融合用一个格子集中两张牌的火力和词条，不再同时领取攻速、射程和神兽奥义。
+	var rate := (float(da["rate"]) + float(db["rate"])) * 0.5
+	var combined_dps := float(da["dmg"]) / float(da["rate"]) + float(db["dmg"]) / float(db["rate"])
+	var dmg := roundf(combined_dps * rate * (1.05 if same else 0.92) * (1.0 + 0.14 * up_cnt))
+	var rng_val := maxf(float(da["range"]), float(db["range"]))
 	var slow := maxf(float(da.get("slow", 0.0)), float(db.get("slow", 0.0)))
 	var aoe := maxf(float(da.get("aoe", 0.0)), float(db.get("aoe", 0.0)))
 	if id_a == "wolf" and id_b == "wolf":
 		slow = 0.55
 		aoe = maxf(aoe, 0.95)
-	var chain_hits := int(da.get("chain_hits", 0)) + int(db.get("chain_hits", 0))
+	var chain_hits := maxi(int(da.get("chain_hits", 0)), int(db.get("chain_hits", 0)))
 	var block := int(da.get("block", 0)) + int(db.get("block", 0))
 	if id_a == "knight" or id_b == "knight":
 		block = maxi(block, 3)
@@ -619,13 +620,13 @@ static func ascend_fusion(existing_fusion: Dictionary, sacrifice_id: String) -> 
 	var out := existing_fusion.duplicate(true)
 	out["star"] = 3
 	out["tier"] = 2
-	var sac_mult := (1.45 if is_t2_sac else 1.35) + (0.14 if up_sac else 0.0)
+	var sac_mult := (1.32 if is_t2_sac else 1.20) + (0.14 if up_sac else 0.0)
 	out["dmg"] = roundf(float(out.get("dmg", 48.0)) * sac_mult)
 	if up_sac and not str(out.get("name", "")).ends_with("+"):
 		out["name"] = str(out.get("name", "")) + "+"
 		out["upgraded"] = true
-	out["rate"] = maxf(0.48, float(out.get("rate", 1.0)) * (0.84 if is_t2_sac else 0.88))
-	out["range"] = float(out.get("range", 3.0)) + (0.45 if is_t2_sac else 0.35)
+	if sacrifice_id == "owl":
+		out["range"] = float(out.get("range", 3.0)) + 0.6
 	if float(sac.get("slow", 0.0)) > 0.0:
 		out["slow"] = maxf(float(out.get("slow", 0.0)), float(sac["slow"]))
 	if int(sac.get("chain_hits", 0)) > 0:

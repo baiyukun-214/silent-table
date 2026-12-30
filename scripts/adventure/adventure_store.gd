@@ -5,8 +5,12 @@ extends RefCounted
 ## 负责版本校验、备份、临时文件原子替换、奖励去重与坏档恢复。
 ## 绝不读写或修改经典十波模式的 run_save.json / meta_save.json。
 
+const AdventureDeckScript = preload("res://scripts/adventure/adventure_deck.gd")
+const AshBridgeScript = preload("res://scripts/adventure/ash_bridge.gd")
+
 const DEFAULT_SAVE_PATH := "user://adventure_save.json"
-const SAVE_VERSION := 1
+const SAVE_VERSION := 2
+const MIN_SAVE_VERSION := 1
 
 const BASE_OWNED_CARDS: Array[String] = [
 	"owl", "wolf", "eagle", "knight",
@@ -19,7 +23,10 @@ var data: Dictionary = {}
 var last_error: String = ""
 var read_only_high_version: bool = false
 var recovered_from_backup: bool = false
-var simulate_write_fail: bool = false # 仅供自动化测试 A10 模拟写盘失败
+var migrated_from_v1: bool = false
+var deck_warnings: Array[String] = []
+var repaired_deck_ids: Array[String] = []
+var simulate_write_fail: bool = false # 仅供自动化测试 A10 / B08 模拟写盘失败
 
 func _init(custom_path: String = "") -> void:
 	if custom_path != "":
@@ -43,8 +50,13 @@ static func make_default_data() -> Dictionary:
 		"repair_materials": 0,
 		"claimed": [],
 		"bonds": [],
+		"active_deck": "A",
+		"decks": AdventureDeckScript.default_decks(),
 		"vera": make_default_vera(),
 		"active_battle": null,
+		"bridge": AshBridgeScript.make_default_bridge(),
+		"box_rank": 0,
+		"bridge_battle": null,
 	}
 
 static func make_default_vera() -> Dictionary:
@@ -59,6 +71,7 @@ static func make_default_vera() -> Dictionary:
 		"read_testimonies": [],
 		"reading_witness": "",
 		"replace_slot": -1,
+		"stag_undo_card": {},
 		"gate_won": false,
 		"echo_ready": false,
 		"echo_unlocked": false,
@@ -81,9 +94,11 @@ static func _dedupe_string_array(raw: Variant) -> Array:
 			_append_unique(out, str(item))
 	return out
 
-static func normalize_data(raw: Dictionary) -> Dictionary:
+static func normalize_data_with_meta(raw: Dictionary) -> Dictionary:
 	var out := make_default_data()
-	out["version"] = int(raw.get("version", SAVE_VERSION))
+	var src_ver := int(raw.get("version", MIN_SAVE_VERSION))
+	var is_v1_migration := (src_ver == 1 or not (raw.get("decks", null) is Dictionary))
+	out["version"] = SAVE_VERSION
 	var owned := _dedupe_string_array(raw.get("owned_cards", []))
 	for cid in BASE_OWNED_CARDS:
 		_append_unique(owned, cid)
@@ -92,6 +107,11 @@ static func normalize_data(raw: Dictionary) -> Dictionary:
 	out["repair_materials"] = maxi(0, int(raw.get("repair_materials", 0)))
 	out["claimed"] = _dedupe_string_array(raw.get("claimed", []))
 	out["bonds"] = _dedupe_string_array(raw.get("bonds", []))
+
+	# 不变式修复（先行确保已领三眼鹿，以便 v1 迁入准确恢复 replace_slot）
+	var claimed_arr: Array = out["claimed"]
+	if claimed_arr.has("vera.stag"):
+		_append_unique(out["owned_cards"], "stag")
 
 	var vera_def := make_default_vera()
 	var vera_raw: Variant = raw.get("vera", {})
@@ -121,6 +141,14 @@ static func normalize_data(raw: Dictionary) -> Dictionary:
 		if not (out["owned_cards"] as Array).has("stag"):
 			slot = -1
 		vera_def["replace_slot"] = slot
+		var undo_raw: Variant = v.get("stag_undo_card", {})
+		var undo_clean: Dictionary = {}
+		if undo_raw is Dictionary:
+			for uk in (undo_raw as Dictionary).keys():
+				var uv := str((undo_raw as Dictionary)[uk])
+				if AdventureDeckScript.is_base_allowed_card(uv):
+					undo_clean[str(uk)] = uv
+		vera_def["stag_undo_card"] = undo_clean
 		vera_def["gate_won"] = bool(v.get("gate_won", false))
 		vera_def["echo_ready"] = bool(v.get("echo_ready", false))
 		vera_def["echo_unlocked"] = bool(v.get("echo_unlocked", false))
@@ -128,22 +156,70 @@ static func normalize_data(raw: Dictionary) -> Dictionary:
 		vera_def["coda_swapped"] = bool(v.get("coda_swapped", false))
 	out["vera"] = vera_def
 
+	if claimed_arr.has("vera.stag"):
+		out["vera"]["puzzle_solved"] = true
+	if claimed_arr.has("vera.gate.first_win"):
+		out["vera"]["gate_won"] = true
+	if claimed_arr.has("vera.proofread"):
+		_append_unique(out["bonds"], "proofread")
+		out["vera"]["echo_unlocked"] = true
+
 	var ab: Variant = raw.get("active_battle", null)
 	if ab is Dictionary and not (ab as Dictionary).is_empty():
 		out["active_battle"] = (ab as Dictionary).duplicate(true)
 	else:
 		out["active_battle"] = null
 
-	# 不变式修复：若已领取三眼鹿奖励，确保拥有 stag；若已领取羁绊，确保 bonds 含 proofread
-	if (out["claimed"] as Array).has("vera.stag"):
-		_append_unique(out["owned_cards"], "stag")
-		out["vera"]["puzzle_solved"] = true
-	if (out["claimed"] as Array).has("vera.gate.first_win"):
-		out["vera"]["gate_won"] = true
-	if (out["claimed"] as Array).has("vera.proofread"):
-		_append_unique(out["bonds"], "proofread")
-		out["vera"]["echo_unlocked"] = true
-	return out
+	var bridge_def := AshBridgeScript.make_default_bridge()
+	var bridge_raw: Variant = raw.get("bridge", {})
+	if bridge_raw is Dictionary:
+		var br: Dictionary = bridge_raw
+		bridge_def["clues"] = _dedupe_string_array(br.get("clues", []))
+		bridge_def["solved"] = bool(br.get("solved", false))
+		bridge_def["won"] = bool(br.get("won", false))
+	out["bridge"] = bridge_def
+	if claimed_arr.has("bridge.first_win"):
+		out["bridge"]["won"] = true
+		_append_unique(out["owned_cards"], "time_snare")
+
+	out["box_rank"] = clampi(int(raw.get("box_rank", 0)), 0, AshBridgeScript.MAX_BOX_RANK)
+
+	var bb: Variant = raw.get("bridge_battle", null)
+	if bb is Dictionary and not (bb as Dictionary).is_empty():
+		out["bridge_battle"] = (bb as Dictionary).duplicate(true)
+	else:
+		out["bridge_battle"] = null
+
+	var warnings: Array = []
+	var repaired_ids: Array = []
+	if is_v1_migration:
+		# v1 -> v2 迁移：A 复原原先四张起手（含合法 replace_slot）和 12 张后备；B 使用重甲开局
+		out["active_deck"] = "A"
+		out["decks"] = {
+			"A": AdventureDeckScript.migrate_v1_deck_a(out["owned_cards"], int(out["vera"]["replace_slot"])),
+			"B": AdventureDeckScript.default_deck("B"),
+		}
+	else:
+		# v2 读取：旧 vera.replace_slot 只供兼容，绝不再覆盖新版 decks
+		var deck_res := AdventureDeckScript.repair_decks_in_save({
+			"owned_cards": out["owned_cards"],
+			"active_deck": raw.get("active_deck", "A"),
+			"decks": raw.get("decks", {}),
+		})
+		out["active_deck"] = str(deck_res["active_deck"])
+		out["decks"] = deck_res["decks"]
+		warnings = deck_res["warnings"]
+		repaired_ids = deck_res["repaired_ids"]
+
+	return {
+		"data": out,
+		"migrated_from_v1": is_v1_migration and src_ver == 1,
+		"deck_warnings": warnings,
+		"repaired_deck_ids": repaired_ids,
+	}
+
+static func normalize_data(raw: Dictionary) -> Dictionary:
+	return normalize_data_with_meta(raw)["data"] as Dictionary
 
 static func _validate_parsed(parsed: Variant) -> int:
 	# 返回值：0=有效，1=结构损坏，2=未知高版本
@@ -155,7 +231,7 @@ static func _validate_parsed(parsed: Variant) -> int:
 	var ver := int(d["version"])
 	if ver > SAVE_VERSION:
 		return 2
-	if ver < 1:
+	if ver < MIN_SAVE_VERSION:
 		return 1
 	if not (d.get("owned_cards", null) is Array):
 		return 1
@@ -186,11 +262,22 @@ func load_store() -> bool:
 	last_error = ""
 	read_only_high_version = false
 	recovered_from_backup = false
+	migrated_from_v1 = false
+	deck_warnings.clear()
+	repaired_deck_ids.clear()
 
 	var main_res := _read_and_validate(save_path)
 	var main_status := int(main_res["status"])
 	if main_status == 0:
-		data = normalize_data(main_res["data"] as Dictionary)
+		var meta := normalize_data_with_meta(main_res["data"] as Dictionary)
+		data = meta["data"]
+		migrated_from_v1 = bool(meta["migrated_from_v1"])
+		deck_warnings.clear()
+		for w_v in meta["deck_warnings"]:
+			deck_warnings.append(str(w_v))
+		repaired_deck_ids.clear()
+		for rid_v in meta["repaired_deck_ids"]:
+			repaired_deck_ids.append(str(rid_v))
 		return true
 	if main_status == 2:
 		# 保留未知高版本原文件，禁止直接覆盖
@@ -202,7 +289,15 @@ func load_store() -> bool:
 	# 主档缺失或损坏：尝试读取备份
 	var bak_res := _read_and_validate(backup_path())
 	if int(bak_res["status"]) == 0:
-		data = normalize_data(bak_res["data"] as Dictionary)
+		var bak_meta := normalize_data_with_meta(bak_res["data"] as Dictionary)
+		data = bak_meta["data"]
+		migrated_from_v1 = bool(bak_meta["migrated_from_v1"])
+		deck_warnings.clear()
+		for w_v in bak_meta["deck_warnings"]:
+			deck_warnings.append(str(w_v))
+		repaired_deck_ids.clear()
+		for rid_v in bak_meta["repaired_deck_ids"]:
+			repaired_deck_ids.append(str(rid_v))
 		recovered_from_backup = true
 		if main_status == 1:
 			last_error = "主存档已损坏，已从备份恢复。"
@@ -218,6 +313,11 @@ func snapshot() -> Dictionary:
 
 func vera() -> Dictionary:
 	return data["vera"] as Dictionary
+
+func bridge() -> Dictionary:
+	if not (data.get("bridge", null) is Dictionary):
+		data["bridge"] = AshBridgeScript.make_default_bridge()
+	return data["bridge"] as Dictionary
 
 func has_card(card_id: String) -> bool:
 	return (data.get("owned_cards", []) as Array).has(card_id)
@@ -392,3 +492,96 @@ func save_active_battle(battle_payload: Dictionary) -> bool:
 	var candidate := snapshot()
 	candidate["active_battle"] = battle_payload.duplicate(true)
 	return commit(candidate)
+
+func claim_bridge_victory() -> Dictionary:
+	var candidate := snapshot()
+	if not (candidate.get("bridge", null) is Dictionary):
+		candidate["bridge"] = AshBridgeScript.make_default_bridge()
+	var br: Dictionary = candidate["bridge"]
+	var already_first_win := (candidate["claimed"] as Array).has("bridge.first_win")
+	# 严禁污染维拉剧情及门廊快照 active_battle
+	candidate["bridge_battle"] = null
+	br["won"] = true
+	if not already_first_win:
+		_append_unique(candidate["claimed"], "bridge.first_win")
+		_append_unique(candidate["owned_cards"], "time_snare")
+		candidate["xp"] = int(candidate.get("xp", 0)) + 60
+		candidate["repair_materials"] = int(candidate.get("repair_materials", 0)) + 1
+	var ok := commit(candidate)
+	return {
+		"ok": ok,
+		"first_win": ok and not already_first_win,
+		"error": last_error,
+	}
+
+func repair_box() -> Dictionary:
+	var cur_rank := clampi(int(data.get("box_rank", 0)), 0, AshBridgeScript.MAX_BOX_RANK)
+	if cur_rank >= AshBridgeScript.MAX_BOX_RANK:
+		return {"ok": false, "error": "牌匣已达最高阶（%d 阶）。" % AshBridgeScript.MAX_BOX_RANK}
+	var cur_mats := maxi(0, int(data.get("repair_materials", 0)))
+	if cur_mats < AshBridgeScript.REPAIR_MATERIAL_COST:
+		return {"ok": false, "error": "修复材料不足（需要 %d 份，当前 %d 份）。" % [AshBridgeScript.REPAIR_MATERIAL_COST, cur_mats]}
+	var candidate := snapshot()
+	candidate["repair_materials"] = cur_mats - AshBridgeScript.REPAIR_MATERIAL_COST
+	candidate["box_rank"] = cur_rank + 1
+	var ok := commit(candidate)
+	return {"ok": ok, "error": last_error}
+
+func save_bridge_battle(battle_payload: Dictionary) -> bool:
+	var candidate := snapshot()
+	candidate["bridge_battle"] = battle_payload.duplicate(true)
+	return commit(candidate)
+
+func clear_bridge_battle() -> bool:
+	var candidate := snapshot()
+	candidate["bridge_battle"] = null
+	return commit(candidate)
+
+# ── 冒险牌组（A/B 双预设，保存与切换均不改动 active_battle）─────────────────
+func active_deck_id() -> String:
+	var did := str(data.get("active_deck", "A"))
+	return did if AdventureDeckScript.deck_id_valid(did) else "A"
+
+func get_deck(deck_id: String) -> Array[String]:
+	return AdventureDeckScript.get_deck_by_id(data, deck_id)
+
+func get_active_deck() -> Array[String]:
+	return AdventureDeckScript.get_active_deck(data)
+
+func save_deck(deck_id: String, cards: Array, set_as_active: bool = false) -> Dictionary:
+	if not AdventureDeckScript.deck_id_valid(deck_id):
+		return {"ok": false, "error": "未知牌组方案：%s" % deck_id}
+	var owned: Array = data.get("owned_cards", [])
+	var vres := AdventureDeckScript.validate_deck(cards, owned)
+	if not bool(vres["ok"]):
+		var errs: Array = vres["errors"]
+		return {"ok": false, "error": str(errs[0]) if not errs.is_empty() else "牌组校验未通过", "errors": errs}
+	var candidate := snapshot()
+	if not (candidate.get("decks", null) is Dictionary):
+		candidate["decks"] = AdventureDeckScript.default_decks()
+	candidate["decks"][deck_id] = (vres["deck"] as Array).duplicate()
+	if set_as_active:
+		candidate["active_deck"] = deck_id
+	var ok := commit(candidate)
+	if ok:
+		repaired_deck_ids.erase(deck_id)
+	return {"ok": ok, "error": last_error}
+
+func set_active_deck(deck_id: String) -> Dictionary:
+	if not AdventureDeckScript.deck_id_valid(deck_id):
+		return {"ok": false, "error": "未知牌组方案：%s" % deck_id}
+	var candidate := snapshot()
+	candidate["active_deck"] = deck_id
+	var ok := commit(candidate)
+	return {"ok": ok, "error": last_error}
+
+func copy_deck(from_id: String, to_id: String) -> Dictionary:
+	if not AdventureDeckScript.deck_id_valid(from_id) or not AdventureDeckScript.deck_id_valid(to_id):
+		return {"ok": false, "error": "未知牌组方案。"}
+	var src := get_deck(from_id)
+	return save_deck(to_id, src, false)
+
+func consume_deck_warnings() -> Array[String]:
+	var out := deck_warnings.duplicate()
+	deck_warnings.clear()
+	return out

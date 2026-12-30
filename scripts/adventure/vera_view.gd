@@ -468,41 +468,32 @@ func _measure_block_heights(blocks: Array) -> Dictionary:
 
 	return {"header_h": header_h, "block_heights": heights, "total_h": total}
 
+func _action_height(style: String) -> float:
+	return 84.0 if style == "primary" else (78.0 if style == "normal" else 66.0)
+
+func _is_link_row(actions: Array) -> bool:
+	return actions.size() > 1 and actions.all(func(a: Dictionary) -> bool: return a.get("style", "normal") == "link")
+
 func _measure_actions_height(actions: Array) -> float:
-	if actions.is_empty():
-		return 0.0
-	var all_links := actions.size() > 1
-	for a_v in actions:
-		if str((a_v as Dictionary).get("style", "normal")) != "link":
-			all_links = false
-			break
-	if all_links:
-		return 64.0
-	var h := 0.0
-	for i in range(actions.size()):
-		var st := str((actions[i] as Dictionary).get("style", "normal"))
-		if st == "primary":
-			h += 82.0
-		elif st == "normal":
-			h += 74.0
-		else:
-			h += 50.0
-		if i < actions.size() - 1:
-			h += 6.0
+	if _is_link_row(actions):
+		return 84.0
+	var h := 6.0 * maxi(0, actions.size() - 1)
+	for action in actions:
+		h += _action_height(str(action.get("style", "normal")))
 	return h
 
 func _compute_layout() -> Dictionary:
 	var vis_top := _screen_rect.position.y + _top_lift
 	var vis_bot := _screen_rect.end.y - _bottom_lift
 	var vis_h := maxf(480.0, vis_bot - vis_top)
-	var header_bar_h := 74.0
+	var header_bar_h := 96.0
 	var actions: Array = _vm.get("actions", [])
 	var blocks: Array = _vm.get("blocks", [])
 	var measured := _measure_block_heights(blocks)
 	var content_h := float(measured["total_h"])
 	var actions_h := _measure_actions_height(actions)
 	var err_h := 56.0 if _write_error_text != "" else 0.0
-	var bot_pad := 28.0
+	var bot_pad := 26.0
 	var actions_top := vis_bot - bot_pad - actions_h
 	var err_top := actions_top - err_h
 
@@ -595,7 +586,7 @@ func _update_sprites_and_layout() -> void:
 				var enter_u := _ease_out_cubic(_person_enter_t)
 				var offset_x := (1.0 - enter_u) * -18.0
 				var cx := VIEW_W * (0.54 if person == "owl" else 0.52) + offset_x
-				var cy := stage_top + stage_h * 0.55
+				var cy := stage_top + stage_h * 0.55 + clampf(136.0 - stage_h * 0.25, 16.0, 62.0)
 				_art_sprite.position = Vector2(cx, cy)
 				_art_sprite.modulate = Color(1.0, 1.0, 1.0, lerpf(0.15, 1.0, enter_u))
 				if _art_mat != null:
@@ -620,7 +611,7 @@ func _draw() -> void:
 	if gear_tex != null:
 		var gh := maxf(VIEW_H * 0.76, _screen_rect.size.y * 0.72)
 		var gw := gh * float(gear_tex.get_width()) / maxf(1.0, float(gear_tex.get_height()))
-		draw_texture_rect(gear_tex, Rect2(VIEW_W * 0.5 - gw * 0.42, _screen_rect.end.y - gh * 0.88, gw, gh), false, Color(1.0, 1.0, 1.0, 0.12))
+		draw_texture_rect(gear_tex, Rect2(VIEW_W * 0.5 - gw * 0.42, _screen_rect.end.y - gh * 0.88, gw, gh), false, Color(1.0, 0.92, 0.84, 0.29))
 
 # ── 舞台装饰层（星盘、暖光、浮尘、红纸带铭牌、翻牌奖励）──────────────────────
 func _draw_stage_decor() -> void:
@@ -635,17 +626,11 @@ func _draw_stage_decor() -> void:
 	var person := str(_vm.get("person", "owl"))
 	var tint: Color = Color(1.0, 0.81, 0.49, 1.0) if _reward_active else ROOM_TINTS.get(room, ROOM_TINTS["library"])
 
-	# 顶部暗幕渐隐，让顶部文字清晰
-	var c0 := Color(0.02, 0.024, 0.035, 0.90)
-	var c1 := Color(0.02, 0.024, 0.035, 0.0)
-	ci.draw_polygon(
-		PackedVector2Array([Vector2(_screen_rect.position.x, stage_top - 40.0), Vector2(_screen_rect.end.x, stage_top - 40.0), Vector2(_screen_rect.end.x, stage_top + 118.0), Vector2(_screen_rect.position.x, stage_top + 118.0)]),
-		PackedColorArray([c0, c0, c1, c1])
-	)
-
 	# 星盘表盘（SVG #dial 矢量化还原）
-	var dial_c := Vector2(VIEW_W * 0.50, stage_top + stage_h * (0.49 if _reward_active else 0.43))
-	var dial_r := minf(VIEW_W * 0.36, stage_h * (0.44 if _reward_active else 0.42))
+	var art_top := stage_top + float(lay["header_bar_h"])
+	var art_h := stage_bottom - art_top
+	var dial_c := Vector2(VIEW_W * 0.5, art_top + art_h * 0.46)
+	var dial_r := minf(VIEW_W * 0.36, art_h * 0.49)
 	_draw_astrolabe_dial(ci, dial_c, dial_r, Color(tint.r, tint.g, tint.b, 0.48))
 
 	# 提灯暖光 + 浮尘
@@ -689,7 +674,7 @@ func _draw_stage_decor() -> void:
 
 	# 奖励翻牌演出：牌背 → 绕局部 Y 轴翻面 → 三眼鹿正面 + 斜向金光
 	if _reward_active:
-		_draw_reward_card_reveal(ci, Vector2(VIEW_W * 0.5, stage_top + stage_h * 0.53), stage_h * 0.76)
+		_draw_reward_card_reveal(ci, Vector2(VIEW_W * 0.5, art_top + art_h * 0.48), art_h * 0.88)
 		return
 
 	# 左下红纸带人物铭牌（旋转 -2°，避开脸与持物）
@@ -1124,6 +1109,16 @@ func _draw_chrome() -> void:
 			scroll_hits.append(h)
 	_hits = scroll_hits
 
+	# 暗幕延伸至物理顶边，金字与人物分层。
+	var c0 := Color(0.045, 0.036, 0.044, 0.88)
+	var c1 := Color(0.02, 0.024, 0.035, 0.0)
+	var fade_y := vis_top + 72.0
+	TarotRenderer.draw_vertical_fade(ci, Rect2(_screen_rect.position, Vector2(_screen_rect.size.x, fade_y - _screen_rect.position.y)), Color(c0, 0.32), c0)
+	ci.draw_polygon(
+		PackedVector2Array([Vector2(_screen_rect.position.x, fade_y), Vector2(_screen_rect.end.x, fade_y), Vector2(_screen_rect.end.x, fade_y + 48), Vector2(_screen_rect.position.x, fade_y + 48)]),
+		PackedColorArray([c0, c0, c1, c1])
+	)
+
 	# 细金线外框 + 四角角花（SVG #corner）
 	var rim := 12.0
 	var edge_r := Rect2(rim, vis_top + rim, VIEW_W - rim * 2.0, (vis_bot - vis_top) - rim * 2.0)
@@ -1134,44 +1129,34 @@ func _draw_chrome() -> void:
 	_draw_corner_flourish(ci, Vector2(edge_r.position.x, edge_r.end.y), 1.0, -1.0)
 	_draw_corner_flourish(ci, edge_r.end, -1.0, -1.0)
 
-	# 顶部栏：星芒徽章 + 灰雾之上 | 书本图标 + 状态 | 返回残章
-	var hy := vis_top + 42.0
-	_draw_brand_crest(ci, Vector2(54.0, hy), 20.0)
-	_draw_left_text(ci, _f_title, Vector2(84.0, hy + 9.0), "灰雾之上", 26, Color("ffe5ae"))
-
-	var back_r := Rect2(VIEW_W - 150.0, hy - 26.0, 122.0, 52.0)
-	var back_hov := (_hover_id == "header_back" or _press_id == "header_back")
-	# 返回箭头 + 返回残章
-	var ic_c := Vector2(back_r.position.x + 12.0, hy)
-	ci.draw_polyline(PackedVector2Array([ic_c + Vector2(6, -8), ic_c + Vector2(-4, 0), ic_c + Vector2(6, 8)]), COL_GOLD_BRIGHT if back_hov else COL_GOLD, 2.2, true)
-	_draw_left_text(ci, _f_bold, Vector2(back_r.position.x + 25.0, hy + 8.0), "返回残章", 21, COL_GOLD_BRIGHT if back_hov else Color("e6d3b3"))
-	_hits.append({
-		"id": "header_back",
-		"rect": back_r,
-		"payload": {"action": "return_chronicle"},
-		"in_scroll": false,
-	})
-
-	var sep_x := back_r.position.x - 10.0
-	ci.draw_line(Vector2(sep_x, hy - 12.0), Vector2(sep_x, hy + 12.0), COL_LINE, 1.4)
-
+	var hy := vis_top + 55.0
+	var back_hov := _hover_id == "header_back" or _press_id == "header_back"
+	var back_r := TarotRenderer.draw_page_back(ci, _f_bold, hy, "返回残章", back_hov)
+	_hits.append({"id": "header_back", "rect": back_r, "payload": {"action": "return_chronicle"}, "in_scroll": false})
+	_draw_brand_crest(ci, Vector2(296.0, hy), 18.0)
+	TarotRenderer.draw_text_heavy_fit(ci, _f_title, Vector2(383, hy), "灰雾之上", 146, 28, Color("ffe5ae"), 24, 0.0)
 	var st_txt := str(_vm.get("status_text", "线索 0 / 2"))
-	var st_w := _f_bold.get_string_size(st_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 21).x
-	var st_x := sep_x - 10.0 - st_w
-	_draw_book_icon(ci, Vector2(st_x - 16.0, hy), 10.0, COL_GOLD)
-	_draw_left_text(ci, _f_bold, Vector2(st_x, hy + 8.0), st_txt, 21, Color("e7c88c"))
+	var st_w := minf(154.0, _f_bold.get_string_size(st_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x)
+	var st_x := VIEW_W - 48.0 - st_w
+	_draw_book_icon(ci, Vector2(st_x - 20.0, hy), 11.0, COL_GOLD)
+	TarotRenderer.draw_text_fit(ci, _f_bold, Vector2(st_x + st_w * 0.5, hy), st_txt, st_w, 22, Color("edd09a"), 17, 0.8)
+	TarotRenderer.draw_page_rule(ci, vis_top + float(lay["header_bar_h"]))
 
-	# 极短屏滚动提示
+	# 右侧贴边细滚动条与底部小箭头（不压住正文和暗牌提示文字）
 	if _scroll_max > 1.0:
-		var clip_bot := _content_clip_rect.end.y
+		var track_x := VIEW_W - 22.0
+		var track_top := _content_clip_rect.position.y + 8.0
+		var track_h := maxf(32.0, _content_clip_rect.size.y - 26.0)
+		var total_h := maxf(_content_clip_rect.size.y + _scroll_max, 1.0)
+		var thumb_h := clampf(track_h * (_content_clip_rect.size.y / total_h), 26.0, track_h)
+		var scroll_u := clampf(_scroll_y / _scroll_max, 0.0, 1.0)
+		var thumb_y := track_top + (track_h - thumb_h) * scroll_u
+		ci.draw_rect(Rect2(track_x, track_top, 4.0, track_h), Color(COL_GOLD.r, COL_GOLD.g, COL_GOLD.b, 0.16), true)
+		ci.draw_rect(Rect2(track_x, thumb_y, 4.0, thumb_h), Color(COL_GOLD.r, COL_GOLD.g, COL_GOLD.b, 0.72), true)
 		if _scroll_y < _scroll_max - 2.0:
-			var sc_f0 := Color(COL_BG_DARK.r, COL_BG_DARK.g, COL_BG_DARK.b, 0.0)
-			var sc_f1 := Color(COL_BG_DARK.r, COL_BG_DARK.g, COL_BG_DARK.b, 0.88)
-			ci.draw_polygon(
-				PackedVector2Array([Vector2(24, clip_bot - 36.0), Vector2(VIEW_W - 24, clip_bot - 36.0), Vector2(VIEW_W - 24, clip_bot), Vector2(24, clip_bot)]),
-				PackedColorArray([sc_f0, sc_f0, sc_f1, sc_f1])
-			)
-			TarotRenderer.draw_text_fit(ci, _f_body, Vector2(VIEW_W * 0.5, clip_bot - 12.0), "↓ 向下滑动查看", 220.0, 18, Color(COL_GOLD, 0.82), 14, 0.5)
+			var ax := track_x + 2.0
+			var ay := track_top + track_h + 9.0
+			ci.draw_polyline(PackedVector2Array([Vector2(ax - 5.0, ay - 3.0), Vector2(ax, ay + 2.0), Vector2(ax + 5.0, ay - 3.0)]), Color(COL_GOLD, 0.85), 1.8, true)
 
 	# 写盘失败重试条
 	if _write_error_text != "":
@@ -1192,17 +1177,12 @@ func _draw_chrome() -> void:
 
 	# 底部固定操作区
 	var actions: Array = _vm.get("actions", [])
-	var all_links := actions.size() > 1
-	for a_v in actions:
-		if str((a_v as Dictionary).get("style", "normal")) != "link":
-			all_links = false
-			break
-	if all_links:
-		ci.draw_line(Vector2(48.0, actions_top + 2.0), Vector2(VIEW_W - 48.0, actions_top + 2.0), COL_LINE, 1.4)
+	if _is_link_row(actions):
+		TarotRenderer.draw_page_rule(ci, actions_top + 1.0)
 		var cell_w := (VIEW_W - 72.0) / float(actions.size())
 		for i in range(actions.size()):
 			var a: Dictionary = actions[i]
-			var ar := Rect2(36.0 + float(i) * cell_w, actions_top + 6.0, cell_w, 56.0)
+			var ar := Rect2(36.0 + float(i) * cell_w, actions_top + 4.0, cell_w, 80.0)
 			var btn_key := "act_%s_%d" % [str(a["id"]), i]
 			var is_p := (_press_id == btn_key)
 			TarotRenderer.draw_text_fit(ci, _f_bold, ar.get_center() + Vector2(0.0, 2.0 if is_p else 0.0), str(a["label"]), cell_w - 16.0, 23, COL_GOLD_BRIGHT if is_p else Color("d8c7a9"), 18, 0.8)
@@ -1223,7 +1203,7 @@ func _draw_chrome() -> void:
 			var is_p := (_press_id == btn_key)
 			var is_hov := (_hover_id == btn_key)
 			var bw := 608.0
-			var bh := 82.0 if st == "primary" else (74.0 if st == "normal" else 50.0)
+			var bh := _action_height(st)
 			var br := Rect2((VIEW_W - bw) * 0.5, ay, bw, bh)
 			if st == "primary" or st == "normal":
 				var sc := 0.965 if is_p else 1.0
@@ -1259,14 +1239,14 @@ func _draw_chrome() -> void:
 
 	# 「重读本章」低干扰入口（位于非 opening 节点且不干扰底部主操作）
 	if bool(_vm.get("show_reread", false)):
-		var rr := Rect2(VIEW_W - 148.0, vis_top + 78.0, 118.0, 34.0)
+		var rr := Rect2(VIEW_W - 160.0, vis_top + 110.0, 124.0, 46.0)
 		var r_hov := (_hover_id == "reread_btn" or _press_id == "reread_btn")
 		ci.draw_rect(rr, Color(0.08, 0.07, 0.06, 0.64), true)
 		ci.draw_rect(rr, Color(COL_GOLD.r, COL_GOLD.g, COL_GOLD.b, 0.60 if r_hov else 0.36), false, 1.2)
-		TarotRenderer.draw_text_fit(ci, _f_bold, rr.get_center(), "重读本章", 104.0, 18, COL_GOLD_BRIGHT if r_hov else COL_FAINT, 15, 0.0)
+		TarotRenderer.draw_text_fit(ci, _f_bold, rr.get_center(), "重读本章", 104.0, 20, COL_GOLD_BRIGHT if r_hov else COL_FAINT, 15, 0.0)
 		_hits.append({
 			"id": "reread_btn",
-			"rect": rr,
+			"rect": rr.grow_individual(10, 12, 10, 12),
 			"payload": {"action": "reread"},
 			"in_scroll": false,
 		})
@@ -1386,7 +1366,7 @@ func handle_proofread_click(pos: Vector2) -> String:
 
 # ── 矢量化纹样绘制（角花 / 分隔纹 / 星盘 / 徽章 / 书本）──────────────────────
 func _draw_corner_flourish(ci: CanvasItem, origin: Vector2, sx: float, sy: float) -> void:
-	var s := 0.80
+	var s := 0.65
 	ci.draw_set_transform(origin, 0.0, Vector2(sx * s, sy * s))
 	var col := Color(0.78, 0.62, 0.38, 0.92)
 	ci.draw_polyline(PackedVector2Array([Vector2(2, 100), Vector2(2, 2), Vector2(100, 2)]), col, 2.0, true)

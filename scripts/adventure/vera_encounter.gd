@@ -4,6 +4,8 @@ extends RefCounted
 ## 旧约门廊双波遭遇战规则模块（与主战斗系统共用棋盘、技能与伤害管线）
 ## 负责验牌、独立牌表副本、第二波末三只猎犬调度、真实追射判定与「校勘」换序。
 
+const AdventureDeckScript = preload("res://scripts/adventure/adventure_deck.gd")
+const AshBridgeScript = preload("res://scripts/adventure/ash_bridge.gd")
 const VeraStory = preload("res://scripts/adventure/vera_story.gd")
 const BATTLE_ID := "vera_gate"
 const MAX_WAVES := 2
@@ -12,66 +14,45 @@ const STARTING_MANA := 8
 const BASE_MANA_PER_WAVE := 6
 
 static func build_verified_deck(save_data: Dictionary) -> Dictionary:
+	## 统一通过 AdventureDeck 构建并校验当前出战牌组（A/B）。
+	## 若校验失败，保留 valid=false 与具体 errors 阻止非法方案直接出战。
 	var owned: Array = save_data.get("owned_cards", [])
-	var v: Dictionary = save_data.get("vera", {})
-	var raw_slot := int(v.get("replace_slot", -1))
+	var active_id := str(save_data.get("active_deck", "A"))
+	if not AdventureDeckScript.deck_id_valid(active_id):
+		active_id = "A"
+	var deck := AdventureDeckScript.get_active_deck(save_data)
+	var vres := AdventureDeckScript.validate_deck(deck, owned, STARTING_MANA)
 	var warnings: Array[String] = []
-	var slot := raw_slot
-
-	if slot < -1 or slot > 3:
-		warnings.append("起手替换槽位异常，已回退默认起手。")
-		slot = -1
-	if slot >= 0 and not owned.has("stag"):
-		warnings.append("尚未拥有三眼鹿，已回退默认起手。")
-		slot = -1
-
-	var opening: Array[String] = VeraStory.DEFAULT_HAND.duplicate()
-	if slot >= 0:
-		opening[slot] = "stag"
-
-	var reserve: Array[String] = VeraStory.RESERVE_DECK.duplicate()
-
-	# 校验：全部为已拥有基础 ID、每种最多两张、起手 4 + 后备 12、起手至少一个守卫
-	var counts: Dictionary = {}
-	var unit_in_hand := 0
-	var valid := (opening.size() == 4 and reserve.size() == 12)
-	for cid in opening:
-		var bid := CardData.base_card_id(cid)
-		if bid != cid or not owned.has(bid) or not CardData.CARDS.has(bid):
-			valid = false
-			break
-		counts[bid] = int(counts.get(bid, 0)) + 1
-		if int(counts[bid]) > 2:
-			valid = false
-			break
-		if int(CardData.CARDS[bid].get("type", -1)) == CardData.CardType.UNIT:
-			unit_in_hand += 1
-	if valid and unit_in_hand < 1:
-		valid = false
-	if valid:
-		for cid in reserve:
-			var bid := CardData.base_card_id(cid)
-			if bid != cid or not owned.has(bid) or not CardData.CARDS.has(bid):
-				valid = false
-				break
-			counts[bid] = int(counts.get(bid, 0)) + 1
-			if int(counts[bid]) > 2:
-				valid = false
-				break
-
+	var errors: Array[String] = []
+	for e_v in vres["errors"]:
+		errors.append(str(e_v))
+	var valid := bool(vres["ok"])
 	if not valid:
-		warnings.append("编队校验失败，已安全回退默认起手。")
-		opening = VeraStory.DEFAULT_HAND.duplicate()
-		reserve = VeraStory.RESERVE_DECK.duplicate()
-		slot = -1
-
-	var has_owl_and_stag := owned.has("stag") and owned.has("owl") and (opening.has("owl") or reserve.has("owl")) and (opening.has("stag") or reserve.has("stag"))
+		for e in errors:
+			warnings.append(e)
+	var parts := AdventureDeckScript.split_deck(deck)
+	var opening: Array[String] = []
+	for c_v in parts["opening"]:
+		opening.append(str(c_v))
+	var reserve: Array[String] = []
+	for c_v in parts["reserve"]:
+		reserve.append(str(c_v))
+	var hints := AdventureDeckScript.analyze_deck_hints(deck, save_data, false)
+	var stag_slot := -1
+	for i in range(opening.size()):
+		if opening[i] == "stag":
+			stag_slot = i
+			break
 	return {
+		"valid": valid,
+		"deck_id": active_id,
+		"deck": deck.duplicate(),
 		"opening_hand": opening,
 		"reserve": reserve,
-		"replace_slot": slot,
+		"replace_slot": stag_slot,
+		"errors": errors,
 		"warnings": warnings,
-		"has_owl_and_stag": has_owl_and_stag,
+		"has_owl_and_stag": bool(hints["has_owl_and_stag"]),
 	}
 
 static func get_gate_wave_enemies(wave_num: int) -> Array[Dictionary]:
@@ -93,6 +74,9 @@ static func get_gate_wave_enemies(wave_num: int) -> Array[Dictionary]:
 				out[a][k] = out[b].get(k)
 				out[b][k] = tmp
 	return out
+
+static func entry_stats(save_data: Dictionary) -> Dictionary:
+	return AshBridgeScript.stats(save_data)
 
 static func wave_preview_text(wave_num: int) -> String:
 	if wave_num == 2:

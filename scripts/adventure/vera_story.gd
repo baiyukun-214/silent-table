@@ -4,6 +4,9 @@ extends RefCounted
 ## 《被划去的名字》纯剧情脚本、状态机与回访规则模块（零 UI / Node 依赖）
 ## 内容与 ID 严格对照 docs/VERA_LEDGER_GODOT_IMPLEMENTATION.md 及 docs/vera-ledger.html。
 
+const AdventureDeckScript = preload("res://scripts/adventure/adventure_deck.gd")
+const AshBridgeScript = preload("res://scripts/adventure/ash_bridge.gd")
+
 const DEFAULT_HAND: Array[String] = ["owl", "wolf", "eagle", "spike_trap"]
 const RESERVE_DECK: Array[String] = [
 	"owl", "wolf", "eagle",
@@ -49,9 +52,10 @@ static func resolve_entry_summary(save_data: Dictionary) -> Dictionary:
 	var archived := bool(v.get("archived", false))
 
 	if has_active_battle:
+		var ab_wave := clampi(int((ab as Dictionary).get("wave", 1)), 1, 2)
 		return {
-			"badge": "继续布阵",
-			"detail": "旧约门廊 · 可续战或重配",
+			"badge": "继续第 %d 波" % ab_wave,
+			"detail": "旧约门廊 · 沿用上次出战牌组",
 			"entry_node": "battle_resume",
 			"accent": "gold",
 		}
@@ -99,13 +103,12 @@ static func resolve_entry_summary(save_data: Dictionary) -> Dictionary:
 	}
 
 static func opening_hand_for(save_data: Dictionary) -> Array[String]:
-	var cards: Array[String] = DEFAULT_HAND.duplicate()
-	var owned: Array = save_data.get("owned_cards", [])
-	var v: Dictionary = save_data.get("vera", {})
-	var slot := int(v.get("replace_slot", -1))
-	if owned.has("stag") and slot >= 0 and slot < 4:
-		cards[slot] = "stag"
-	return cards
+	var full_deck := AdventureDeckScript.get_active_deck(save_data)
+	var parts := AdventureDeckScript.split_deck(full_deck)
+	var out: Array[String] = []
+	for item in parts["opening"]:
+		out.append(str(item))
+	return out
 
 static func status_header_text(save_data: Dictionary) -> String:
 	var v: Dictionary = save_data.get("vera", {})
@@ -321,6 +324,7 @@ static func build_view_model(save_data: Dictionary, transient: Dictionary = {}) 
 			]
 			vm["actions"] = [
 				{"id": "to_prepare", "label": "将三眼鹿收入牌组，前往门廊", "style": "primary"},
+				{"id": "open_deck_editor_echo", "label": "试试星轨回响（预览差异）", "style": "normal"},
 				{"id": "to_clue", "label": "比对两张牌背", "style": "link"},
 			]
 
@@ -341,49 +345,54 @@ static func build_view_model(save_data: Dictionary, transient: Dictionary = {}) 
 			]
 
 		"prepare":
+			var active_id := str(save_data.get("active_deck", "A"))
+			if not AdventureDeckScript.deck_id_valid(active_id):
+				active_id = "A"
+			var full_deck := AdventureDeckScript.get_active_deck(save_data)
 			var cards := opening_hand_for(save_data)
-			var slot := int(v.get("replace_slot", -1))
-			var has_owl := cards.has("owl")
-			var has_stag_hand := cards.has("stag")
-			var has_trap := cards.has("spike_trap")
-			var can_fuse_prophet := has_owl and has_stag_hand
+			var deck_val := AdventureDeckScript.validate_deck(full_deck, owned)
+			var deck_ok := bool(deck_val["ok"])
+			var hints := AdventureDeckScript.analyze_deck_hints(full_deck, save_data, false)
+			var slot := -1
+			for si in range(mini(4, cards.size())):
+				if cards[si] == "stag":
+					slot = si
+					break
+			var open_cost := int(hints["opening_cost"])
+			var ab_wave := 1
+			if has_active_battle:
+				ab_wave = clampi(int((ab as Dictionary).get("wave", 1)), 1, 2)
 			vm["person"] = "stag" if has_stag else "owl"
 			vm["part"] = 3
-			vm["area"] = "备战"
+			vm["area"] = "备战 · 牌组 %s" % active_id
 			vm["section"] = "旧约门廊"
 			vm["title"] = "我的起手牌"
 			var desc := "账簿留在了禁书室。今晚，先带熟悉的守卫去守门。"
 			if has_stag:
-				desc = "再点选中的牌可撤回，也可以改换另一张。" if slot >= 0 else "点一张起手牌，用新获得的三眼鹿换下它。也可以保留原阵容。"
-			var tip := "夜枭与三眼鹿可以融合出星界先知。" if can_fuse_prophet else "霜狼与雷鹰可以融合出风暴天鹰。"
-			if has_stag:
-				var missing: Array[String] = []
-				if not has_owl:
-					missing.append("夜枭")
-				if not has_trap:
-					missing.append("尖刺阵")
-				if not missing.is_empty():
-					tip += " 起手缺少" + "与".join(PackedStringArray(missing)) + "（可在后续抽到）。"
-				if bool(v.get("echo_unlocked", false)) and can_fuse_prophet:
-					tip += " 本场已自动装备「校勘」。"
-			var saved_hint: String = ("已保存 · 换下" + str(CARD_NAMES.get(DEFAULT_HAND[slot], ""))) if (has_stag and slot >= 0) else "已保存 · 默认起手"
+				desc = "点起手牌可快捷换入或撤销三眼鹿（仅改当前方案 %s 该槽）。更多编队请点「编辑牌组」。" % active_id
+			var summary_lines := AdventureDeckScript.format_summary_lines(full_deck, save_data, false)
+			var tip := "\n".join(summary_lines)
+			if not deck_ok:
+				var errs: Array = deck_val["errors"]
+				tip = "当前牌组校验未通过：" + (str(errs[0]) if not errs.is_empty() else "请重新编辑。")
+			var growth_stats := AshBridgeScript.stats(save_data)
+			var saved_hint := "方案 %s · 灵气 %d · 战力 %d" % [active_id, open_cost, int(growth_stats["power"])]
 			vm["blocks"] = [
 				{"type": "para", "text": desc},
 				{"type": "cards", "cards": cards, "editable": has_stag, "selected_slot": slot},
-				{"type": "row", "left": "灵气 8", "right": "起手 4 / 4 · " + saved_hint},
+				{"type": "row", "left": "开局灵气 8", "right": "起手 4/4 · " + saved_hint},
 				{"type": "note", "text": tip},
 			]
 			var acts_p: Array = []
 			if has_active_battle:
-				acts_p.append({"id": "resume_battle", "label": "继续当前门廊布阵", "style": "primary"})
-				acts_p.append({"id": "start_gate", "label": "重新配牌开战（重置本次尝试）", "style": "normal"})
+				acts_p.append({"id": "resume_battle", "label": "继续第 %d 波 · 沿用上次出战牌组" % ab_wave, "style": "primary"})
+				acts_p.append({"id": "start_gate", "label": "用当前牌组重新挑战", "style": "normal"})
 			else:
-				acts_p.append({"id": "start_gate", "label": "带这四张牌出战", "style": "primary"})
-			if has_stag and slot != 2:
-				acts_p.append({"id": "recommend_slot", "label": "推荐搭配（换下雷鹰）", "style": "normal"})
+				acts_p.append({"id": "start_gate", "label": "带当前牌组（%s）出战" % active_id, "style": "primary"})
+			acts_p.append({"id": "open_deck_editor", "label": "编辑牌组", "style": "normal"})
 			if has_stag:
+				acts_p.append({"id": "open_deck_editor_echo", "label": "试试星轨回响（预览差异）", "style": "link"})
 				acts_p.append({"id": "to_clue", "label": "比对两张牌背", "style": "link"})
-				acts_p.append({"id": "to_opening", "label": "回查账簿", "style": "link"})
 			else:
 				acts_p.append({"id": "to_opening", "label": "回禁书室翻开账簿", "style": "link"})
 			vm["actions"] = acts_p
@@ -583,15 +592,64 @@ static func apply_action(save_data: Dictionary, action_id: String, payload: Dict
 			if owned.has("stag"):
 				var slot := int(payload.get("slot", -1))
 				if slot >= 0 and slot <= 3:
-					var cur_slot := int(v.get("replace_slot", -1))
-					v["replace_slot"] = -1 if cur_slot == slot else slot
-					dirty = true
-					events.append("slot_changed")
+					var active_id := str(candidate.get("active_deck", "A"))
+					if not AdventureDeckScript.deck_id_valid(active_id):
+						active_id = "A"
+					if not (candidate.get("decks", null) is Dictionary):
+						candidate["decks"] = AdventureDeckScript.default_decks()
+					var cur_deck: Array[String] = AdventureDeckScript.get_deck_by_id(candidate, active_id)
+					var prev_card := ""
+					var prev_map: Variant = v.get("stag_undo_card", {})
+					var undo_key := "%s:%d" % [active_id, slot]
+					if prev_map is Dictionary and (prev_map as Dictionary).has(undo_key):
+						prev_card = str((prev_map as Dictionary)[undo_key])
+					elif slot < DEFAULT_HAND.size() and DEFAULT_HAND[slot] != "stag":
+						prev_card = DEFAULT_HAND[slot]
+					var qres := AdventureDeckScript.apply_quick_stag_slot(cur_deck, owned, slot, prev_card)
+					if bool(qres["ok"]) and bool(qres["changed"]):
+						var new_map: Dictionary = (prev_map as Dictionary).duplicate(true) if prev_map is Dictionary else {}
+						if bool(qres["reverted"]):
+							new_map.erase(undo_key)
+							v["replace_slot"] = -1
+						else:
+							new_map[undo_key] = str(qres["previous"])
+							v["replace_slot"] = slot
+						v["stag_undo_card"] = new_map
+						candidate["decks"][active_id] = qres["deck"]
+						candidate["active_deck"] = active_id
+						dirty = true
+						events.append("slot_changed")
+					elif not bool(qres["ok"]):
+						events.append("slot_rejected:" + str(qres["reason"]))
 		"recommend_slot":
 			if owned.has("stag"):
-				v["replace_slot"] = 2 # 换下雷鹰，保留夜枭与尖刺阵
-				dirty = true
-				events.append("slot_changed")
+				# 兼容旧操作 ID：仅修改当前方案的第 3 格（槽位 2）为三眼鹿，遵守两张上限且不重置其他 15 张
+				var active_id_r := str(candidate.get("active_deck", "A"))
+				if not AdventureDeckScript.deck_id_valid(active_id_r):
+					active_id_r = "A"
+				if not (candidate.get("decks", null) is Dictionary):
+					candidate["decks"] = AdventureDeckScript.default_decks()
+				var cur_deck_r: Array[String] = AdventureDeckScript.get_deck_by_id(candidate, active_id_r)
+				var qres_r := AdventureDeckScript.apply_quick_stag_slot(cur_deck_r, owned, 2, "")
+				if bool(qres_r["ok"]):
+					if bool(qres_r["changed"]):
+						var prev_map_r: Variant = v.get("stag_undo_card", {})
+						var new_map_r: Dictionary = (prev_map_r as Dictionary).duplicate(true) if prev_map_r is Dictionary else {}
+						new_map_r["%s:2" % active_id_r] = str(qres_r["previous"])
+						v["stag_undo_card"] = new_map_r
+					v["replace_slot"] = 2
+					candidate["decks"][active_id_r] = qres_r["deck"]
+					candidate["active_deck"] = active_id_r
+					dirty = true
+					events.append("slot_changed")
+				else:
+					events.append("slot_rejected:" + str(qres_r["reason"]))
+		"open_deck_editor":
+			events.append("open_deck_editor")
+			return {"candidate": candidate, "dirty": false, "events": events}
+		"open_deck_editor_echo":
+			events.append("open_deck_editor_echo")
+			return {"candidate": candidate, "dirty": false, "events": events}
 		"start_gate":
 			events.append("start_gate")
 			return {"candidate": candidate, "dirty": false, "events": events}

@@ -123,7 +123,7 @@ const AI_PROFILES: Array[Dictionary] = [
 ]
 
 # 按钮布局（左圆「重选」、中排「表情/引导/提示」铭牌、右大圆「出牌」带冷却进度弧）
-const BTN_BACK := Rect2(20.0, 32.0, 52.0, 52.0)
+const BTN_BACK := Rect2(10.0, 17.0, 82.0, 82.0)
 const BTN_CONFIRM := Rect2(449, 1160, 246, 87)
 const BTN_CLEAR_SEL := Rect2(18.0, 1142.0, 96.0, 96.0)
 const BTN_EMOTE := Rect2(142.0, 1162.0, 120.0, 56.0)
@@ -188,6 +188,7 @@ var transition_flash: float = 0.0
 var launch_banner_t: float = 0.0
 var finish_celebrate_t: float = 0.0
 var finish_celebrate_rank: int = 1
+var _screen_rect := Rect2(0, 0, VIEW_W, VIEW_H)
 var screen_flash_t: float = 0.0
 var screen_flash_col: Color = CardData.COL_GOLD_BRIGHT
 var mount_lock_t: float = 0.0
@@ -2574,9 +2575,11 @@ func handle_click(pos: Vector2, sfx_node: Node = null, top_safe_lift: float = 0.
 
 # ── 主渲染入口 ────────────────────────────────────────────────────────────────
 func draw(ci: CanvasItem, font: Font, hover_pos: Vector2, vfx_node: RefCounted = null, top_safe_lift: float = 0.0, nav_bottom_y: float = VIEW_H, screen_rect: Rect2 = Rect2(0.0, 0.0, VIEW_W, VIEW_H)) -> void:
+	_screen_rect = screen_rect
 	var f: Font = _font_ui if _font_ui != null else font
 	if state == SubState.LOBBY:
 		_draw_lobby(ci, f, hover_pos, vfx_node, top_safe_lift, nav_bottom_y, screen_rect)
+		TarotRenderer.draw_round_tool(ci, _shifted_rect(BTN_BACK, top_safe_lift), "back")
 		return
 	elif state == SubState.RACING:
 		_draw_racing(ci, f, hover_pos, vfx_node, top_safe_lift)
@@ -2587,12 +2590,7 @@ func draw(ci: CanvasItem, font: Font, hover_pos: Vector2, vfx_node: RefCounted =
 	else:
 		_draw_final_result(ci, f, hover_pos, vfx_node, top_safe_lift)
 
-	var back := _shifted_rect(BTN_BACK, top_safe_lift)
-	UI.art(ci, UI.MEDAL, back.grow(5))
-	var center := back.get_center()
-	ci.draw_line(center + Vector2(13, 0), center - Vector2(13, 0), UI.GOLD, 3.0, true)
-	for dy in [-12, 12]:
-		ci.draw_line(center - Vector2(13, 0), center + Vector2(0, dy), UI.GOLD, 3.0, true)
+	TarotRenderer.draw_round_tool(ci, _shifted_rect(BTN_BACK, top_safe_lift), "back")
 
 	if emote_drawer_open and (state == SubState.MOUNT_PICK or state == SubState.RACING):
 		for ei in range(EMOTE_LIST.size()):
@@ -2623,12 +2621,12 @@ func draw(ci: CanvasItem, font: Font, hover_pos: Vector2, vfx_node: RefCounted =
 	if screen_flash_t > 0.0:
 		var sf := clampf(screen_flash_t / 0.28, 0.0, 1.0)
 		var sc_col := screen_flash_col
-		ci.draw_rect(Rect2(0.0, 0.0, VIEW_W, VIEW_H), Color(sc_col.r, sc_col.g, sc_col.b, sf * 0.14), true)
+		ci.draw_rect(_screen_rect, Color(sc_col.r, sc_col.g, sc_col.b, sf * 0.14), true)
 
 	# 阶段切换柔和暗金星幕淡出（告别一帧硬切）
 	if transition_flash > 0.01:
 		var tf := clampf(transition_flash, 0.0, 1.0)
-		ci.draw_rect(Rect2(0.0, 0.0, VIEW_W, VIEW_H), Color(0.025, 0.02, 0.016, tf * tf * 0.55), true)
+		ci.draw_rect(_screen_rect, Color(0.025, 0.02, 0.016, tf * tf * 0.55), true)
 		UI.glow(ci, Vector2(VIEW_W * 0.5, VIEW_H * 0.42), Vector2(620, 540), Color(PLATE_GOLD, tf * 0.12))
 
 func _lobby_omen_rect(oi: int, top_safe_lift: float) -> Rect2:
@@ -2917,20 +2915,12 @@ func _draw_lobby(ci: CanvasItem, font: Font, hover_pos: Vector2, vfx_node: RefCo
 	var tex_cta := TarotRenderer.get_tex("res://assets/ui/ui_torn_parchment_cta.png")
 
 	# 1. 深渊曜石钟表星盘底图（全面屏边到边填充，避免真机上下留黑边）
-	ci.draw_rect(screen_rect.grow(16.0), TarotRenderer.DS_OBSIDIAN, true)
-	if tex_bg != null:
-		if screen_rect.size.y > VIEW_H + 2.0:
-			TarotRenderer.draw_tex_aspect_fill(ci, tex_bg, screen_rect.grow(4.0), Color(0.72, 0.70, 0.68, 1.0))
-		ci.draw_texture_rect(tex_bg, Rect2(0.0, 0.0, VIEW_W, VIEW_H), false, Color(0.84, 0.82, 0.80, 1.0))
-	# 上下四角聚光灯压暗，聚焦中央灾厄阶梯与顶底核心元素
-	ci.draw_polygon(
-		PackedVector2Array([Vector2(0, 0), Vector2(VIEW_W, 0), Vector2(VIEW_W, 320), Vector2(0, 320)]),
-		PackedColorArray([Color(0.03, 0.032, 0.04, 0.56), Color(0.03, 0.032, 0.04, 0.56), Color(0.03, 0.032, 0.04, 0.14), Color(0.03, 0.032, 0.04, 0.14)])
-	)
-	ci.draw_polygon(
-		PackedVector2Array([Vector2(0, 320), Vector2(VIEW_W, 320), Vector2(VIEW_W, VIEW_H), Vector2(0, VIEW_H)]),
-		PackedColorArray([Color(0.03, 0.032, 0.04, 0.16), Color(0.03, 0.032, 0.04, 0.16), Color(0.02, 0.022, 0.03, 0.54), Color(0.02, 0.022, 0.03, 0.54)])
-	)
+	TarotRenderer.draw_tex_aspect_fill(ci, tex_bg, screen_rect, Color(0.95, 0.91, 0.89))
+	var ink := Color("090910")
+	TarotRenderer.draw_vertical_fade(ci, Rect2(screen_rect.position, Vector2(screen_rect.size.x, 320.0 - screen_rect.position.y)),
+			Color(ink, 0.14), Color(ink, 0.32))
+	TarotRenderer.draw_vertical_fade(ci, Rect2(screen_rect.position.x, 320, screen_rect.size.x, screen_rect.end.y - 320.0),
+			Color(ink, 0.32), Color(ink, 0.12))
 
 	# 2. 克制古铜齿轮 & 仪表盘星盘刻度装饰细节（不抢前景，强化维多利亚钟表仪轨感）
 	var dial_c := Vector2(VIEW_W * 0.5, 578.0 + top * 0.35)
@@ -3175,8 +3165,8 @@ func _draw_sanctum_backdrop(ci: CanvasItem, vfx_node: RefCounted, dim_alpha: flo
 	if bg == null:
 		bg = TarotRenderer.get_tex("res://assets/ui/title_bg.png")
 	if bg != null:
-		TarotRenderer.draw_tex_aspect_fill(ci, bg, Rect2(0, 0, VIEW_W, VIEW_H), Color(1.06, 1.03, 0.98, 1.0), 0.45, 1.0)
-	ci.draw_rect(Rect2(0, 0, VIEW_W, VIEW_H), Color(0.02, 0.016, 0.014, dim_alpha), true)
+		TarotRenderer.draw_tex_aspect_fill(ci, bg, _screen_rect, Color(1.06, 1.03, 0.98, 1.0), 0.45, 1.0)
+	ci.draw_rect(_screen_rect, Color(0.02, 0.016, 0.014, dim_alpha), true)
 	if vfx_node != null and vfx_node.has_method("draw_background_fx"):
 		vfx_node.draw_background_fx(ci, VIEW_W, VIEW_H, anim_t, 5, 24)
 
@@ -3261,16 +3251,18 @@ func _draw_racing(ci: CanvasItem, font: Font, hover_pos: Vector2, _vfx_node: Ref
 	if track_bg != null:
 		var tw := float(track_bg.get_width())
 		var th := float(track_bg.get_height())
-		var target_asp := VIEW_W / VIEW_H
+		var track_rect := _screen_rect.grow(10.0)
+		track_rect.position += shake_off
+		var target_asp := track_rect.size.aspect()
 		var boost_zoom := 0.075 * boost_vignette + 0.045 * boost_kick_t
 		var win_h := th * (0.80 - boost_zoom)
 		var win_w := minf(tw, win_h * target_asp)
 		win_h = win_w / target_asp
 		var src_x := (tw - win_w) * 0.5
 		var src_y := lerpf(th - win_h, 0.0, prog)
-		ci.draw_texture_rect_region(track_bg, Rect2(shake_off, Vector2(VIEW_W, VIEW_H)), Rect2(src_x, src_y, win_w, win_h), Color(1.06, 1.04, 1.0, 1.0))
+		ci.draw_texture_rect_region(track_bg, track_rect, Rect2(src_x, src_y, win_w, win_h), Color(1.06, 1.04, 1.0, 1.0))
 	else:
-		ci.draw_rect(Rect2(0, 0, VIEW_W, VIEW_H), Color(0.06, 0.09, 0.13, 1.0), true)
+		ci.draw_rect(_screen_rect, Color(0.06, 0.09, 0.13, 1.0), true)
 
 	# 1b. 三层近景高速穿云雾带（制造强烈高空破云俯冲视差！）
 	for cl: Dictionary in sky_clouds:
@@ -4811,7 +4803,7 @@ func _draw_play_circle_btn(ci: CanvasItem, rect: Rect2, combo_valid: bool, play_
 		UI.label(ci, c, "出牌", rad * 1.42, 30, Color("fff4df") if combo_valid else Color(UI.IVORY, 0.72), 900)
 
 func _draw_guide_modal(ci: CanvasItem, font: Font) -> void:
-	ci.draw_rect(Rect2(0, 0, VIEW_W, VIEW_H), Color(0.015, 0.012, 0.01, 0.84), true)
+	ci.draw_rect(_screen_rect, Color(0.015, 0.012, 0.01, 0.84), true)
 	_draw_modal_tablet(ci, GUIDE_TABLET_RECT)
 	# 标题位于石碑顶部红蜡火漆印（底端 y≈264）正下方，庄重不压印
 	TarotRenderer.draw_text_outlined(ci, font, Vector2(VIEW_W * 0.5, 290.0), "星 轨 秘 典", 28, CardData.COL_GOLD_BRIGHT, Color(0.03, 0.02, 0.01, 0.98), 2.4)

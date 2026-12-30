@@ -16,7 +16,7 @@ var _tmp_root := ""
 var _main: Node = null
 
 func _init() -> void:
-	_tmp_root = "/tmp/silent_table_vera_test_%d" % Time.get_ticks_msec()
+	_tmp_root = "/tmp/silent_table_vera_test_%d_%d" % [OS.get_process_id(), Time.get_ticks_msec()]
 	DirAccess.make_dir_recursive_absolute(_tmp_root)
 	var adv_path := _tmp_root.path_join("adventure_save.json")
 	print("=== Vera Ledger Test Suite ===")
@@ -24,9 +24,11 @@ func _init() -> void:
 	print("Isolated test dir = ", _tmp_root)
 	_assert(not _tmp_root.begins_with(OS.get_user_data_dir()), "测试目录与正式 user_data_dir 隔离")
 
-	# 在任何启用存档的节点进入场景树前注入隔离冒险存档路径
+	# 在任何启用存档的节点进入场景树前隔离冒险、十波与 meta 三份档案
 	var main_script: GDScript = load("res://scripts/main.gd")
 	main_script.set("override_adventure_save_path", adv_path)
+	main_script.set("override_run_save_path", _tmp_root.path_join("run_save.json"))
+	main_script.set("override_meta_save_path", _tmp_root.path_join("meta_save.json"))
 
 	_test_a02_a03_a04_pure_story_and_store()
 	_test_a05_deck_verification_and_slots()
@@ -239,22 +241,37 @@ func _test_a10_atomic_backup_and_write_failure() -> void:
 	st_bak.load_store()
 	_assert(st_bak.recovered_from_backup, "A10 坏档自动从 .bak 恢复")
 	_assert(st_bak.has_card("stag"), "A10 备份恢复后仍保留三眼鹿")
-	# 未知高版本保护不覆盖
+	# 未知高版本保护不覆盖（当前版本 +1）
+	var hv_ver := int(AdventureStoreScript.SAVE_VERSION) + 1
 	var hv_path := _tmp_root.path_join("a10_highver/adventure_save.json")
 	DirAccess.make_dir_recursive_absolute(hv_path.get_base_dir())
+	var hv_raw := '{"version":%d,"owned_cards":[],"claimed":[],"bonds":[],"vera":{}}' % hv_ver
 	var fh := FileAccess.open(hv_path, FileAccess.WRITE)
-	fh.store_string('{"version":99,"owned_cards":[],"claimed":[],"bonds":[],"vera":{}}')
+	fh.store_string(hv_raw)
 	fh.close()
 	var st_hv := AdventureStoreScript.new(hv_path)
 	st_hv.load_store()
-	_assert(st_hv.read_only_high_version, "A10 未知高版本进入只读保护")
+	_assert(st_hv.read_only_high_version, "A10 未知高版本 (v%d) 进入只读保护" % hv_ver)
 	_assert(not st_hv.commit(st_hv.snapshot()), "A10 禁止覆盖未知高版本存档")
+	_assert_eq(FileAccess.get_file_as_string(hv_path), hv_raw, "A10 未知高版本原文件内容字节不变")
+
+	# 专项 v1 迁移兼容验证（保留旧版格式可读）
+	var v1_path := _tmp_root.path_join("a10_v1_migrate/adventure_save.json")
+	DirAccess.make_dir_recursive_absolute(v1_path.get_base_dir())
+	var fv1 := FileAccess.open(v1_path, FileAccess.WRITE)
+	fv1.store_string('{"version":1,"owned_cards":["owl","wolf","eagle","knight","stag","spike_trap","chain_fuse","eclipse_mirror","draw_tome","fusion_pact"],"xp":0,"repair_materials":0,"claimed":["vera.stag"],"bonds":[],"vera":{"node":"prepare","replace_slot":2,"first_witness":"vera"},"active_battle":null}')
+	fv1.close()
+	var st_v1 := AdventureStoreScript.new(v1_path)
+	_assert(st_v1.load_store(), "A10 v1 旧档可正常读取迁入")
+	_assert(bool(st_v1.migrated_from_v1), "A10 正确识别 v1 迁移标记")
+	_assert_eq(int(st_v1.data["version"]), int(AdventureStoreScript.SAVE_VERSION), "A10 迁入后版本升级至当前 v2")
+	_assert_eq(str((st_v1.data["decks"]["A"] as Array)[2]), "stag", "A10 v1 replace_slot=2 迁入 A 第 3 格")
 
 func _run_integration_tests() -> void:
 	print("\n--- Integration Tests on main.tscn ---")
 	var st: RefCounted = _main.get("adventure_store")
-	# A11: 准备旧版十波 run_save.json 并记录原始字节，验证整个支线流程不改动一字节
-	var run_save_path := "user://run_save.json"
+	# A11: 准备隔离目录十波 run_save.json 并记录原始字节，验证整个支线流程不改动一字节
+	var run_save_path := _tmp_root.path_join("run_save.json")
 	var run_existed_before := FileAccess.file_exists(run_save_path)
 	var orig_run_bytes := PackedByteArray()
 	if run_existed_before:

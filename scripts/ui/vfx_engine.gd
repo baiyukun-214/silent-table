@@ -1,6 +1,8 @@
 class_name VfxEngine
 extends RefCounted
 
+signal projectile_arrived(enemy: Dictionary, before: Dictionary)
+
 const StrikeArt = preload("res://scripts/ui/strike_art.gd")
 const FxTextures := preload("res://scripts/ui/vfx_textures.gd")
 
@@ -14,6 +16,8 @@ var foes := preload("res://scripts/ui/enemy_motion.gd").new()
 var motes: Array[Dictionary] = []
 var rain_streaks: Array[Dictionary] = []
 var projectiles: Array[Dictionary] = []
+# 接触后只留下最后一小段轨迹，不再持有敌人或命中前的快照。
+var _afterstrokes: Array[Dictionary] = []
 var beams: Array[Dictionary] = []
 var rings: Array[Dictionary] = []
 var sparks: Array[Dictionary] = []
@@ -55,6 +59,7 @@ func _init() -> void:
 func reset(view_w: float, view_h: float) -> void:
 	foes.reset()
 	projectiles.clear()
+	_afterstrokes.clear()
 	beams.clear()
 	rings.clear()
 	sparks.clear()
@@ -132,7 +137,7 @@ func add_shader_beam(from_pos: Vector2, to_pos: Vector2, col: Color, dur: float 
 	if shader_beams.size() > 12:
 		shader_beams.remove_at(0)
 
-func trigger_boss_alert(col_x: float, title: String, sub: String = "") -> void:
+func trigger_boss_alert(col_x: float, title: String, sub: String = "", show_banner: bool = true) -> void:
 	boss_alert_x = col_x
 	boss_alert_title = title
 	boss_alert_sub = sub
@@ -143,7 +148,8 @@ func trigger_boss_alert(col_x: float, title: String, sub: String = "") -> void:
 	add_shockwave(origin, 0.42, 0.54, 0.028, CardData.COL_WAX_LIGHT)
 	add_dissolve_burst(origin, 118.0, CardData.COL_GOLD_BRIGHT, CardData.COL_WAX_LIGHT, 0.56)
 	add_sparks(origin, CardData.COL_WAX_LIGHT, 14, 60.0, 175.0, 0.42)
-	add_banner(title, "", CardData.COL_WAX_LIGHT, 1.55)
+	if show_banner:
+		add_banner(title, "", CardData.COL_WAX_LIGHT, 1.55)
 
 func trigger_boss_phase_warning(pos: Vector2) -> void:
 	boss_phase_pos = pos
@@ -166,9 +172,14 @@ func add_projectile(from: Vector2, to: Vector2, col: Color, dur: float = 0.14, r
 	if terminal and not tracked:
 		add_beam(from, to, col, 0.10, 2.2, false)
 		return
+	# 同一发奥义散射多枚弹体，出手处只画一个金印。
+	var first := true
+	if not projectiles.is_empty():
+		var last := projectiles.back() as Dictionary
+		first = last.a != from or last.t < last.max_t
 	projectiles.append({
 		"target": target, "before": before, "terminal": terminal,
-		"a": from, "b": to, "col": col, "style": style,
+		"a": from, "b": to, "col": col, "style": style, "release": first,
 		"t": dur, "max_t": dur, "r": radius,
 	})
 
@@ -179,6 +190,8 @@ func pending_visual(enemy: Dictionary) -> Dictionary:
 	return {}
 
 func _update_projectiles(delta: float) -> void:
+	if delta <= 0.0:
+		return
 	for i in range(projectiles.size() - 1, -1, -1):
 		var shot := projectiles[i]
 		var enemy: Dictionary = shot.target
@@ -190,7 +203,16 @@ func _update_projectiles(delta: float) -> void:
 		if shot.t > 0.0:
 			continue
 		projectiles.remove_at(i)
+		if not enemy.is_empty():
+			projectile_arrived.emit(enemy, shot.before)
 		var p: Vector2 = shot.b
+		if reduced_motion:
+			# 命中停顿和生命条仍按同一时钟推进，关闭飞散及扩张光圈。
+			continue
+		# 沿最后一段切线收尾，避免曲线毒弹命中时突然折向发射点。
+		_add_afterstroke(StrikeArt.point(shot, 0.73), p, shot.col, 0.088, 2.7)
+		if shot.style == "twin":
+			_add_afterstroke(StrikeArt.point(shot, 0.73, -1.0), p, shot.col, 0.088, 2.7)
 		match shot.style:
 			"ice": add_frost_burst(p, 52, 0.33, (shot.a as Vector2).direction_to(p))
 			"venom", "twin": add_venom_cloud(p, 58 if shot.style == "twin" else 47, 0.40)
@@ -199,11 +221,23 @@ func _update_projectiles(delta: float) -> void:
 			"feather": add_sparks(p, shot.col, 8, 95, 210, 0.26)
 			_: _flare_hit(p, shot.col)
 
+func _add_afterstroke(origin: Vector2, hit: Vector2, col: Color, duration: float, width: float) -> void:
+	if reduced_motion or hit.distance_squared_to(origin) < 64.0:
+		return
+	if _afterstrokes.size() >= 10:
+		_afterstrokes.pop_front()
+	_afterstrokes.append({"a": origin, "b": hit, "col": col, "w": width, "t": duration, "max_t": duration})
+
 # Place the midpoint of the cut on the hit, even outside the caster's own cell.
 func add_melee_strike(uid: String, origin: Vector2, hit: Vector2, tone: Color, scale: float, area: float) -> void:
 	var aim := origin.direction_to(hit)
 	if aim.is_zero_approx():
 		aim = Vector2.UP
+	# 一笔从武器指向落点，近战出手和敌人身上的刃弧接在一起。
+	_add_afterstroke(origin + aim * 9.0, hit, tone, 0.135, 5.6 * scale)
+	if reduced_motion:
+		add_blade_arc(hit - aim * 32.0, aim.angle(), 32.0, tone, 0.17, 1.2)
+		return
 	match uid:
 		"knight":
 			var blade := aim.rotated(-0.42)
@@ -292,11 +326,24 @@ func add_beam(from: Vector2, to: Vector2, col: Color, dur: float = 0.22, width: 
 			return
 	if beams.size() >= 12:
 		beams.pop_front()
+	var bolt := PackedVector2Array([from])
+	if jagged:
+		# 固定电弧骨架，停帧时不抖动，绘制时无需逐帧生成随机数。
+		var distance := from.distance_to(to)
+		var across := from.direction_to(to).orthogonal() * minf(distance * 0.055, 9.5)
+		var steps := clampi(roundi(distance / 25.0), 4, 12)
+		var sign_y := 1.0 if _rng.randf() < 0.5 else -1.0
+		for i in range(1, steps):
+			var progress := (i + _rng.randf_range(-0.29, 0.29)) / steps
+			bolt.append(from.lerp(to, progress) + across * sign_y * _rng.randf_range(0.28, 1.0))
+			sign_y *= -1.0
+	bolt.append(to)
 	beams.append({
 		"a": from, "b": to, "col": col,
-		"t": dur, "max_t": dur, "w": width, "jagged": jagged, "seed": _rng.randi(),
+		"t": dur, "max_t": dur, "w": width, "jagged": jagged, "bolt": bolt,
 	})
-	add_shader_beam(from, to, col, dur, clampf(width * 3.4, 9.0, 18.0), jagged)
+	if not reduced_motion:
+		add_shader_beam(from, to, col, dur, clampf(width * 3.4, 9.0, 18.0), jagged)
 
 func add_ring(pos: Vector2, start_r: float, end_r: float, col: Color, dur: float = 0.34, width: float = 4.0) -> void:
 	rings.append({
@@ -456,8 +503,7 @@ func update(delta: float, real_delta: float, view_w: float, view_h: float) -> vo
 		rs["pos"] = rp
 
 	foes.advance(delta)
-	_update_projectiles(delta)
-	for arr in [beams, rings, decals, pillars, chain_links, slash_arcs, cinder_hits, frost_novas, venom_clouds, arcane_sigils, quake_cracks, ult_sig_fx, shockwaves, dissolve_bursts, shader_beams]:
+	for arr in [beams, _afterstrokes, rings, decals, pillars, chain_links, slash_arcs, cinder_hits, frost_novas, venom_clouds, arcane_sigils, quake_cracks, ult_sig_fx, shockwaves, dissolve_bursts, shader_beams]:
 		for i in range(arr.size() - 1, -1, -1):
 			arr[i]["t"] = float(arr[i]["t"]) - delta
 			if float(arr[i]["t"]) <= 0.0:
@@ -470,6 +516,9 @@ func update(delta: float, real_delta: float, view_w: float, view_h: float) -> vo
 		s["vel"] = s["vel"] * pow(0.08, delta)
 		if float(s["t"]) <= 0.0:
 			sparks.remove_at(i)
+
+	# 本帧刚刚落地的冰片、毒液和余迹从零龄开始，避免重复扣掉飞行帧的时间。
+	_update_projectiles(delta)
 
 	for arr_rt in [banners, chain_stamps]:
 		for i in range(arr_rt.size() - 1, -1, -1):
@@ -593,6 +642,82 @@ func _flare(ci: CanvasItem, p: Vector2, radius: float, tone: Color, alpha: float
 		var half := Vector2.ONE * radius
 		ci.draw_texture_rect(FxTextures.star_flare(), Rect2(p - half, half * 2), false, Color(tone, alpha))
 
+# 双翼小金印在出手瞬间向两边打开，翼尖始终朝着这一次的目标。
+func _draw_release(ci: CanvasItem, source: Vector2, aim: Vector2, tone: Color, u: float) -> void:
+	if reduced_motion or u >= 0.75 or aim.is_zero_approx():
+		return
+	var alpha := 1.0 - smoothstep(0.05, 0.75, u)
+	var across := aim.orthogonal() * (8.0 + 11.0 * (1.0 - alpha))
+	_flare(ci, source, 21.0, tone, alpha)
+	for side in [-1.0, 1.0]:
+		var wing: Vector2 = source + across * side
+		var tip: Vector2 = wing + aim * 8.0
+		var points := PackedVector2Array([source - aim * 7.0, wing - aim * 2.0, tip])
+		ci.draw_polyline(points, Color(CardData.COL_INK, alpha * 0.8), 3.6, true)
+		ci.draw_polyline(points, Color(CardData.COL_GOLD_BRIGHT, alpha), 1.5, true)
+	StrikeArt.facet(ci, source - aim * 6.0, source + aim * 14.0, 4.0, tone, alpha)
+
+func _draw_projectile(ci: CanvasItem, shot: Dictionary, glow: bool) -> void:
+	var u := clampf(1.0 - float(shot.t) / maxf(0.001, shot.max_t), 0.0, 1.0)
+	# 出手较快，临近命中时稍缓，两次绘制共用同一条轨迹。
+	var flight := u * (1.32 - 0.32 * u)
+	var src: Vector2 = shot.a
+	var dst: Vector2 = shot.b
+	var aim := src.direction_to(dst)
+	var tone: Color = shot.col
+	if reduced_motion:
+		if not glow:
+			# 只显示短小的指向箭头，不做分叉、螺旋和残影。
+			var p := src.lerp(dst, u)
+			StrikeArt.facet(ci, p - aim * 15.0, p + aim * 5.0, 4.0, tone, 0.95)
+		return
+	if not glow:
+		if shot.release:
+			_draw_release(ci, src, aim, tone, u)
+		# 冰箭双细棱与羽箭金线。近身时缩短尾迹，避免箭尾穿过守卫。
+		var span := src.distance_to(dst)
+		if shot.style in ["ice", "feather"] and span * flight > 28.0:
+			var head := src.lerp(dst, flight)
+			var reach := minf(84.0, span * flight)
+			var edge := aim.orthogonal() * 5.0
+			if shot.style == "ice":
+				for side in [-1.0, 1.0]:
+					var offset: Vector2 = edge * side
+					StrikeArt.facet(ci, head - aim * reach + offset, head - aim * 15.0 + offset, 1.6, tone, 0.72)
+			else:
+				var base := head - aim * reach
+				ci.draw_line(base, head, Color(CardData.COL_INK, 0.56), 3.6, true)
+				ci.draw_line(base, head, Color(CardData.COL_GOLD_BRIGHT, 0.86), 1.4, true)
+				TarotRenderer.draw_diamond(ci, base.lerp(head, 0.24), 2.7, tone)
+	StrikeArt.draw_shot(ci, shot, flight, glow)
+
+func _draw_beam(ci: CanvasItem, b: Dictionary) -> void:
+	var fade := clampf(float(b.t) / float(b.max_t), 0.0, 1.0)
+	var points: PackedVector2Array = b.bolt
+	var tone: Color = b.col
+	var width := clampf(float(b.w) * 0.5, 1.25, 2.4)
+	if reduced_motion:
+		ci.draw_polyline(points, Color(tone, fade * 0.82), width, true)
+		return
+	ci.draw_polyline(points, Color(CardData.COL_INK, fade * 0.55), width * 3.0, true)
+	ci.draw_polyline(points, Color(tone, fade * 0.86), width * 2.0, true)
+	ci.draw_polyline(points, Color(1.0, 0.98, 0.89, fade), width, true)
+	# 电弧命中立即连通，随后一道白芯沿固定折线奔向落点。
+	if b.jagged and points.size() > 3:
+		var t := minf(1.0, (1.0 - fade) * 2.65) * (points.size() - 1)
+		var index := mini(floori(t), points.size() - 2)
+		var tip := points[index].lerp(points[index + 1], t - index)
+		if fade > 0.63:
+			_flare(ci, tip, 15.0, CardData.COL_IVORY, fade)
+		if points.size() >= 7:
+			var k := points.size() >> 1
+			var fork := points[k].lerp(points[k + 2], 0.72)
+			var axis := points[k].direction_to(points[k + 1])
+			var elbow := points[k].lerp(points[k + 1], 0.66) + axis.orthogonal() * 11.0
+			ci.draw_polyline(PackedVector2Array([points[k], elbow, fork]), Color(tone, fade * 0.80), 1.5, true)
+	_flare(ci, b.a, 13.5, tone, 0.74 * fade)
+	_flare(ci, b.b, maxf(14.0, float(b.w) * 4.5) * fade, tone, fade * 0.85)
+
 # 剑刃从一端切入，尾部追上刃尖。沿同一条弧逐段收窄。
 func _sweep(ci: CanvasItem, center: Vector2, radius: Vector2, start: float, span: float, u: float, width: float, tone: Color, opacity: float) -> void:
 	var lead := 1.0 - pow(1.0 - minf(1.0, u * 2.5), 3.0)
@@ -629,7 +754,11 @@ func _draw_elements(ci: CanvasItem) -> void:
 			StrikeArt.facet(ci, point - d * 12, point, 2.6, glyph.col, 1.0 - u)
 	for slash: Dictionary in slash_arcs:
 		var u := 1.0 - float(slash.t) / float(slash.max_t)
-		_sweep(ci, slash.pos, Vector2.ONE * float(slash.r), slash.ang - slash.span * 0.5, slash.span, u, 13, slash.col, 1.0)
+		var start := float(slash.ang) - float(slash.span) * 0.5
+		if reduced_motion:
+			ci.draw_arc(slash.pos, slash.r, start, start + float(slash.span), 12, Color(slash.col, 1.0 - u), 2.8, true)
+		else:
+			_sweep(ci, slash.pos, Vector2.ONE * float(slash.r), start, slash.span, u, 13, slash.col, 1.0)
 
 func _draw_signature(ci: CanvasItem, fx: Dictionary) -> void:
 	var u := clampf(1.0 - float(fx.t) / float(fx.max_t), 0, 1)
@@ -733,7 +862,6 @@ func draw_combat_fx(ci: CanvasItem, font: Font, view_w: float, _view_h: float, _
 
 	var ring_tex := FxTextures.rune_ring()
 	var smoke_tex := FxTextures.smoke_puff()
-	var star_tex := FxTextures.star_flare()
 
 	# 2. 羽化符文扩散环（帧预算硬限：同屏发光主环 <= 2，其余仅留细线轮廓）
 	var ring_start := maxi(0, rings.size() - 2)
@@ -752,17 +880,15 @@ func draw_combat_fx(ci: CanvasItem, font: Font, view_w: float, _view_h: float, _
 		else:
 			ci.draw_arc(rp, rad, 0.0, TAU, 24, Color(col.r, col.g, col.b, a * 0.42), 1.6, true)
 
-	# 3. 轻量核心电弧骨架（主外焰交由 VfxShaderLayer 的双层噪声滚动 Shader 渲染）
+	# 3. 接触余迹以命中点为锚，收细后消失。不会再次触发命中特效。
+	if not reduced_motion:
+		for cut: Dictionary in _afterstrokes:
+			var remaining := float(cut.t) / float(cut.max_t)
+			var hit: Vector2 = cut.b
+			var base := hit.lerp(cut.a, remaining)
+			StrikeArt.facet(ci, base, hit, float(cut.w) * remaining, cut.col, remaining * 0.88)
 	for b: Dictionary in beams:
-		var a := clampf(float(b["t"]) / float(b["max_t"]), 0.0, 1.0)
-		var col: Color = b["col"]
-		if bool(b["jagged"]):
-			TarotRenderer.draw_lightning(ci, b["a"], b["b"], Color(1.0, 0.98, 0.90, a * 0.68), minf(1.9, float(b["w"]) * 0.44), int(b["seed"]))
-		else:
-			ci.draw_line(b["a"], b["b"], Color(1.0, 0.98, 0.92, a * 0.82), float(b["w"]) * 0.48)
-		_flare(ci, b.a, 13.5, col, 0.74 * a)
-		var end_r := maxf(14.0, float(b["w"]) * 4.5) * a
-		ci.draw_texture_rect(star_tex, Rect2(b["b"] - Vector2(end_r, end_r), Vector2(end_r * 2.0, end_r * 2.0)), false, Color(col.r, col.g, col.b, a * 0.85))
+		_draw_beam(ci, b)
 
 	foes.draw_hit_slices(ci, reduced_motion)
 	foes.draw_fragments(ci, reduced_motion)
@@ -771,7 +897,7 @@ func draw_combat_fx(ci: CanvasItem, font: Font, view_w: float, _view_h: float, _
 		_draw_signature(ci, sig)
 
 	for pr: Dictionary in projectiles:
-		StrikeArt.draw_shot(ci, pr, 1.0 - float(pr.t) / float(pr.max_t), false)
+		_draw_projectile(ci, pr, false)
 
 	# 5. 方向性针芒火花拖尾（流星贴图 quad，不改动 CanvasItem 变换栈以保留震屏偏移）
 	var streak_tex := FxTextures.spark_streak()
@@ -1070,4 +1196,4 @@ func draw_additive_glow(ci: CanvasItem) -> void:
 		ci.draw_texture_rect(glow_tex, Rect2(p - Vector2(sr, sr), Vector2(sr * 2.0, sr * 2.0)), false, Color(col.r, col.g, col.b, 0.28 * a))
 
 	for pr: Dictionary in projectiles:
-		StrikeArt.draw_shot(ci, pr, 1.0 - float(pr.t) / float(pr.max_t), true)
+		_draw_projectile(ci, pr, true)

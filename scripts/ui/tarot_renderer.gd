@@ -129,6 +129,51 @@ static func draw_tex_aspect_fill(ci: CanvasItem, tex: Texture2D, dst_rect: Rect2
 	var sy := clampf(th * focus_y - src_h * 0.5, 0.0, maxf(0.0, th - src_h))
 	ci.draw_texture_rect_region(tex, dst_rect, Rect2(sx, sy, src_w, src_h), tint, false)
 
+# 遮罩与背景共用渐变，端点可以完全透明，避免安全区出现硬色带。
+static func draw_vertical_fade(ci: CanvasItem, rect: Rect2, top: Color, bottom: Color) -> void:
+	if not rect.has_area():
+		return
+	ci.draw_polygon(PackedVector2Array([rect.position, Vector2(rect.end.x, rect.position.y),
+			rect.end, Vector2(rect.position.x, rect.end.y)]), PackedColorArray([top, top, bottom, bottom]))
+
+# 书页上下衬底仅在屏幕比原稿长时显露，向标题和导航内侧逐步淡出。
+static func draw_edge_texture(ci: CanvasItem, screen: Rect2, texture: Texture2D, tint: Color) -> void:
+	if texture == null or screen.size.y < 1281.0:
+		return
+	var clear := Color(tint, 0)
+	var aspect := texture.get_size().aspect()
+	for is_top in [true, false]:
+		var h := 90.0 - screen.position.y if is_top else screen.end.y - 1140.0
+		var y := screen.position.y if is_top else screen.end.y - h
+		var dv := h * aspect / screen.size.x
+		var start := 0.0 if is_top else 1.0 - dv
+		var a: Color = tint if is_top else clear
+		var b: Color = clear if is_top else tint
+		ci.draw_polygon(PackedVector2Array([Vector2(screen.position.x, y), Vector2(screen.end.x, y),
+				Vector2(screen.end.x, y + h), Vector2(screen.position.x, y + h)]),
+				PackedColorArray([a, a, b, b]), PackedVector2Array([Vector2(0, start), Vector2(1, start),
+				Vector2(1, start + dv), Vector2(0, start + dv)]), texture)
+
+# 保留固定舞台中间的牌格、书页和桌面。仅向上下延展画面边缘的雾、拱顶和地面。
+static func draw_stage_backdrop(ci: CanvasItem, tex: Texture2D, screen: Rect2, tint: Color, upper: float, lower: float) -> void:
+	if tex == null:
+		return
+	var stage := Vector2(720, 1280)
+	var source := tex.get_size() / stage
+	if screen.size.x > stage.x + 0.5:
+		draw_tex_aspect_fill(ci, tex, screen, tint.darkened(0.35))
+	var top := minf(0, screen.position.y)
+	var bottom := maxf(stage.y, screen.end.y)
+	if top >= -0.5 and bottom <= stage.y + 0.5:
+		ci.draw_texture_rect(tex, Rect2(Vector2.ZERO, stage), false, tint)
+		return
+	var src_y := [0.0, upper, lower, stage.y]
+	var dst_y := [top, upper, lower, bottom]
+	for i in range(3):
+		var src := Rect2(0, src_y[i], stage.x, src_y[i + 1] - src_y[i])
+		var dst := Rect2(0, dst_y[i], stage.x, dst_y[i + 1] - dst_y[i])
+		ci.draw_texture_rect_region(tex, dst, Rect2(src.position * source, src.size * source), tint, false, false)
+
 # 真 3D 四点梯形透视贴图网格（4x4 双线性细分，零对角线折痕，严丝合缝贴合斜俯视棋盘格）
 static func draw_perspective_quad_tex(ci: CanvasItem, tex: Texture2D, quad: PackedVector2Array, tint: Color = Color.WHITE, uv_rect: Rect2 = Rect2(0.0, 0.0, 1.0, 1.0)) -> void:
 	if tex == null or quad.size() < 4:
@@ -3243,13 +3288,31 @@ static func draw_smoke_whisper(ci: CanvasItem, font: Font, center: Vector2, text
 	draw_text_fit(ci, font, center, text, max_width, font_size, Color(0.95, 0.88, 0.72, 0.94 * alpha), 12, 1.2)
 
 
+# 冒险页沿用同一条黄铜分隔线和左侧返回区，右侧留给线索、战力或出战方案。
+static func draw_round_tool(ci: CanvasItem, rect: Rect2, kind: String, active: bool = false) -> void:
+	var center := rect.get_center()
+	ci.draw_circle(center, 27.0, Color("130f11", 0.95))
+	ci.draw_arc(center, 26.0, 0.0, TAU, 36, Color(DS_GILDED, 0.88), 1.8, true)
+	ci.draw_arc(center, 22.5, 0.0, TAU, 32, Color(DS_GILDED, 0.32), 1.0, true)
+	draw_tool_icon(ci, rect, kind, active)
+
+static func draw_page_rule(ci: CanvasItem, y: float) -> void:
+	for x in [42.0, 378.0]:
+		ci.draw_line(Vector2(x, y), Vector2(x + 300.0, y), Color("a58450", 0.72), 1.3, true)
+	draw_diamond(ci, Vector2(360, y), 5.5, DS_GILDED_TEXT)
+
+static func draw_page_back(ci: CanvasItem, font: Font, cy: float, label: String, pressed: bool) -> Rect2:
+	var area := Rect2(24, cy - 41, 166, 82)
+	var color := Color("ffe4a8") if pressed else Color("edd8b2")
+	var c := Vector2(52.0 if pressed else 55.0, cy)
+	ci.draw_polyline(PackedVector2Array([c + Vector2(6, -10), c + Vector2(-4, 0), c + Vector2(6, 10)]), color, 3.0, true)
+	draw_text_fit(ci, font, c + Vector2(18 + label.length() * 11.5, 0), label, 112, 23, color, 20, 0.9)
+	return area
+
 static func hub_nav_slot_rect(idx: int, view_w: float, bottom_y: float) -> Rect2:
-	var bar_h := DS_NAV_BAR_H
+	# 尖拱只作装饰，五个热区等宽相邻，不侵入上方的“再开新局”和牌典翻页区。
 	var slot_w := view_w / 5.0
-	var y := bottom_y - bar_h
-	if idx == 2:
-		return Rect2(slot_w * 2.0 - 4.0, y - 10.0, slot_w + 8.0, bar_h + 10.0)
-	return Rect2(slot_w * float(idx), y, slot_w, bar_h)
+	return Rect2(slot_w * float(idx), bottom_y - DS_NAV_BAR_H, slot_w, DS_NAV_BAR_H)
 
 
 static func _draw_hub_nav_icon(ci: CanvasItem, idx: int, c: Vector2, col: Color, is_act: bool = false) -> void:
@@ -3263,7 +3326,7 @@ static func _draw_hub_nav_icon(ci: CanvasItem, idx: int, c: Vector2, col: Color,
 	if idx >= 0 and idx < ICON_PATHS.size():
 		var icon_tex := get_tex(ICON_PATHS[idx])
 		if icon_tex != null:
-			var sz := 44.0 if is_act else 38.0
+			var sz := 52.0 if is_act else 46.0
 			var dst := Rect2(c.x - sz * 0.5, c.y - sz * 0.5, sz, sz)
 			var sh_dst := Rect2(dst.position + Vector2(0.0, 2.5), dst.size)
 			ci.draw_texture_rect(icon_tex, sh_dst, false, Color(0.0, 0.0, 0.0, 0.55))
@@ -3324,9 +3387,10 @@ static func draw_hub_nav_bar(ci: CanvasItem, font: Font, active_idx: int, view_w
 	var tex_selected := get_tex("res://assets/ui/ui_nav_tab_selected.png")
 	var glow_tex := VfxTextures.soft_glow()
 
-	# 全贴底深曜石底座：无缝覆盖从导航上沿到真机物理底边（含 Home Indicator 安全区），彻底消除底栏悬空缝隙
-	var full_fill_h := maxf(bar_h + 24.0, (phys_bottom - bar_y) + 40.0)
-	ci.draw_rect(Rect2(-24.0, bar_y + 4.0, view_w + 48.0, full_fill_h), Color(0.035, 0.030, 0.028, 0.99), true)
+	# 底座只承托导航，手势区露出同一幅场景的下沿。
+	var base := Color(0.035, 0.030, 0.028, 0.88)
+	ci.draw_rect(Rect2(0, bar_y + 4.0, view_w, bar_h - 4.0), base)
+	draw_vertical_fade(ci, Rect2(0, bottom_y, view_w, phys_bottom - bottom_y), base, Color(base, 0.08))
 	# 参考图标志性顶部撕纸骨白粗边 + 暗金装订线
 	ci.draw_line(Vector2(-16.0, bar_y + 2.0), Vector2(view_w + 16.0, bar_y + 2.0), Color(0.90, 0.86, 0.78, 0.88), 4.0, true)
 	ci.draw_line(Vector2(-16.0, bar_y + 5.0), Vector2(view_w + 16.0, bar_y + 5.0), Color(0.05, 0.04, 0.035, 0.95), 2.0, true)
@@ -3349,7 +3413,7 @@ static func draw_hub_nav_bar(ci: CanvasItem, font: Font, active_idx: int, view_w
 			if tex_selected != null:
 				# 按实体 opaque_bbox=(76,49,733,1022) / 833x1071 精准对齐相邻槽宽，并向上突出约 12px
 				var sel_w := (slot_w + 10.0) / 0.789
-				var sel_h := (bar_h + 28.0) / 0.908
+				var sel_h := (bar_h + 16.0) / 0.908
 				var sel_x := cx - sel_w * 0.4856
 				var sel_y := (bottom_y + 4.0) - sel_h * (1022.0 / 1071.0)
 				ci.draw_texture_rect(tex_selected, Rect2(sel_x, sel_y, sel_w, sel_h), false, Color.WHITE)
@@ -3359,8 +3423,8 @@ static func draw_hub_nav_bar(ci: CanvasItem, font: Font, active_idx: int, view_w
 
 		# 选中态微浮 ±2.0px + 金色光晕柔和呼吸（纯 GPU 贴图混合）
 		var float_dy := -2.0 * sin(anim_t * 2.4) if is_act else 0.0
-		var icon_y := bar_y + (34.0 if is_act else 41.0) + float_dy
-		var text_y := bar_y + (88.0 if is_act else 91.0)
+		var icon_y := bar_y + (35.0 if is_act else 39.0) + float_dy
+		var text_y := bar_y + 85.0
 		if is_act and glow_tex != null:
 			var glow_a := 0.28 + 0.14 * sin(anim_t * 2.2)
 			var gsz := 92.0 + 8.0 * sin(anim_t * 2.2)
@@ -3371,12 +3435,14 @@ static func draw_hub_nav_bar(ci: CanvasItem, font: Font, active_idx: int, view_w
 		var nav_font := font_display_black() if is_act else font_display_bold()
 		if nav_font == null:
 			nav_font = font
-		# 保持 21–23px 粗体 + 粗黑描边，移动端一目了然
-		draw_text_outlined(ci, nav_font, Vector2(cx, text_y), labels[i], 23 if is_act else 21, t_col, Color(0.025, 0.018, 0.012, 0.99), 2.6 if is_act else 2.2)
+		# 统一五个文字基线，图标保留轻微浮动
+		draw_text_outlined(ci, nav_font, Vector2(cx, text_y), labels[i], 25 if is_act else 23, t_col, Color(0.025, 0.018, 0.012, 0.99), 2.6 if is_act else 2.2)
 		if is_act:
-			# 选中态底部酸性绯红×鎏金装订指示条
-			ci.draw_rect(Rect2(cx - 28.0, bottom_y - 10.0, 56.0, 4.0), Color(0.96, 0.78, 0.34, 0.96), true)
-			ci.draw_rect(Rect2(cx - 9.0, bottom_y - 10.0, 18.0, 4.0), Color(0.86, 0.22, 0.22, 0.98), true)
+			# 以绯红菱钉和短金线收尾
+			var mark := Vector2(cx, bottom_y - 13.0)
+			draw_fade_rule(ci, mark, 80.0, DS_GILDED_TEXT)
+			draw_diamond(ci, mark, 6.5, DS_GILDED_TEXT)
+			draw_diamond(ci, mark, 4.0, DS_WAX_BRIGHT)
 
 		if i < badges.size() and str(badges[i]) != "":
 			var b_pos := Vector2(cx + 26.0, bar_y + (16.0 if is_act else 22.0))
