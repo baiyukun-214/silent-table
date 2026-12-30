@@ -37,6 +37,7 @@ const FALLBACK_PHASE_IDS := {
 	"WORLD_HUB": 15,
 	"CHRONICLE": 16,
 	"RACE_MODE": 17,
+	"VERA_STORY": 18,
 }
 const SEAMLESS_TABLE_PHASE_NAMES: Array[String] = [
 	"PREP",
@@ -64,6 +65,7 @@ const PHASE_LABELS := {
 	"WORLD_HUB": "钟 楼 圣 殿",
 	"CHRONICLE": "钟 楼 纪 事",
 	"RACE_MODE": "星 轨 竞 速",
+	"VERA_STORY": "被 划 去 的 名 字",
 }
 
 enum CurtainState { OPEN, CLOSING, HOLDING, OPENING }

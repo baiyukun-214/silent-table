@@ -2009,7 +2009,7 @@ func _hit_hand_index(pos: Vector2, base_y: float) -> int:
 			return i
 	return -1
 
-func handle_pointer_down(pos: Vector2, sfx_node: Node = null, top_safe_lift: float = 0.0) -> String:
+func handle_pointer_down(pos: Vector2, sfx_node: Node = null, top_safe_lift: float = 0.0, nav_bottom_y: float = VIEW_H) -> String:
 	_swipe_active = false
 	_swipe_visited.clear()
 	_pressed_hand_i = -1
@@ -2061,7 +2061,7 @@ func handle_pointer_down(pos: Vector2, sfx_node: Node = null, top_safe_lift: flo
 			if sfx_node != null and sfx_node.has_method("play_card_tick"):
 				sfx_node.play_card_tick(hit_i)
 			return ""
-	return handle_click(pos, sfx_node, top_safe_lift)
+	return handle_click(pos, sfx_node, top_safe_lift, nav_bottom_y)
 
 func handle_pointer_move(pos: Vector2, sfx_node: Node = null, _top_safe_lift: float = 0.0) -> void:
 	if guide_open or emote_drawer_open or racers.is_empty():
@@ -2118,7 +2118,7 @@ func handle_pointer_up(_pos: Vector2, sfx_node: Node = null, _top_safe_lift: flo
 			if _play_cards_for(0, selected_indices, sfx_node):
 				selected_indices.clear()
 
-func handle_click(pos: Vector2, sfx_node: Node = null, top_safe_lift: float = 0.0) -> String:
+func handle_click(pos: Vector2, sfx_node: Node = null, top_safe_lift: float = 0.0, nav_bottom_y: float = VIEW_H) -> String:
 	if guide_open:
 		if BTN_GUIDE_TAB_COMBO.has_point(pos):
 			guide_tab = 0
@@ -2138,7 +2138,7 @@ func handle_click(pos: Vector2, sfx_node: Node = null, top_safe_lift: float = 0.
 
 	if state == SubState.LOBBY:
 		for ni in range(5):
-			if TarotRenderer.hub_nav_slot_rect(ni, VIEW_W, VIEW_H).has_point(pos):
+			if TarotRenderer.hub_nav_slot_rect(ni, VIEW_W, nav_bottom_y).has_point(pos):
 				if ni != 3:
 					return "nav_%d" % ni
 				return ""
@@ -2337,10 +2337,10 @@ func handle_click(pos: Vector2, sfx_node: Node = null, top_safe_lift: float = 0.
 	return ""
 
 # ── 主渲染入口 ────────────────────────────────────────────────────────────────
-func draw(ci: CanvasItem, font: Font, hover_pos: Vector2, vfx_node: RefCounted = null, top_safe_lift: float = 0.0) -> void:
+func draw(ci: CanvasItem, font: Font, hover_pos: Vector2, vfx_node: RefCounted = null, top_safe_lift: float = 0.0, nav_bottom_y: float = VIEW_H, screen_rect: Rect2 = Rect2(0.0, 0.0, VIEW_W, VIEW_H)) -> void:
 	var f: Font = _font_ui if _font_ui != null else font
 	if state == SubState.LOBBY:
-		_draw_lobby(ci, f, hover_pos, vfx_node, top_safe_lift)
+		_draw_lobby(ci, f, hover_pos, vfx_node, top_safe_lift, nav_bottom_y, screen_rect)
 		return
 	elif state == SubState.RACING:
 		_draw_racing(ci, f, hover_pos, vfx_node, top_safe_lift)
@@ -2654,7 +2654,7 @@ func _draw_lobby_pocket_watch(ci: CanvasItem, f_body: Font, f_black: Font, wc: V
 	# 顶部曲面玻璃微弱斜高光弧
 	ci.draw_arc(wc + Vector2(-4.0, -4.0), face_r - 7.0, -2.55, -1.15, 20, Color(1.0, 0.97, 0.88, 0.24), 2.2, true)
 
-func _draw_lobby(ci: CanvasItem, font: Font, hover_pos: Vector2, vfx_node: RefCounted, top_safe_lift: float) -> void:
+func _draw_lobby(ci: CanvasItem, font: Font, hover_pos: Vector2, vfx_node: RefCounted, top_safe_lift: float, nav_bottom_y: float = VIEW_H, screen_rect: Rect2 = Rect2(0.0, 0.0, VIEW_W, VIEW_H)) -> void:
 	# 14_race_mode_and_calamity_ladder.png — 灾厄竞速与天梯试炼（1:1 商业级贴图精修对齐版）
 	var f_black := TarotRenderer.font_display_black()
 	var f_bold := TarotRenderer.font_display_bold()
@@ -2680,11 +2680,12 @@ func _draw_lobby(ci: CanvasItem, font: Font, hover_pos: Vector2, vfx_node: RefCo
 	var tex_tag := TarotRenderer.get_tex("res://assets/ui/ui_gothic_tag_plaque.png")
 	var tex_cta := TarotRenderer.get_tex("res://assets/ui/ui_torn_parchment_cta.png")
 
-	# 1. 深渊曜石钟表星盘底图 + 暗室聚光灯压黑层次（底层明度 ≤ 18%）
+	# 1. 深渊曜石钟表星盘底图（全面屏边到边填充，避免真机上下留黑边）
+	ci.draw_rect(screen_rect.grow(16.0), TarotRenderer.DS_OBSIDIAN, true)
 	if tex_bg != null:
+		if screen_rect.size.y > VIEW_H + 2.0:
+			TarotRenderer.draw_tex_aspect_fill(ci, tex_bg, screen_rect.grow(4.0), Color(0.72, 0.70, 0.68, 1.0))
 		ci.draw_texture_rect(tex_bg, Rect2(0.0, 0.0, VIEW_W, VIEW_H), false, Color(0.84, 0.82, 0.80, 1.0))
-	else:
-		ci.draw_rect(Rect2(0.0, 0.0, VIEW_W, VIEW_H), TarotRenderer.DS_OBSIDIAN, true)
 	# 上下四角聚光灯压暗，聚焦中央灾厄阶梯与顶底核心元素
 	ci.draw_polygon(
 		PackedVector2Array([Vector2(0, 0), Vector2(VIEW_W, 0), Vector2(VIEW_W, 320), Vector2(0, 320)]),
@@ -2740,27 +2741,17 @@ func _draw_lobby(ci: CanvasItem, font: Font, hover_pos: Vector2, vfx_node: RefCo
 	TarotRenderer.draw_text_outlined(ci, f_black, Vector2(VIEW_W * 0.5, title_cy - 8.0), "灾厄竞速", 40, Color(0.98, 0.89, 0.66, 1.0), Color(0.06, 0.02, 0.015, 0.96), 2.8)
 	TarotRenderer.draw_text_outlined(ci, f_caps, Vector2(VIEW_W * 0.5, title_cy + 27.0), "CALAMITY RACE", 15, Color(0.90, 0.78, 0.52, 0.98), Color(0.05, 0.02, 0.015, 0.92), 1.4)
 
-	# 4. 左上倾斜古旧邮票锯齿票根（SEASON 01 / 限时试炼 · 真实羊皮纸纹 + 打孔齿边 + 复古虚线框）
+	# 4. 左上倾斜古旧邮票票根（高性能零凹多边形三角化：避免移动端 GL Compatibility 渲染卡顿）
 	ci.draw_set_transform(Vector2(126.0, 228.0 + top), -0.155, Vector2.ONE)
 	var tick_r := Rect2(-82.0, -41.0, 164.0, 82.0)
-	var tick_poly := _build_perforated_ticket_poly(tick_r, 11, 5, 3.6)
-	var tick_sh := PackedVector2Array()
-	var tick_uvs := PackedVector2Array()
-	var tick_cols := PackedColorArray()
-	for p in tick_poly:
-		tick_sh.append(p + Vector2(3.5, 6.5))
-		var ux := lerpf(0.24, 0.76, (p.x - tick_r.position.x) / tick_r.size.x)
-		var uy := lerpf(0.26, 0.74, (p.y - tick_r.position.y) / tick_r.size.y)
-		tick_uvs.append(Vector2(ux, uy))
-		tick_cols.append(Color(0.98, 0.94, 0.85, 0.99))
-	ci.draw_colored_polygon(tick_sh, Color(0.0, 0.0, 0.0, 0.54))
-	if tex_cta != null:
-		ci.draw_polygon(tick_poly, tick_cols, tick_uvs, tex_cta)
-	else:
-		ci.draw_colored_polygon(tick_poly, Color(0.89, 0.84, 0.72, 0.98))
-	var tick_closed := PackedVector2Array(tick_poly)
-	tick_closed.append(tick_poly[0])
-	ci.draw_polyline(tick_closed, Color(0.46, 0.36, 0.22, 0.88), 1.4, true)
+	ci.draw_rect(Rect2(tick_r.position + Vector2(3.5, 6.5), tick_r.size), Color(0.0, 0.0, 0.0, 0.52), true)
+	ci.draw_rect(tick_r, Color(0.90, 0.85, 0.73, 0.99), true)
+	ci.draw_rect(tick_r, Color(0.46, 0.36, 0.22, 0.90), false, 1.8)
+	# 左右邮票半圆打孔齿口
+	for py_i in range(4):
+		var py := lerpf(tick_r.position.y + 12.0, tick_r.end.y - 12.0, float(py_i) / 3.0)
+		ci.draw_circle(Vector2(tick_r.position.x, py), 3.4, Color(0.05, 0.045, 0.05, 0.95))
+		ci.draw_circle(Vector2(tick_r.end.x, py), 3.4, Color(0.05, 0.045, 0.05, 0.95))
 	# 票根内部真正短虚线框
 	var in_r := tick_r.grow(-8.5)
 	var dash_col := Color(0.40, 0.30, 0.17, 0.54)
@@ -2938,8 +2929,8 @@ func _draw_lobby(ci: CanvasItem, font: Font, hover_pos: Vector2, vfx_node: RefCo
 		var lp: Vector2 = lf["pos"]
 		ci.draw_line(lp, lp + Vector2(-float(lf["len"]), -float(lf["len"]) * 0.4), Color(0.92, 0.85, 0.70, la * 0.88), 1.8, true)
 
-	# 9. 底部五槽主城导航栏（高亮第 4 槽「竞速」）
-	TarotRenderer.draw_hub_nav_bar(ci, font, 3, VIEW_W, VIEW_H, anim_t)
+	# 9. 底部五槽主城导航栏（高亮第 4 槽「竞速」，与主城统一贴底边）
+	TarotRenderer.draw_hub_nav_bar(ci, font, 3, VIEW_W, nav_bottom_y, anim_t, [], screen_rect.end.y)
 
 func _draw_sanctum_backdrop(ci: CanvasItem, vfx_node: RefCounted, dim_alpha: float) -> void:
 	var bg := TarotRenderer.get_tex("res://assets/race/bg_sanctum.png")

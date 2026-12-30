@@ -38,7 +38,7 @@ const DS_FONT_H3 := 18
 const DS_FONT_BODY := 15
 const DS_FONT_CAPTION := 12
 const DS_FONT_NUM := 16
-const DS_NAV_BAR_H := 108.0
+const DS_NAV_BAR_H := 122.0
 const DS_TOUCH_MIN := 88.0
 
 static var _font_cache: Dictionary = {}
@@ -3315,15 +3315,21 @@ static func draw_bronze_wax_medallion(ci: CanvasItem, center: Vector2, radius: f
 		ci.draw_texture_rect(medal_tex, Rect2(center.x - d * 0.5, center.y - d * 0.5, d, d), false, Color(1.0, 1.0, 1.0, alpha))
 
 
-static func draw_hub_nav_bar(ci: CanvasItem, font: Font, active_idx: int, view_w: float, bottom_y: float, _anim_t: float, badges: Array = []) -> void:
+static func draw_hub_nav_bar(ci: CanvasItem, font: Font, active_idx: int, view_w: float, bottom_y: float, anim_t: float, badges: Array = [], screen_bottom_y: float = -1.0) -> void:
 	var bar_h := DS_NAV_BAR_H
 	var bar_y := bottom_y - bar_h
+	var phys_bottom := maxf(bottom_y, screen_bottom_y) if screen_bottom_y > 0.0 else bottom_y
 	var slot_w := view_w / 5.0
 	var tex_normal := get_tex("res://assets/ui/ui_nav_tab_normal.png")
 	var tex_selected := get_tex("res://assets/ui/ui_nav_tab_selected.png")
+	var glow_tex := VfxTextures.soft_glow()
 
-	# 底部极薄深黑防漏底带（仅覆盖底部安全区缝隙，不画死板折线框与光斑）
-	ci.draw_rect(Rect2(0.0, bottom_y - 16.0, view_w, 48.0), Color(0.032, 0.028, 0.024, 0.99), true)
+	# 全贴底深曜石底座：无缝覆盖从导航上沿到真机物理底边（含 Home Indicator 安全区），彻底消除底栏悬空缝隙
+	var full_fill_h := maxf(bar_h + 24.0, (phys_bottom - bar_y) + 40.0)
+	ci.draw_rect(Rect2(-24.0, bar_y + 4.0, view_w + 48.0, full_fill_h), Color(0.035, 0.030, 0.028, 0.99), true)
+	# 参考图标志性顶部撕纸骨白粗边 + 暗金装订线
+	ci.draw_line(Vector2(-16.0, bar_y + 2.0), Vector2(view_w + 16.0, bar_y + 2.0), Color(0.90, 0.86, 0.78, 0.88), 4.0, true)
+	ci.draw_line(Vector2(-16.0, bar_y + 5.0), Vector2(view_w + 16.0, bar_y + 5.0), Color(0.05, 0.04, 0.035, 0.95), 2.0, true)
 
 	var labels: Array[String] = ["密藏", "牌典", "牌局", "竞速", "残章"]
 	# 先绘 4 个未选中槽位，再绘 1 个选中槽位（确保选中态哥特金顶与外溢金光浮在顶层）
@@ -3341,34 +3347,45 @@ static func draw_hub_nav_bar(ci: CanvasItem, font: Font, active_idx: int, view_w
 
 		if is_act:
 			if tex_selected != null:
-				# 按实体 opaque_bbox=(76,49,733,1022) / 833x1071 精准对齐相邻槽宽，并向上突出约 8px
-				var sel_w := (slot_w + 6.0) / 0.789
-				var sel_h := (bar_h + 24.0) / 0.908
+				# 按实体 opaque_bbox=(76,49,733,1022) / 833x1071 精准对齐相邻槽宽，并向上突出约 12px
+				var sel_w := (slot_w + 10.0) / 0.789
+				var sel_h := (bar_h + 28.0) / 0.908
 				var sel_x := cx - sel_w * 0.4856
-				var sel_y := (bottom_y + 2.0) - sel_h * (1022.0 / 1071.0)
+				var sel_y := (bottom_y + 4.0) - sel_h * (1022.0 / 1071.0)
 				ci.draw_texture_rect(tex_selected, Rect2(sel_x, sel_y, sel_w, sel_h), false, Color.WHITE)
 		else:
 			if tex_normal != null:
-				ci.draw_texture_rect(tex_normal, Rect2(x0 - 1.0, bar_y - 12.0, slot_w + 2.0, bar_h + 14.0), false, Color(0.96, 0.94, 0.90, 1.0))
+				ci.draw_texture_rect(tex_normal, Rect2(x0 - 1.0, bar_y - 10.0, slot_w + 2.0, bar_h + 14.0), false, Color(0.95, 0.93, 0.89, 1.0))
 
-		var icon_y := bar_y + (34.0 if is_act else 41.0)
-		var text_y := bar_y + (76.0 if is_act else 80.0)
-		var g_col := Color(1.0, 0.91, 0.62, 1.0) if is_act else Color(0.76, 0.63, 0.40, 0.88)
-		var t_col := Color(1.0, 0.90, 0.58, 1.0) if is_act else Color(0.76, 0.69, 0.56, 0.92)
+		# 选中态微浮 ±2.0px + 金色光晕柔和呼吸（纯 GPU 贴图混合）
+		var float_dy := -2.0 * sin(anim_t * 2.4) if is_act else 0.0
+		var icon_y := bar_y + (34.0 if is_act else 41.0) + float_dy
+		var text_y := bar_y + (88.0 if is_act else 91.0)
+		if is_act and glow_tex != null:
+			var glow_a := 0.28 + 0.14 * sin(anim_t * 2.2)
+			var gsz := 92.0 + 8.0 * sin(anim_t * 2.2)
+			ci.draw_texture_rect(glow_tex, Rect2(cx - gsz * 0.5, icon_y - gsz * 0.5, gsz, gsz), false, Color(1.0, 0.84, 0.36, glow_a))
+		var g_col := Color(1.0, 0.93, 0.66, 1.0) if is_act else Color(0.82, 0.70, 0.48, 0.92)
+		var t_col := Color(1.0, 0.94, 0.66, 1.0) if is_act else Color(0.90, 0.85, 0.74, 0.98)
 		_draw_hub_nav_icon(ci, i, Vector2(cx, icon_y), g_col, is_act)
-		var nav_font := font_display_bold() if is_act else font_body_serif()
+		var nav_font := font_display_black() if is_act else font_display_bold()
 		if nav_font == null:
 			nav_font = font
-		draw_text_outlined(ci, nav_font, Vector2(cx, text_y), labels[i], 16 if is_act else 15, t_col, Color(0.03, 0.02, 0.01, 0.96), 1.4)
+		# 保持 21–23px 粗体 + 粗黑描边，移动端一目了然
+		draw_text_outlined(ci, nav_font, Vector2(cx, text_y), labels[i], 23 if is_act else 21, t_col, Color(0.025, 0.018, 0.012, 0.99), 2.6 if is_act else 2.2)
+		if is_act:
+			# 选中态底部酸性绯红×鎏金装订指示条
+			ci.draw_rect(Rect2(cx - 28.0, bottom_y - 10.0, 56.0, 4.0), Color(0.96, 0.78, 0.34, 0.96), true)
+			ci.draw_rect(Rect2(cx - 9.0, bottom_y - 10.0, 18.0, 4.0), Color(0.86, 0.22, 0.22, 0.98), true)
 
 		if i < badges.size() and str(badges[i]) != "":
-			var b_pos := Vector2(cx + 22.0, bar_y + (16.0 if is_act else 22.0))
+			var b_pos := Vector2(cx + 26.0, bar_y + (16.0 if is_act else 22.0))
 			var seal_tex := get_tex("res://assets/ui/ui_wax_seal_crimson.png")
 			if seal_tex != null:
-				ci.draw_texture_rect(seal_tex, Rect2(b_pos.x - 10.0, b_pos.y - 10.0, 20.0, 20.0), false, Color.WHITE)
+				ci.draw_texture_rect(seal_tex, Rect2(b_pos.x - 11.0, b_pos.y - 11.0, 22.0, 22.0), false, Color.WHITE)
 			else:
-				ci.draw_circle(b_pos, 7.0, DS_WAX_BRIGHT)
-			ci.draw_arc(b_pos, 7.0, 0.0, TAU, 16, DS_GILDED_TEXT, 1.1)
+				ci.draw_circle(b_pos, 7.5, DS_WAX_BRIGHT)
+			ci.draw_arc(b_pos, 7.5, 0.0, TAU, 16, DS_GILDED_TEXT, 1.2)
 
 # ── 第一批交互与动效只读绘制辅助（贴地预览环 / 拒绝短条纹 / 按钮按压外框）──────────
 
