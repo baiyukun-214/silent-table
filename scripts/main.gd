@@ -67,7 +67,7 @@ const BTN_HUB_NEW := Rect2(234.0, 1112.0, 252.0, 40.0)
 const BTN_HUB_CHAPTER_SCROLL := Rect2(0.0, 1044.0, 120.0, 54.0)
 const BTN_HUB_STAGE_SWAP := Rect2(600.0, 1044.0, 120.0, 54.0)
 const HUB_VAULT_RECT := Rect2(68, 230, 584, 872)
-const BTN_HUB_VAULT_GIFT := Rect2(204, 1007, 312, 60)
+const BTN_HUB_VAULT_GIFT := Rect2(204, 997, 312, 48)
 const BTN_HUB_VAULT_PACT := Rect2(399, 1140, 264, 78)
 const BTN_HUB_VAULT_CLOSE := Rect2(44, 1127, 295, 100)
 const BTN_RELIC_SKIP := Rect2(164, 1052, 392, 124)
@@ -374,6 +374,63 @@ var _victory_action_lock: bool = false
 var _victory_stamp_sound_done: bool = true
 var _victory_fibers: Array[Dictionary] = []
 
+# 第四批：15 缄默密藏 / 16 契约赐福 / 17 章节揭幕 / 18 败局战报 / 19 日蚀终局 / 20 系统菜单与典籍（仅表现态，不入存档）
+var _vault_open_t: float = 0.0
+var _vault_closing: bool = false
+var _vault_close_t: float = 0.0
+var _vault_ready: bool = false
+var _vault_theme_hold_idx: int = -1
+var _vault_theme_from_tint := Color(0.96, 0.93, 0.89, 1.0)
+var _vault_theme_cur_tint := Color(0.96, 0.93, 0.89, 1.0)
+var _vault_theme_blend_t: float = 1.0
+var _vault_gift_sparks: Array[Dictionary] = []
+var _vault_close_guard_ms: int = 0
+
+var _relic_enter_t: float = 0.0
+var _relic_hold_idx: int = -1
+var _relic_hold_t: float = 0.0
+var _relic_committing: bool = false
+var _relic_commit_t: float = 0.0
+var _relic_commit_id: String = ""
+var _relic_commit_idx: int = -1
+var _relic_commit_from := Vector2.ZERO
+var _relic_commit_to := Vector2.ZERO
+var _relic_commit_slot: int = -1
+var _relic_fly_copy: Dictionary = {}
+var _relic_pending_table_pulse_id: String = ""
+var _relic_lock_sound_done: bool = false
+var _relic_guard_ms: int = 0
+
+var _chapter_exiting: bool = false
+var _chapter_tear_sound_done: bool = false
+var _chapter_boss_bell_done: bool = false
+var _chapter_fibers: Array[Dictionary] = []
+
+var _defeat_t: float = 0.80
+var _defeat_action_lock: bool = false
+var _defeat_paper_sound_done: bool = true
+var _defeat_ignore_release: bool = false
+var _defeat_debris: Array[Dictionary] = []
+var _defeat_ash: Array[Dictionary] = []
+
+var _ending_step_t: float = 0.0
+var _ending_mask_cracked: bool = false
+var _ending_crack_t: float = 0.0
+var _ending_crack_sound_done: bool = false
+var _ending_shards: Array[Dictionary] = []
+var _ending_press_down: bool = false
+var _ending_press_ms: int = 0
+
+var _menu_restart_arm_ms: int = 0
+var _menu_restart_flash_t: float = 0.0
+var _menu_toggle_fx: Dictionary = {}
+var _recipe_inspect_active: bool = false
+var _recipe_inspect_row: int = -1
+var _recipe_inspect_from_menu: bool = false
+var _recipe_inspect_t: float = 0.0
+var _recipe_return_row: int = -1
+var _recipe_return_t: float = 0.0
+
 # 阶段二 & 三：星屑、三幕章节转场、庄家奇遇、星屑工坊、真结局与蚀日灾厄
 var stardust: int = 40
 var calamity_level: int = 0
@@ -456,6 +513,9 @@ var run_codex_unlocks: int = 0
 var safe_area_insets := Rect2(0.0, 0.0, VIEW_W, VIEW_H)
 var top_safe_lift: float = 0.0
 var bottom_safe_lift: float = 0.0
+var _stage_offset := Vector2.ZERO
+var _screen_rect := Rect2(0.0, 0.0, VIEW_W, VIEW_H)
+var _screen_safe_rect := Rect2(0.0, 0.0, VIEW_W, VIEW_H)
 var safe_area_poll_timer: float = 0.0
 var mvp_guard_id: String = ""
 
@@ -624,6 +684,8 @@ func _ready() -> void:
 	add_child(_card_pick_frame_overlay)
 	_setup_boss_wager_slips()
 	_setup_physical_board_layers()
+	if get_viewport() != null and not get_viewport().size_changed.is_connected(_update_display_safe_area):
+		get_viewport().size_changed.connect(_update_display_safe_area)
 	_update_display_safe_area()
 	# Touch the high-frequency shader/texture resources once on the main thread.
 	# Godot caches them after this quiet pass, avoiding the first long-press hitch.
@@ -641,7 +703,18 @@ func _ready() -> void:
 	_refresh_run_save_state()
 
 func _update_display_safe_area() -> void:
-	# With stretch/aspect=keep the black bars can absorb some or all of a notch.
+	# 使用 stretch/aspect=expand 让全面屏真机上下无黑边：
+	# 核心 720x1280 舞台通过 _stage_offset 居中对齐，_screen_rect 表示 Main 本地坐标下的完整屏幕范围。
+	var vp_size := get_viewport_rect().size
+	if vp_size.x <= 1.0 or vp_size.y <= 1.0:
+		vp_size = Vector2(VIEW_W, VIEW_H)
+	_stage_offset = ((vp_size - Vector2(VIEW_W, VIEW_H)) * 0.5).floor()
+	position = _stage_offset
+	_screen_rect = Rect2(-_stage_offset, vp_size)
+	_screen_safe_rect = _screen_rect
+	if _atmosphere_rect != null:
+		_atmosphere_rect.position = _screen_rect.position
+		_atmosphere_rect.size = _screen_rect.size
 	safe_area_insets = Rect2(0.0, 0.0, VIEW_W, VIEW_H)
 	top_safe_lift = 0.0
 	bottom_safe_lift = 0.0
@@ -650,12 +723,18 @@ func _update_display_safe_area() -> void:
 	var safe := DisplayServer.get_display_safe_area()
 	if safe.size.x <= 0 or safe.size.y <= 0:
 		return
-	var screen := DisplayServer.screen_get_size()
-	if screen.x <= 0 or screen.y <= 0:
+	var win := Vector2(DisplayServer.window_get_size())
+	if win.x <= 1.0 or win.y <= 1.0:
+		win = Vector2(DisplayServer.screen_get_size())
+	if win.x <= 1.0 or win.y <= 1.0:
 		return
-	var scale_factor := minf(float(screen.x) / VIEW_W, float(screen.y) / VIEW_H)
-	var bars := (Vector2(screen) - Vector2(VIEW_W, VIEW_H) * scale_factor) * 0.5
-	safe_area_insets = safe_area_insets.intersection(Rect2((Vector2(safe.position) - bars) / scale_factor, Vector2(safe.size) / scale_factor))
+	var sx := vp_size.x / win.x
+	var sy := vp_size.y / win.y
+	var safe_vp := Rect2(float(safe.position.x) * sx, float(safe.position.y) * sy, float(safe.size.x) * sx, float(safe.size.y) * sy)
+	_screen_safe_rect = _screen_rect.intersection(Rect2(safe_vp.position - _stage_offset, safe_vp.size))
+	if _screen_safe_rect.size.x <= 1.0 or _screen_safe_rect.size.y <= 1.0:
+		_screen_safe_rect = _screen_rect
+	safe_area_insets = safe_area_insets.intersection(_screen_safe_rect)
 	top_safe_lift = clampf(safe_area_insets.position.y, 0.0, 72.0)
 	bottom_safe_lift = clampf(VIEW_H - safe_area_insets.end.y, 0.0, 96.0)
 
@@ -1408,9 +1487,42 @@ func _notification(what: int) -> void:
 			_victory_stamp_t = 0.94
 			_victory_stamp_sound_done = true
 			_victory_fibers.clear()
+		elif phase == Phase.DEFEAT:
+			_defeat_t = 0.80
+			_defeat_paper_sound_done = true
+			_defeat_debris.clear()
+			_defeat_ash.clear()
+			_defeat_ignore_release = false
+		elif phase == Phase.CHAPTER_CARD:
+			chapter_cutin_t = maxf(chapter_cutin_t, 2.04)
+			_chapter_fibers.clear()
+		elif phase == Phase.RELIC_PICK:
+			_relic_enter_t = 0.50
+			_relic_hold_idx = -1
+			_relic_hold_t = 0.0
+		elif phase == Phase.TRUE_ENDING:
+			_ending_press_down = false
+			if ending_step >= 1:
+				_ending_mask_cracked = true
+				_ending_crack_t = 0.98
+				_ending_shards.clear()
 		elif phase == Phase.CHRONICLE:
 			_chronicle_archive_fx_t = 0.90
 			_mark_chronicle_notes_archived()
+		elif phase == Phase.RACE_MODE and race_mode != null and race_mode.has_method("on_focus_lost"):
+			race_mode.on_focus_lost()
+		if hub_vault_open:
+			_vault_open_t = 0.44
+			_vault_ready = true
+			_vault_theme_hold_idx = -1
+			_vault_theme_blend_t = 1.0
+			_vault_theme_cur_tint = _vault_target_tint(hub_theme_idx)
+			_vault_gift_sparks.clear()
+		_recipe_inspect_active = false
+		_recipe_inspect_row = -1
+		if _vault_closing:
+			_vault_closing = false
+			hub_vault_open = false
 		if grimoire_fx != null:
 			grimoire_fx.clear_drag_trail()
 		_snap_all_hand_deals_to_rest()
@@ -1695,8 +1807,11 @@ func _process(delta: float) -> void:
 			hp_display = maxf(float(hp), lerpf(hp_display, float(hp), minf(1.0, delta * 3.8)) - delta * 60.0)
 		_combat_art.queue_redraw()
 		_combat_ink.queue_redraw()
+	if _vault_theme_cur_tint.a <= 0.01:
+		_vault_theme_cur_tint = _vault_target_tint(hub_theme_idx)
 	if phase == Phase.RACE_MODE and race_mode != null:
-		race_mode.update(delta, sfx)
+		race_mode.reduced_motion = reduced_motion
+		race_mode.update(real_delta, sfx)
 		if not race_mode.pending_record.is_empty():
 			var rec: Dictionary = race_mode.pending_record
 			race_mode.pending_record = {}
@@ -1849,6 +1964,27 @@ func _process(delta: float) -> void:
 			_hub_idle_t += real_delta
 		if _hub_seat_twist_t > 0.0:
 			_hub_seat_twist_t = maxf(0.0, _hub_seat_twist_t - real_delta)
+		# 15 缄默密藏：推开 0–440 ms（220 ms 靠稳才接受面板新手势）/ 反向收起 160 ms / 换景 180 ms 混色交叉淡化
+		if hub_vault_open and not _vault_closing:
+			_vault_open_t = 0.44 if reduced_motion else minf(0.44, _vault_open_t + real_delta)
+			if _vault_open_t >= (0.01 if reduced_motion else 0.22):
+				_vault_ready = true
+		elif _vault_closing:
+			_vault_close_t = 0.16 if reduced_motion else minf(0.16, _vault_close_t + real_delta)
+			if _vault_close_t >= (0.05 if reduced_motion else 0.16):
+				_vault_closing = false
+				hub_vault_open = false
+				_vault_ready = false
+				_vault_close_guard_ms = Time.get_ticks_msec() + 140
+		if _vault_theme_blend_t < 1.0:
+			_vault_theme_blend_t = 1.0 if reduced_motion else minf(1.0, _vault_theme_blend_t + real_delta / 0.18)
+			var te := CardDealMotion.ease_cubic_out(_vault_theme_blend_t)
+			_vault_theme_cur_tint = _vault_theme_from_tint.lerp(_vault_target_tint(hub_theme_idx), te)
+		for gsi in range(_vault_gift_sparks.size() - 1, -1, -1):
+			var gs: Dictionary = _vault_gift_sparks[gsi]
+			gs["t"] = float(gs["t"]) + real_delta
+			if float(gs["t"]) >= float(gs["dur"]):
+				_vault_gift_sparks.remove_at(gsi)
 		var slot_w := VIEW_W / 5.0
 		var active_slot := 0 if hub_vault_open else 2
 		_hub_nav_target_idx = active_slot
@@ -1916,14 +2052,154 @@ func _process(delta: float) -> void:
 			if prologue_seal_t >= (0.14 if reduced_motion else 0.42):
 				prologue_seal_crushed = false
 				_finish_prologue()
-	elif phase == Phase.CHAPTER_CARD:
+	# 16 契约赐福：进场法器转 12°、按住验看、脱框飞行副本
+	if phase == Phase.RELIC_PICK:
+		if page_visible:
+			_relic_enter_t = 0.50 if reduced_motion else minf(0.50, _relic_enter_t + real_delta)
+		if _relic_hold_idx >= 0:
+			_relic_hold_t += real_delta
+		if _relic_committing:
+			_relic_commit_t += real_delta
+			if not _relic_lock_sound_done and _relic_commit_t >= (0.04 if reduced_motion else 0.48):
+				_relic_lock_sound_done = true
+				if sfx != null:
+					sfx.play_unit_place()
+			if _relic_commit_t >= (0.14 if reduced_motion else 0.62):
+				var picked_nm := str(CardData.RELICS.get(_relic_commit_id, {}).get("name", _relic_commit_id))
+				_relic_committing = false
+				_relic_commit_t = 0.0
+				_relic_commit_idx = -1
+				_finish_blessing("获得赐福「%s」" % picked_nm)
+	if not _relic_fly_copy.is_empty():
+		_relic_fly_copy["t"] = float(_relic_fly_copy["t"]) + real_delta
+		if float(_relic_fly_copy["t"]) >= float(_relic_fly_copy["dur"]):
+			_relic_fly_copy.clear()
+	if (phase == Phase.PREP or phase == Phase.BATTLE) and _relic_pending_table_pulse_id != "":
+		_pulse_relic(_relic_pending_table_pulse_id, GRID_RECT.get_center())
+		_relic_pending_table_pulse_id = ""
+	# 17 章节揭幕：0–2350 ms 斜切幕牌（走 real_delta，幕布退去起算，唯一出口 _exit_chapter_card）
+	if phase == Phase.CHAPTER_CARD and page_visible and not _chapter_exiting:
+		var prev_ct := chapter_cutin_t
 		chapter_cutin_t += real_delta
 		chapter_char_t = float(chapter_quote.length())
+		if not reduced_motion:
+			if not _chapter_tear_sound_done and prev_ct < 0.12 and chapter_cutin_t >= 0.12:
+				_chapter_tear_sound_done = true
+				if sfx != null:
+					sfx.play_page_turn(1)
+				_chapter_fibers.clear()
+				for cfi in range(4):
+					_chapter_fibers.append({
+						"off": Vector2(rng.randf_range(-12.0, 12.0), -110.0 + float(cfi) * 72.0),
+						"vel": Vector2(rng.randf_range(55.0, 120.0), rng.randf_range(-40.0, 40.0)),
+						"len": rng.randf_range(6.0, 12.0),
+						"rot": rng.randf_range(-0.6, 0.6),
+						"t": 0.24, "max_t": 0.24,
+					})
+			if chapter_is_boss and not _chapter_boss_bell_done and chapter_cutin_t >= 0.34:
+				_chapter_boss_bell_done = true
+				if sfx != null:
+					sfx.play_boss_warning()
+		for cfi in range(_chapter_fibers.size() - 1, -1, -1):
+			var cf: Dictionary = _chapter_fibers[cfi]
+			cf["t"] = float(cf["t"]) - real_delta
+			if float(cf["t"]) <= 0.0:
+				_chapter_fibers.remove_at(cfi)
+				continue
+			cf["off"] = Vector2(cf["off"]) + Vector2(cf["vel"]) * real_delta
 		if chapter_cutin_t >= 2.35:
-			phase = Phase.PREP
-			_flush_pending_wave_draw()
-			_save_run_checkpoint()
-	elif phase == Phase.BOSS_WAGER:
+			_exit_chapter_card(false)
+	# 18 败局战报：0–800 ms 裂塔余烬（均留在画框内，无二次震屏）
+	elif phase == Phase.DEFEAT:
+		if page_visible and _defeat_t < 0.80:
+			var prev_dt := _defeat_t
+			_defeat_t = 0.80 if reduced_motion else minf(0.80, _defeat_t + real_delta)
+			if not reduced_motion and not _defeat_paper_sound_done and prev_dt < 0.38 and _defeat_t >= 0.38:
+				_defeat_paper_sound_done = true
+				if sfx != null:
+					sfx.play_page_turn(-1)
+		if not reduced_motion:
+			var frame_box := Rect2(159.0, 287.0, 402.0, 667.0)
+			if _defeat_t >= 0.14:
+				for di in range(_defeat_debris.size() - 1, -1, -1):
+					var db: Dictionary = _defeat_debris[di]
+					var dv: Vector2 = db["vel"]
+					dv.y += 420.0 * real_delta
+					db["vel"] = dv
+					var np: Vector2 = Vector2(db["pos"]) + dv * real_delta
+					if np.y > frame_box.end.y - 6.0:
+						np.y = frame_box.end.y - 6.0
+						dv.y = 0.0
+						dv.x *= 0.4
+						db["vel"] = dv
+					np.x = clampf(np.x, frame_box.position.x + 6.0, frame_box.end.x - 6.0)
+					db["pos"] = np
+				for ai in range(_defeat_ash.size()):
+					var ash: Dictionary = _defeat_ash[ai]
+					var ap: Vector2 = Vector2(ash["pos"]) + Vector2(ash["vel"]) * real_delta
+					if ap.y < frame_box.position.y + 10.0:
+						ap.y = frame_box.end.y - 12.0
+					ap.x = clampf(ap.x, frame_box.position.x + 8.0, frame_box.end.x - 8.0)
+					ash["pos"] = ap
+	# 19 日蚀终局：第 2 段 0–980 ms 面具裂开一角（停留再久不重复裂开，不自动翻页）
+	elif phase == Phase.TRUE_ENDING:
+		_ending_step_t += real_delta
+		ending_char_t += real_delta * 32.0
+		if ending_step == 1 and not _ending_mask_cracked and page_visible:
+			var prev_ek := _ending_crack_t
+			_ending_crack_t = 0.98 if reduced_motion else minf(0.98, _ending_crack_t + real_delta)
+			if not reduced_motion and not _ending_crack_sound_done and prev_ek < 0.18 and _ending_crack_t >= 0.18:
+				_ending_crack_sound_done = true
+				if sfx != null:
+					sfx.play_metal_tension()
+			if not reduced_motion and prev_ek < 0.40 and _ending_crack_t >= 0.40:
+				_ending_shards.clear()
+				var mask_c := Vector2(360.0, 446.0)
+				for si in range(3):
+					_ending_shards.append({
+						"pos": mask_c + Vector2(18.0 + float(si) * 14.0, -8.0 + float(si) * 12.0),
+						"vel": Vector2(44.0 + float(si) * 28.0, 38.0 + float(si) * 20.0),
+						"rot": rng.randf_range(-0.6, 0.6),
+						"vrot": rng.randf_range(2.2, 4.8),
+						"sz": 7.0 + float(si) * 2.0,
+						"t": 0.56, "max_t": 0.56,
+					})
+			for esi in range(_ending_shards.size() - 1, -1, -1):
+				var es: Dictionary = _ending_shards[esi]
+				es["t"] = float(es["t"]) - real_delta
+				if float(es["t"]) <= 0.0:
+					_ending_shards.remove_at(esi)
+					continue
+				var ev: Vector2 = es["vel"]
+				ev.y += 180.0 * real_delta
+				es["vel"] = ev
+				es["pos"] = Vector2(es["pos"]) + ev * real_delta
+				es["rot"] = float(es["rot"]) + float(es["vrot"]) * real_delta
+			if _ending_crack_t >= 0.98:
+				_ending_mask_cracked = true
+	# 20 系统菜单与融合典籍：开关 100 ms 翻转 + 配方查阅 0–560 ms 汇光打开 12 档案
+	for tk in _menu_toggle_fx.keys().duplicate():
+		var tv := float(_menu_toggle_fx[tk]) + real_delta / (0.04 if reduced_motion else 0.10)
+		if tv >= 1.0:
+			_menu_toggle_fx.erase(tk)
+		else:
+			_menu_toggle_fx[tk] = tv
+	if _menu_restart_flash_t > 0.0:
+		_menu_restart_flash_t = maxf(0.0, _menu_restart_flash_t - real_delta)
+	if _recipe_inspect_active:
+		_recipe_inspect_t += real_delta
+		if _recipe_inspect_t >= (0.02 if reduced_motion else 0.20):
+			var rec_row := _recipe_inspect_row
+			_recipe_inspect_active = false
+			_recipe_inspect_t = 0.0
+			if rec_row >= 0 and rec_row < CardData.FUSIONS.size():
+				var rid := str(CardData.FUSIONS[rec_row]["result"])
+				_open_card_inspector(rid, false)
+	if _recipe_return_t > 0.0:
+		_recipe_return_t = maxf(0.0, _recipe_return_t - real_delta)
+		if _recipe_return_t <= 0.0:
+			_recipe_return_row = -1
+	if phase == Phase.BOSS_WAGER:
 		if page_visible:
 			_wager_enter_t = minf(1.0, _wager_enter_t + (1.0 if reduced_motion else real_delta))
 		if _wager_chip_t < 0.58:
@@ -2022,8 +2298,6 @@ func _process(delta: float) -> void:
 			_ws_hp_display = move_toward(_ws_hp_display, float(hp), maxf(240.0, absf(float(hp) - _ws_hp_display) / 0.22) * real_delta)
 		else:
 			_ws_hp_display = float(hp)
-	elif phase == Phase.TRUE_ENDING:
-		ending_char_t += delta * 32.0
 	if _event_receipt_t > 0.0:
 		_event_receipt_t = maxf(0.0, _event_receipt_t - real_delta)
 	var can_idle_guide := (phase == Phase.PREP and wave == 1 and tutorial_step < 3 and not codex_open and inspect_card_id == "" and not is_dragging and not _is_hand_dealing() and play_fly_fx.is_empty())
@@ -2969,9 +3243,7 @@ func _take_core_damage(amount: int) -> void:
 				vfx.add_ring(Vector2(VIEW_W * 0.5, VIEW_H * 0.5), 24.0, 360.0, CardData.COL_GOLD_BRIGHT, 0.45, 5.6)
 			_show_toast("黑金金钟发动！免死并震退全屏妖物")
 		else:
-			hp = 0
-			phase = Phase.DEFEAT
-			_clear_run_save()
+			_enter_defeat_report()
 
 func _finish_wave() -> void:
 	if wave >= MAX_WAVES:
@@ -2981,10 +3253,8 @@ func _finish_wave() -> void:
 				unlocked_notes.append(n10)
 		unlocked_calamity = maxi(unlocked_calamity, calamity_level + 1)
 		_save_meta_save()
-		phase = Phase.TRUE_ENDING
 		_clear_run_save()
-		ending_step = 0
-		ending_char_t = 0.0
+		_enter_true_ending()
 		if sfx != null:
 			sfx.play_fusion()
 		return
@@ -3023,7 +3293,7 @@ func _finish_wave() -> void:
 			relic_choices = pool.slice(0, mini(3, pool.size()))
 			if relic_choices.size() > 0:
 				pending_card_pick_after_relic = true
-				phase = Phase.RELIC_PICK
+				_enter_relic_pick()
 				_show_toast("妖王已伏，选一道赐福")
 				_save_run_checkpoint()
 				return
@@ -3737,13 +4007,14 @@ func _input(event: InputEvent) -> void:
 	# event twice when a platform also emulates mouse input from touch.
 	if event is InputEventScreenTouch:
 		var touch := event as InputEventScreenTouch
-		ui_touch_pos = touch.position if touch.pressed else Vector2(-999, -999)
+		var local_touch_pos := touch.position - _stage_offset
+		ui_touch_pos = local_touch_pos if touch.pressed else Vector2(-999, -999)
 		_pointer_is_touch = true
 		var mouse_touch := InputEventMouseButton.new()
 		mouse_touch.button_index = MOUSE_BUTTON_LEFT
 		mouse_touch.pressed = touch.pressed
-		mouse_touch.position = touch.position
-		mouse_touch.global_position = touch.position
+		mouse_touch.position = local_touch_pos
+		mouse_touch.global_position = local_touch_pos
 		_dispatching_touch = true
 		_input(mouse_touch)
 		_dispatching_touch = false
@@ -3756,11 +4027,12 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventScreenDrag:
 		var screen_drag := event as InputEventScreenDrag
-		ui_touch_pos = screen_drag.position
+		var local_drag_pos := screen_drag.position - _stage_offset
+		ui_touch_pos = local_drag_pos
 		_pointer_is_touch = true
 		var mouse_drag := InputEventMouseMotion.new()
-		mouse_drag.position = screen_drag.position
-		mouse_drag.global_position = screen_drag.position
+		mouse_drag.position = local_drag_pos
+		mouse_drag.global_position = local_drag_pos
 		mouse_drag.relative = screen_drag.relative
 		mouse_drag.velocity = screen_drag.velocity
 		_dispatching_touch = true
@@ -3772,9 +4044,60 @@ func _input(event: InputEvent) -> void:
 		if _pointer_is_touch and drag_hand_idx >= 0 and event is InputEventMouseMotion:
 			return
 		_pointer_is_touch = false
+		if _stage_offset != Vector2.ZERO:
+			var local_mouse := event.duplicate()
+			local_mouse.position = event.position - _stage_offset
+			local_mouse.global_position = event.global_position - _stage_offset
+			event = local_mouse
 	if menu_open and (event is InputEventMouseMotion or event is InputEventMouseButton):
-		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-			_handle_click(event.position)
+		if event is InputEventMouseMotion:
+			_btn_press_update_pointer(event.position)
+			return
+		var mb_m := event as InputEventMouseButton
+		if mb_m.button_index != MOUSE_BUTTON_LEFT:
+			return
+		if inspect_card_id != "":
+			# 若从 20 配方打开了 12 档案，交给档案层处理关闭返回
+			if mb_m.pressed and Time.get_ticks_msec() - inspect_opened_ms >= 180:
+				if not inspect_is_relic and inspect_custom_fusion.is_empty() and CardData.has_card(inspect_card_id) and int(_card_def(inspect_card_id).get("tier", 1)) >= 2 and BTN_INSPECT_STAR.has_point(mb_m.position):
+					_btn_press_begin("inspect_star", BTN_INSPECT_STAR)
+					return
+				_close_card_inspector()
+			elif not mb_m.pressed and _btn_press_id == "inspect_star":
+				var f_st := _btn_press_finish(mb_m.position)
+				if f_st == "inspect_star":
+					_toggle_inspector_preview_star()
+			get_viewport().set_input_as_handled()
+			return
+		if mb_m.pressed:
+			if _recipe_inspect_active:
+				get_viewport().set_input_as_handled()
+				return
+			if BTN_MENU_MUTE.has_point(mb_m.position):
+				_btn_press_begin("menu_mute", BTN_MENU_MUTE)
+			elif BTN_MENU_HAPTIC.has_point(mb_m.position):
+				_btn_press_begin("menu_haptic", BTN_MENU_HAPTIC)
+			elif BTN_MENU_SPEED.has_point(mb_m.position):
+				_btn_press_begin("menu_speed", BTN_MENU_SPEED)
+			elif BTN_MENU_SAVE_HOME.has_point(mb_m.position):
+				_btn_press_begin("menu_save_home", BTN_MENU_SAVE_HOME)
+			elif BTN_MENU_RESTART.has_point(mb_m.position):
+				_btn_press_begin("menu_restart", BTN_MENU_RESTART)
+			elif BTN_MENU_CLOSE.has_point(mb_m.position) or not MENU_RECT.has_point(mb_m.position):
+				_btn_press_begin("menu_close", BTN_MENU_CLOSE if BTN_MENU_CLOSE.has_point(mb_m.position) else _screen_rect)
+			else:
+				for ri in range(CardData.FUSIONS.size()):
+					var ry := 594 + ri * 73
+					var rr := Rect2(119, ry - 35, 482, 70)
+					if rr.has_point(mb_m.position):
+						_start_recipe_preview(ri, true)
+						break
+		else:
+			if _btn_press_id != "":
+				var fired_m := _btn_press_finish(mb_m.position)
+				if fired_m != "":
+					_execute_menu_action(fired_m)
+		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventMouseMotion:
 		_update_hover(event.position)
@@ -3968,24 +4291,60 @@ func _input(event: InputEvent) -> void:
 					get_viewport().set_input_as_handled()
 					queue_redraw()
 					return
-				if _top_safe_rect(BTN_TITLE_MUTE).has_point(event.position):
-					_btn_press_begin("title_mute", _top_safe_rect(BTN_TITLE_MUTE))
+				if _title_mute_rect().has_point(event.position):
+					_btn_press_begin("title_mute", _title_mute_rect())
 					return
-				if BTN_TITLE_START.has_point(event.position):
-					_btn_press_begin("title_start", BTN_TITLE_START)
+				if _title_start_rect().has_point(event.position):
+					_btn_press_begin("title_start", _title_start_rect())
 					return
-				if BTN_TITLE_CONTINUE.has_point(event.position):
-					_btn_press_begin("title_continue", BTN_TITLE_CONTINUE)
+				if _title_continue_rect().has_point(event.position):
+					_btn_press_begin("title_continue", _title_continue_rect())
 					return
-				if BTN_TITLE_SETTINGS.has_point(event.position):
-					_btn_press_begin("title_settings", BTN_TITLE_SETTINGS)
+				if _title_settings_rect().has_point(event.position):
+					_btn_press_begin("title_settings", _title_settings_rect())
 					return
 				if not resume_available:
-					_btn_press_begin("title_start", Rect2(0.0, 0.0, VIEW_W, VIEW_H))
+					_btn_press_begin("title_start", _screen_rect)
 				return
-			# 01 缄默密室（不含 15 密藏抽屉内部）：主入口/新局/左右侧签/五槽底栏统一按压与 12px 滑出取消
+			# 15 缄默密藏：抽屉开启期间拦截手势（靠稳 220 ms 后才接受操作，关闭绝不点穿背后入座）
+			if phase == Phase.WORLD_HUB and (hub_vault_open or _vault_closing) and inspect_card_id == "":
+				if _vault_closing or not _vault_ready:
+					get_viewport().set_input_as_handled()
+					return
+				# 优先判定真实绘制控件（BTN_HUB_VAULT_CLOSE/PACT 位于 HUB_VAULT_RECT 外且不绘底栏）
+				if BTN_HUB_VAULT_CLOSE.has_point(event.position):
+					_btn_press_begin("vault_close", BTN_HUB_VAULT_CLOSE)
+					get_viewport().set_input_as_handled()
+					return
+				if BTN_HUB_VAULT_PACT.has_point(event.position):
+					_btn_press_begin("vault_pact", BTN_HUB_VAULT_PACT)
+					get_viewport().set_input_as_handled()
+					return
+				if BTN_HUB_VAULT_GIFT.has_point(event.position):
+					_btn_press_begin("vault_gift", BTN_HUB_VAULT_GIFT)
+					get_viewport().set_input_as_handled()
+					return
+				for ti_v in range(3):
+					var crow := _calamity_row(ti_v)
+					if crow.has_point(event.position):
+						if _vault_tier(ti_v) <= unlocked_calamity:
+							_btn_press_begin("vault_cal_%d" % ti_v, crow)
+						else:
+							_trigger_reject_feedback(crow.get_center(), crow.size.x * 0.42, "通关上一阶后解锁")
+						return
+					var tbox := _hub_vault_theme_rect(ti_v)
+					if tbox.has_point(event.position):
+						_vault_theme_hold_idx = ti_v
+						_btn_press_begin("vault_theme_%d" % ti_v, tbox)
+						return
+				if not HUB_VAULT_RECT.has_point(event.position):
+					_btn_press_begin("vault_close", _screen_rect)
+					get_viewport().set_input_as_handled()
+					return
+				return
+			# 01 缄默密室：主入口/新局/左右侧签/五槽底栏统一按压与 12px 滑出取消
 			if phase == Phase.WORLD_HUB and not hub_vault_open and not hub_intro_open and inspect_card_id == "":
-				if _is_curtain_blocking() or _hub_action_lock:
+				if Time.get_ticks_msec() < _vault_close_guard_ms or _is_curtain_blocking() or _hub_action_lock:
 					return
 				var nav_bot_y := VIEW_H - bottom_safe_lift
 				for ni in range(5):
@@ -4094,6 +4453,55 @@ func _input(event: InputEvent) -> void:
 				if BTN_WAGER_CONFIRM.has_point(event.position):
 					_btn_press_begin("wager_confirm", BTN_WAGER_CONFIRM)
 					return
+				return
+			# 16 契约赐福：按住验看（0–120 ms），严禁按下即入库，全部移至热区抬起提交并防穿透到 09
+			if phase == Phase.RELIC_PICK and inspect_card_id == "":
+				if Time.get_ticks_msec() < _relic_guard_ms or _relic_committing or _is_curtain_blocking():
+					get_viewport().set_input_as_handled()
+					return
+				if BTN_RELIC_SKIP.has_point(event.position):
+					_btn_press_begin("relic_skip", BTN_RELIC_SKIP)
+					return
+				if BTN_RELIC_REROLL.has_point(event.position):
+					_btn_press_begin("relic_reroll", BTN_RELIC_REROLL)
+					return
+				for ri in range(relic_choices.size()):
+					var rrect := _relic_card_rect(ri, relic_choices.size())
+					if rrect.has_point(event.position):
+						_relic_hold_idx = ri
+						_relic_hold_t = 0.0
+						_btn_press_begin("relic_card_%d" % ri, rrect)
+						return
+				return
+			# 17 章节揭幕：点按跳过消费本次触点，走唯一出口 _exit_chapter_card
+			if phase == Phase.CHAPTER_CARD and inspect_card_id == "":
+				if not _chapter_exiting and not _is_curtain_blocking():
+					_exit_chapter_card(true)
+				get_viewport().set_input_as_handled()
+				return
+			# 18 败局战报：点击主图快进仅完展，两按钮需明确点按且防重复清档/重开
+			if phase == Phase.DEFEAT:
+				_defeat_ignore_release = false
+				if _defeat_action_lock:
+					return
+				if BTN_END_HUB_LOSE.has_point(event.position):
+					_btn_press_begin("defeat_hub", BTN_END_HUB_LOSE)
+					return
+				if BTN_DEFEAT_RETRY.has_point(event.position):
+					_btn_press_begin("defeat_retry", BTN_DEFEAT_RETRY)
+					return
+				if _defeat_t < 0.80:
+					_defeat_t = 0.80
+					_defeat_paper_sound_done = true
+					_defeat_debris.clear()
+					_defeat_ash.clear()
+					get_viewport().set_input_as_handled()
+				return
+			# 19 日蚀终局：记录本页按下时刻，仅短轻触抬起推进（长按/遗留松手不自动翻页）
+			if phase == Phase.TRUE_ENDING:
+				_ending_press_down = true
+				_ending_press_ms = Time.get_ticks_msec()
+				get_viewport().set_input_as_handled()
 				return
 			# 09 战后择牌（不含 16 法器）：已落稳的牌可先选、未落稳不抢触点，防 16→09 手势穿透
 			if phase == Phase.CARD_PICK and inspect_card_id == "":
@@ -4240,20 +4648,23 @@ func _input(event: InputEvent) -> void:
 				_close_card_inspector()
 				return
 			if codex_open:
-				var codex_res := ["storm_eagle", "colossus", "prophet", "plague_hydra", "obsidian_seraph"]
+				if _recipe_inspect_active:
+					get_viewport().set_input_as_handled()
+					return
 				var inner_l := CODEX_RECT.position.x + 106.0
 				var inner_r := CODEX_RECT.end.x - 106.0
 				var row_start_y := CODEX_RECT.position.y + 230.0
-				for r_i in range(codex_res.size()):
+				for r_i in range(CardData.FUSIONS.size()):
 					var cy := row_start_y + float(r_i) * 66.0
 					var row_r := Rect2(inner_l - 4.0, cy - 30.0, (inner_r - inner_l) + 8.0, 60.0)
 					if row_r.has_point(event.position):
-						_open_card_inspector(codex_res[r_i], false)
+						_start_recipe_preview(r_i, false)
 						return
 				if _top_safe_rect(BTN_CODEX).has_point(event.position) or not CODEX_RECT.has_point(event.position):
 					codex_open = false
 					if sfx != null:
 						sfx.play_ui_click()
+					get_viewport().set_input_as_handled()
 				return
 			if phase == Phase.PREP or phase == Phase.BATTLE:
 				if _inspect_relic_at(event.position):
@@ -4312,6 +4723,21 @@ func _input(event: InputEvent) -> void:
 			_handle_click(event.position)
 		else:
 			swipe_detonate_active = false
+			# 18 败局战报：保留结算前遗留按住归属，松开不算重开
+			if phase == Phase.DEFEAT and _defeat_ignore_release:
+				_defeat_ignore_release = false
+				_btn_press_id = ""
+				_btn_press_active = false
+				return
+			# 19 日蚀终局：一触一步（仅本页新按下且非长按 <= 350 ms 才推进，末句明确点按进 06）
+			if phase == Phase.TRUE_ENDING:
+				if _ending_press_down:
+					var held_ms := Time.get_ticks_msec() - _ending_press_ms
+					_ending_press_down = false
+					if held_ms <= 350:
+						_advance_true_ending()
+				get_viewport().set_input_as_handled()
+				return
 			if phase == Phase.PACT_PICK and _pact_hold_idx >= 0:
 				var held := _pact_hold_idx
 				_pact_hold_idx = -1
@@ -4331,6 +4757,9 @@ func _input(event: InputEvent) -> void:
 			if _btn_press_id != "":
 				var fired_btn := _btn_press_finish(event.position)
 				_ws_hold_action = ""
+				_vault_theme_hold_idx = -1
+				_relic_hold_idx = -1
+				_relic_hold_t = 0.0
 				if _event_hold_idx >= 0 and fired_btn == "":
 					_event_hold_idx = -1
 					_event_hold_t = 0.0
@@ -4524,18 +4953,24 @@ func _handle_click(pos: Vector2) -> void:
 	if phase == Phase.TITLE:
 		if transition_director != null and transition_director.has_method("is_busy") and transition_director.is_busy():
 			return
-		if _top_safe_rect(BTN_TITLE_MUTE).has_point(pos):
+		if _title_mute_rect().has_point(pos):
 			if sfx != null:
 				sfx.toggle_mute()
 			_save_meta_save()
 			return
+		if _title_settings_rect().has_point(pos):
+			menu_open = true
+			if sfx != null:
+				sfx.play_ui_click()
+			queue_redraw()
+			return
 		if resume_available:
-			if BTN_TITLE_START.has_point(pos):
+			if _title_start_rect().has_point(pos):
 				if _load_run_save():
 					if sfx != null:
 						sfx.play_ui_click()
 					return
-			if BTN_TITLE_CONTINUE.has_point(pos):
+			if _title_continue_rect().has_point(pos):
 				_enter_prologue("pact")
 				return
 			return
@@ -5352,7 +5787,10 @@ func _execute_pressed_button(btn_id: String) -> void:
 				if sfx != null:
 					sfx.play_ui_click()
 			elif ni == 0:
-				hub_vault_open = not hub_vault_open
+				if hub_vault_open:
+					_close_hub_vault()
+				else:
+					_open_hub_vault()
 				confirm_new_game = false
 				if sfx != null:
 					sfx.play_ui_click()
@@ -5539,6 +5977,140 @@ func _execute_pressed_button(btn_id: String) -> void:
 						race_mode.enter_setup()
 					if sfx != null:
 						sfx.play_ui_click()
+		# 15 缄默密藏
+		"vault_close":
+			_close_hub_vault()
+		"vault_gift":
+			if not hub_daily_claimed:
+				hub_daily_claimed = true
+				stardust += 30
+				_vault_gift_sparks.clear()
+				if not reduced_motion:
+					for gi in range(3):
+						_vault_gift_sparks.append({
+							"from": BTN_HUB_VAULT_GIFT.get_center() + Vector2(60.0 + float(gi) * 14.0, 0.0),
+							"to": BTN_HUB_VAULT_GIFT.get_center() + Vector2(-72.0, 0.0),
+							"t": -float(gi) * 0.04,
+							"dur": 0.28,
+						})
+				if sfx != null:
+					sfx.play_fusion()
+				_show_toast("烛火馈赠：已领取 +30 星屑")
+			else:
+				_trigger_reject_feedback(BTN_HUB_VAULT_GIFT.get_center(), 110.0, "今日馈赠已领取")
+		"vault_pact":
+			_vault_closing = false
+			hub_vault_open = false
+			_vault_ready = false
+			_enter_pact_pick()
+			if sfx != null:
+				sfx.play_page_turn(1)
+		"vault_cal_0", "vault_cal_1", "vault_cal_2":
+			var c_idx_v := int(btn_id.substr(10))
+			var tier_v := _vault_tier(c_idx_v)
+			if tier_v <= unlocked_calamity:
+				if calamity_level != tier_v:
+					calamity_level = tier_v
+					if sfx != null:
+						sfx.play_card_tick(c_idx_v)
+			else:
+				var crow_v := _calamity_row(c_idx_v)
+				_trigger_reject_feedback(crow_v.get_center(), crow_v.size.x * 0.42, "通关上一阶后解锁")
+		"vault_theme_0", "vault_theme_1", "vault_theme_2":
+			var t_idx_v := int(btn_id.substr(12))
+			if hub_theme_idx != t_idx_v:
+				_vault_theme_from_tint = _vault_theme_cur_tint
+				hub_theme_idx = t_idx_v
+				_vault_theme_blend_t = 1.0 if reduced_motion else 0.0
+				if reduced_motion:
+					_vault_theme_cur_tint = _vault_target_tint(hub_theme_idx)
+				if sfx != null:
+					sfx.play_bronze_seal_stamp(0)
+				var theme_names: Array[String] = ["黑曜烛火", "深渊银月", "绯红蚀日"]
+				_show_toast("密室氛围已切换为【%s】" % theme_names[t_idx_v])
+		"vault_nav_0", "vault_nav_1", "vault_nav_2", "vault_nav_3", "vault_nav_4":
+			var vni := int(btn_id.substr(10))
+			if vni == 0 or vni == 2:
+				_close_hub_vault()
+			else:
+				_vault_closing = false
+				hub_vault_open = false
+				_vault_ready = false
+				if vni == 1:
+					phase = Phase.ARCHIVE
+					archive_tab = 0
+					archive_page = 0
+					archive_scroll_page = 0.0
+					archive_reveal_t = 0.0
+					if sfx != null:
+						sfx.play_page_turn(1)
+				elif vni == 3:
+					phase = Phase.RACE_MODE
+					if race_mode != null:
+						race_mode.enter_setup()
+					if sfx != null:
+						sfx.play_page_turn(1)
+				elif vni == 4:
+					_enter_chronicle(false)
+					if sfx != null:
+						sfx.play_page_turn(1)
+		# 16 契约赐福
+		"relic_skip":
+			if phase == Phase.RELIC_PICK and not _relic_committing:
+				stardust += 30
+				_finish_blessing("放弃赐福，星屑 +30")
+		"relic_reroll":
+			if phase == Phase.RELIC_PICK and not _relic_committing:
+				if relic_rerolled:
+					_trigger_reject_feedback(BTN_RELIC_REROLL.get_center(), 84.0, "本轮已重掷")
+				else:
+					var reserve := _relic_reserve()
+					if reserve.is_empty():
+						_trigger_reject_feedback(BTN_RELIC_REROLL.get_center(), 84.0, "无更多候选赐福")
+					else:
+						_shuffle_strings(reserve)
+						for ri in range(mini(reserve.size(), relic_choices.size())):
+							relic_choices[ri] = reserve[ri]
+						relic_rerolled = true
+						_relic_enter_t = 0.50 if reduced_motion else 0.0
+						_save_run_checkpoint()
+						if sfx != null:
+							sfx.play_page_turn(1)
+		"relic_card_0", "relic_card_1", "relic_card_2":
+			if phase == Phase.RELIC_PICK and not _relic_committing:
+				var pick_i := int(btn_id.substr(11))
+				if pick_i >= 0 and pick_i < relic_choices.size():
+					var picked_r := relic_choices[pick_i]
+					var from_c := _relic_card_rect(pick_i, relic_choices.size()).get_center()
+					var new_slot := relics.size()
+					relics.append(picked_r)
+					_mark_discovered(picked_r, true)
+					var to_c := _relic_slot_center(new_slot) if new_slot < MAX_RELICS else Vector2(654.0, 58.0 + top_safe_lift)
+					_relic_pending_table_pulse_id = picked_r
+					_relic_committing = true
+					_relic_commit_t = 0.0
+					_relic_commit_id = picked_r
+					_relic_commit_idx = pick_i
+					_relic_commit_from = from_c
+					_relic_commit_to = to_c
+					_relic_commit_slot = new_slot
+					_relic_lock_sound_done = false
+					# 只读飞行副本，即便切入 09 也不中断余光
+					_relic_fly_copy = {"id": picked_r, "from": from_c, "to": to_c, "t": 0.0, "dur": 0.14 if reduced_motion else 0.48}
+					if sfx != null:
+						sfx.play_card_tick(pick_i)
+		# 18 败局战报
+		"defeat_hub":
+			if phase == Phase.DEFEAT and not _defeat_action_lock:
+				_defeat_action_lock = true
+				_enter_world_hub()
+		"defeat_retry":
+			if phase == Phase.DEFEAT and not _defeat_action_lock:
+				_defeat_action_lock = true
+				_clear_run_save()
+				_start_new_game(selected_pact_id)
+				if sfx != null:
+					sfx.play_ui_click()
 
 func _enter_chronicle(preserve_page: bool = false) -> void:
 	phase = Phase.CHRONICLE
@@ -5567,6 +6139,224 @@ func _enter_victory_report() -> void:
 	_victory_stamp_t = 0.94 if reduced_motion else 0.0
 	_victory_stamp_sound_done = reduced_motion
 	_victory_fibers.clear()
+
+# ── 15 缄默密藏 helpers ───────────────────────────────────────────────────────
+func _vault_target_tint(idx: int) -> Color:
+	var has_art := TarotRenderer.get_tex("res://assets/ui/hub_silent_chamber_bg.png") != null
+	match clampi(idx, 0, 2):
+		1:
+			return Color(0.76, 0.86, 1.0, 1.0) if has_art else Color(0.42, 0.48, 0.62, 1.0)
+		2:
+			return Color(1.0, 0.72, 0.68, 1.0) if has_art else Color(0.62, 0.38, 0.36, 1.0)
+		_:
+			return Color(0.96, 0.93, 0.89, 1.0) if has_art else Color(0.56, 0.50, 0.44, 1.0)
+
+func _open_hub_vault() -> void:
+	hub_vault_open = true
+	_vault_closing = false
+	_vault_close_t = 0.0
+	_vault_open_t = 0.44 if reduced_motion else 0.0
+	_vault_ready = reduced_motion
+	_vault_theme_hold_idx = -1
+	_vault_theme_cur_tint = _vault_target_tint(hub_theme_idx)
+	_vault_theme_from_tint = _vault_theme_cur_tint
+	_vault_theme_blend_t = 1.0
+	_vault_gift_sparks.clear()
+
+func _close_hub_vault() -> void:
+	if not hub_vault_open or _vault_closing:
+		return
+	_vault_closing = true
+	_vault_close_t = 0.16 if reduced_motion else 0.0
+	_vault_ready = false
+	_vault_theme_hold_idx = -1
+	if sfx != null:
+		sfx.play_ui_click()
+
+# ── 16 契约赐福 helpers ───────────────────────────────────────────────────────
+func _enter_relic_pick() -> void:
+	phase = Phase.RELIC_PICK
+	_relic_enter_t = 0.50 if reduced_motion else 0.0
+	_relic_hold_idx = -1
+	_relic_hold_t = 0.0
+	_relic_committing = false
+	_relic_commit_t = 0.0
+	_relic_commit_id = ""
+	_relic_commit_idx = -1
+	_relic_lock_sound_done = false
+	_relic_guard_ms = Time.get_ticks_msec() + 140
+
+func _is_relic_synergy(rid: String) -> bool:
+	var trap_count := 0
+	var high_cost_count := 0
+	for cid: String in (hand + draw_pile + discard_pile):
+		if CardData.has_card(cid):
+			var cdef := _card_def(cid)
+			if int(cdef.get("type", -1)) == CardData.CardType.TRAP:
+				trap_count += 1
+			if int(cdef.get("cost", 1)) >= 3:
+				high_cost_count += 1
+	match rid:
+		"eye", "hourglass", "keys":
+			return trap_count >= 2
+		"compass":
+			return high_cost_count >= 2 or grid_units.size() >= 3
+		"chalice", "bell":
+			return hp <= int(MAX_HP * 0.72)
+		"crown":
+			for u: Dictionary in grid_units.values():
+				if _unit_star(u) >= 2:
+					return true
+			return false
+	return false
+
+# ── 17 章节揭幕唯一出口 ──────────────────────────────────────────────────────
+func _exit_chapter_card(from_skip: bool = false) -> void:
+	if phase != Phase.CHAPTER_CARD or _chapter_exiting:
+		return
+	_chapter_exiting = true
+	_chapter_fibers.clear()
+	if sfx != null and from_skip:
+		sfx.cancel_delayed_ui_sfx()
+		sfx.play_ui_click()
+	phase = Phase.PREP
+	_flush_pending_wave_draw()
+	_save_run_checkpoint()
+	_chapter_exiting = false
+
+# ── 18 败局战报入口 ──────────────────────────────────────────────────────────
+func _enter_defeat_report() -> void:
+	hp = 0
+	phase = Phase.DEFEAT
+	_clear_run_save()
+	shake_timer = 0.0
+	shake_strength = 0.0
+	drag_hand_idx = -1
+	is_dragging = false
+	swipe_detonate_active = false
+	swipe_detonate_trail.clear()
+	if vfx != null:
+		vfx.chain_stamps.clear()
+	_defeat_ignore_release = true
+	_defeat_action_lock = false
+	_defeat_t = 0.80 if reduced_motion else 0.0
+	_defeat_paper_sound_done = reduced_motion
+	_defeat_debris.clear()
+	_defeat_ash.clear()
+	if not reduced_motion:
+		for di in range(10):
+			_defeat_debris.append({
+				"pos": Vector2(rng.randf_range(260.0, 460.0), rng.randf_range(380.0, 560.0)),
+				"vel": Vector2(rng.randf_range(-55.0, 55.0), rng.randf_range(-60.0, 40.0)),
+				"r": rng.randf_range(2.5, 5.2),
+			})
+		for ai in range(8):
+			_defeat_ash.append({
+				"pos": Vector2(rng.randf_range(175.0, 545.0), rng.randf_range(420.0, 920.0)),
+				"vel": Vector2(rng.randf_range(-8.0, 8.0), rng.randf_range(-34.0, -18.0)),
+				"r": rng.randf_range(1.6, 3.2),
+			})
+	if sfx != null:
+		sfx.cancel_delayed_ui_sfx()
+		sfx.play_defeat()
+
+# ── 19 日蚀终局入口与单步推进 ────────────────────────────────────────────────
+func _enter_true_ending() -> void:
+	phase = Phase.TRUE_ENDING
+	ending_step = 0
+	ending_char_t = 0.0
+	_ending_step_t = 0.0
+	_ending_mask_cracked = false
+	_ending_crack_t = 0.0
+	_ending_crack_sound_done = false
+	_ending_shards.clear()
+	_ending_press_down = false
+
+func _advance_true_ending() -> void:
+	_ending_shards.clear()
+	ending_step += 1
+	ending_char_t = 0.0
+	_ending_step_t = 0.0
+	if ending_step >= 2:
+		_ending_mask_cracked = true
+		_ending_crack_t = 0.98
+	if ending_step >= CardData.TRUE_ENDING_LINES.size():
+		if sfx != null:
+			sfx.cancel_delayed_ui_sfx()
+		_enter_victory_report()
+	elif sfx != null:
+		sfx.play_ui_click()
+
+# ── 20 系统菜单与融合典籍 helpers ────────────────────────────────────────────
+func _start_recipe_preview(row_idx: int, from_menu: bool) -> void:
+	if row_idx < 0 or row_idx >= CardData.FUSIONS.size():
+		return
+	confirm_new_game = false
+	_recipe_inspect_active = true
+	_recipe_inspect_row = row_idx
+	_recipe_inspect_from_menu = from_menu
+	_recipe_inspect_t = 0.0
+	if sfx != null:
+		sfx.play_ui_click()
+
+func _execute_menu_action(btn_id: String) -> void:
+	match btn_id:
+		"menu_close":
+			menu_open = false
+			confirm_new_game = false
+			if sfx != null:
+				sfx.play_ui_click()
+		"menu_mute":
+			confirm_new_game = false
+			if sfx != null:
+				var now_muted := sfx.toggle_mute()
+				if not now_muted:
+					sfx.play_ui_click()
+			_menu_toggle_fx["mute"] = 0.0
+			_save_meta_save()
+		"menu_haptic":
+			confirm_new_game = false
+			if sfx != null:
+				var h_on := sfx.toggle_haptics()
+				if h_on:
+					sfx.play_ui_click()
+			_menu_toggle_fx["haptic"] = 0.0
+			_save_meta_save()
+		"menu_speed":
+			confirm_new_game = false
+			battle_speed = 2.0 if battle_speed < 1.5 else 1.0
+			_menu_toggle_fx["speed"] = 0.0
+			_save_meta_save()
+			if sfx != null:
+				sfx.play_ui_click()
+		"menu_save_home":
+			confirm_new_game = false
+			if phase != Phase.TITLE and phase != Phase.WORLD_HUB and phase != Phase.CHRONICLE:
+				_save_run_checkpoint()
+				_show_toast("牌局进度已保存")
+			phase = Phase.WORLD_HUB
+			menu_open = false
+			if sfx != null:
+				sfx.play_ui_click()
+		"menu_restart":
+			if confirm_new_game:
+				# 第一次松手后留 300 ms 窗口再接受第二次确认，防误双击跳过风险提示
+				if Time.get_ticks_msec() - _menu_restart_arm_ms < 300:
+					_menu_restart_flash_t = 0.18
+					return
+				confirm_new_game = false
+				menu_open = false
+				_clear_run_save()
+				_start_new_game(selected_pact_id)
+				if sfx != null:
+					sfx.play_ui_click()
+			else:
+				confirm_new_game = true
+				_menu_restart_arm_ms = Time.get_ticks_msec()
+				_menu_restart_flash_t = 0.24
+				if sfx != null:
+					sfx.play_deny()
+	queue_redraw()
 
 func _toggle_inspector_preview_star() -> void:
 	var prev_vals := _compute_current_inspector_medal_values()
@@ -5830,6 +6620,7 @@ func _relic_reserve() -> Array[String]:
 func _finish_blessing(message: String) -> void:
 	relic_choices.clear()
 	hover_pick_idx = -1
+	_card_pick_guard_ms = Time.get_ticks_msec() + 140
 	if sfx != null:
 		sfx.play_ui_click()
 	if pending_card_pick_after_relic:
@@ -6061,8 +6852,8 @@ func _draw() -> void:
 	_frame_shake = shake_off
 	draw_set_transform(shake_off, 0.0, Vector2.ONE)
 
-	# 1. 背景炭灰石桌
-	draw_rect(Rect2(-20, -20, VIEW_W + 40, VIEW_H + 40), CardData.COL_BG, true)
+	# 1. 背景炭灰石桌（铺满全屏视口，全面屏零黑边）
+	draw_rect(_screen_rect.grow(24.0), CardData.COL_BG, true)
 	# 奖励与事件页仅有半透明遮罩，避免透出旧棋盘上烘焙的五个空槽。
 	var show_battle_surface := phase == Phase.PREP or phase == Phase.BATTLE
 	var bg_tex: Texture2D = null
@@ -6072,7 +6863,11 @@ func _draw() -> void:
 		bg_tex = TarotRenderer.get_tex("res://assets/ui/title_bg.png")
 	if bg_tex != null:
 		var bg_tint := Color(1.0, 0.99, 0.97, 1.0) if show_battle_surface else Color(1.14, 1.10, 1.05, 1.0)
-		draw_texture_rect(bg_tex, Rect2(0, 0, VIEW_W, VIEW_H), false, bg_tint)
+		if show_battle_surface:
+			TarotRenderer.draw_tex_aspect_fill(self, bg_tex, _screen_rect, Color(0.70, 0.66, 0.64, 1.0))
+			draw_texture_rect(bg_tex, Rect2(0, 0, VIEW_W, VIEW_H), false, bg_tint)
+		else:
+			TarotRenderer.draw_tex_aspect_fill(self, bg_tex, _screen_rect, bg_tint)
 	else:
 		draw_rect(Rect2(24, 18, VIEW_W - 48, VIEW_H - 36), CardData.COL_SLATE_DARK, true)
 		TarotRenderer.draw_brass_frame(self, Rect2(24, 18, VIEW_W - 48, VIEW_H - 36), 2.5, CardData.COL_BRASS_DARK, true)
@@ -6191,30 +6986,31 @@ func _background_fx_particle_limit() -> int:
 			return -1
 
 func _draw_world_hub_overlay() -> void:
-	if hub_vault_open:
-		_draw_hub_vault_drawer()
-		return
+	var vault_shown := hub_vault_open or _vault_closing
 	var bg := TarotRenderer.get_tex("res://assets/ui/hub_silent_chamber_bg.png")
 	var has_chamber_art := (bg != null)
 	if bg == null:
 		bg = TarotRenderer.get_tex("res://assets/ui/title_bg_cinematic.png")
 	if bg == null:
 		bg = TarotRenderer.get_tex("res://assets/ui/title_bg.png")
-	var theme_tints: Array[Color] = [
-		Color(0.96, 0.93, 0.89, 1.0) if has_chamber_art else Color(0.56, 0.50, 0.44, 1.0),
-		Color(0.76, 0.86, 1.0, 1.0) if has_chamber_art else Color(0.42, 0.48, 0.62, 1.0),
-		Color(1.0, 0.72, 0.68, 1.0) if has_chamber_art else Color(0.62, 0.38, 0.36, 1.0),
-	]
+	var theme_tint := _vault_theme_cur_tint if _vault_theme_blend_t < 1.0 else _vault_target_tint(hub_theme_idx)
 	var theme_glows: Array[Color] = [
 		Color(0.86, 0.68, 0.34, 0.22),
 		Color(0.48, 0.68, 0.92, 0.22),
 		Color(0.86, 0.28, 0.24, 0.24),
 	]
 	var t_idx := clampi(hub_theme_idx, 0, 2)
+	draw_rect(_screen_rect.grow(16.0), Color(0.05, 0.045, 0.055, 1.0), true)
 	if bg != null:
-		draw_texture_rect(bg, Rect2(0, 0, VIEW_W, VIEW_H), false, theme_tints[t_idx])
+		if _screen_rect.size.y > VIEW_H + 2.0:
+			TarotRenderer.draw_tex_aspect_fill(self, bg, _screen_rect.grow(4.0), Color(theme_tint.r * 0.65, theme_tint.g * 0.65, theme_tint.b * 0.68, 1.0))
+		draw_texture_rect(bg, Rect2(0, 0, VIEW_W, VIEW_H), false, theme_tint)
+	if vault_shown:
+		# 抽屉打开时窗花留在身后，推开 0–80 ms 窗光降一档，换景实时混色反映在窗花与桌沿
+		_draw_hub_vault_drawer()
+		return
 	# 暗室聚光灯微压暗，保留彩窗逆光与烛火木桌细节，同时让前景立绘与按钮清晰跳出
-	draw_rect(Rect2(0, 0, VIEW_W, VIEW_H), Color(0.02, 0.016, 0.014, 0.16 if has_chamber_art else 0.42), true)
+	draw_rect(_screen_rect.grow(16.0), Color(0.02, 0.016, 0.014, 0.16 if has_chamber_art else 0.42), true)
 	if vfx != null:
 		vfx.draw_background_fx(self, VIEW_W, VIEW_H, global_time, 1, 26)
 
@@ -6416,18 +7212,50 @@ func _hub_vault_theme_rect(i: int) -> Rect2:
 	return Rect2(134 + i * 160, 864, 132, 136)
 
 func _draw_hub_vault_drawer() -> void:
-	UI.chamber(self, 0.30)
-	UI.art(self, UI.MODAL, HUB_VAULT_RECT)
-	UI.seal(self, Vector2(360, 243), 112)
-	UI.art(self, UI.PAPER, Rect2(167, 312, 386, 124))
-	UI.label(self, Vector2(360, 375), "缄默密藏", 316, 72, UI.INK, 900)
-	UI.label(self, Vector2(360, 452), "SILENT VAULT", 330, 23, UI.GOLD)
+	# 15 缄默密藏：0–440 ms 推开（0–80 松扣压窗 / 80–170 上推 32 px / 170–220 惯性 4 px 归位 / 220–440 细光走选中边框）
+	var slide_y := 0.0
+	var dim_a := 0.30
+	var drawer_a := 1.0
+	var seal_dy := 0.0
+	var sweep_u := 1.0
+	if _vault_closing:
+		var cu := clampf(_vault_close_t / 0.16, 0.0, 1.0)
+		var ce := cu * cu
+		slide_y = ce * 40.0
+		dim_a = lerpf(0.30, 0.0, cu)
+		drawer_a = 1.0 - cu
+		sweep_u = 0.0
+	elif not reduced_motion:
+		var v_ms := _vault_open_t * 1000.0
+		dim_a = lerpf(0.14, 0.30, clampf(v_ms / 80.0, 0.0, 1.0))
+		if v_ms < 80.0:
+			slide_y = 32.0
+			drawer_a = 0.55 + 0.45 * (v_ms / 80.0)
+		elif v_ms < 170.0:
+			var push_u := CardDealMotion.ease_cubic_out((v_ms - 80.0) / 90.0)
+			slide_y = lerpf(32.0, -4.0, push_u)
+			seal_dy = lerpf(4.0, 0.0, minf(1.0, push_u * 1.4)) # 顶端火漆先停稳
+		elif v_ms < 220.0:
+			var set_u := CardDealMotion.ease_cubic_out((v_ms - 170.0) / 50.0)
+			slide_y = lerpf(-4.0, 0.0, set_u)
+		sweep_u = clampf((v_ms - 220.0) / 220.0, 0.0, 1.0)
+	draw_rect(Rect2(0.0, 0.0, VIEW_W, VIEW_H), Color(0.015, 0.012, 0.018, dim_a), true)
+	draw_set_transform(Vector2(0.0, slide_y), 0.0, Vector2.ONE)
+	UI.art(self, UI.MODAL, HUB_VAULT_RECT, Color(1.0, 1.0, 1.0, drawer_a))
+	UI.seal(self, Vector2(360, 243 + seal_dy), 112)
+	UI.art(self, UI.PAPER, Rect2(167, 312, 386, 124), Color(1.0, 1.0, 1.0, drawer_a))
+	UI.label(self, Vector2(360, 375), "缄默密藏", 316, 72, Color(UI.INK, drawer_a), 900)
+	UI.label(self, Vector2(360, 452), "SILENT VAULT", 330, 23, Color(UI.GOLD, drawer_a))
 	UI.rule(self, Vector2(360, 486), 432)
 	for i in range(3):
 		var tier := _vault_tier(i)
 		var selected := tier == calamity_level
 		var locked := tier > unlocked_calamity
 		var row := _calamity_row(i)
+		var r_sc := _button_press_scale("vault_cal_%d" % i) if not locked else 1.0
+		if r_sc < 0.999:
+			draw_set_transform(row.get_center() + Vector2(0.0, slide_y), 0.0, Vector2(r_sc, r_sc))
+			row = Rect2(-row.size * 0.5, row.size)
 		UI.wager(self, row, selected, locked)
 		var numeral := str(["0", "I", "II", "III", "IV", "V"][tier]) if tier <= 5 else str(tier)
 		UI.label(self, row.position + Vector2(80, 44), "灾厄 %s 阶" % numeral, 114, 24, UI.GOLD)
@@ -6435,18 +7263,61 @@ func _draw_hub_vault_drawer() -> void:
 		UI.label(self, row.position + Vector2(282, 44), effect, 199, 26, Color("c7af91") if locked else UI.IVORY)
 		if selected:
 			UI.seal(self, row.position + Vector2(447, 42), 62)
+			# 220–440 ms 细光沿当前选中项边框走到右端印章
+			if sweep_u > 0.01 and sweep_u < 1.0 and not reduced_motion:
+				var gl_x := lerpf(row.position.x + 20.0, row.end.x - 36.0, sweep_u)
+				draw_line(Vector2(maxf(row.position.x + 20.0, gl_x - 68.0), row.position.y + 2.0), Vector2(gl_x, row.position.y + 2.0), Color(CardData.COL_GOLD_BRIGHT, sin(sweep_u * PI) * 0.95), 2.4, true)
 		elif locked:
 			UI.label(self, row.position + Vector2(420, 44), "未解锁", 66, 17, UI.GOLD)
+		if r_sc < 0.999:
+			draw_set_transform(Vector2(0.0, slide_y), 0.0, Vector2.ONE)
 	UI.rule(self, Vector2(360, 838), 435)
 	for i in range(3):
 		var box := _hub_vault_theme_rect(i)
-		if hub_theme_idx == i:
-			UI.glow(self, box.get_center(), Vector2(210, 204), Color(1, 0.72, 0.25, 0.55))
-		UI.art(self, "res://assets/relics/%s.png" % ["compass", "keys", "chalice"][i], box, [Color(0.82, 0.95, 1.26), Color(1.18, 0.67, 0.70), Color(1.24, 1.11, 0.81)][i])
+		var is_cur_t := (hub_theme_idx == i)
+		var is_held_t := (_vault_theme_hold_idx == i and _btn_press_active)
+		var rot_t := deg_to_rad(6.0) if (is_held_t and not reduced_motion) else 0.0
+		if is_cur_t:
+			UI.glow(self, box.get_center(), Vector2(210, 204), Color(1, 0.72, 0.25, 0.55 * drawer_a))
+			# 双刻痕保留选择
+			draw_arc(box.get_center(), 60.0, -0.35, 0.35, 10, Color(CardData.COL_GOLD_BRIGHT, 0.85 * drawer_a), 2.0, true)
+			draw_arc(box.get_center(), 60.0, PI - 0.35, PI + 0.35, 10, Color(CardData.COL_GOLD_BRIGHT, 0.85 * drawer_a), 2.0, true)
+		draw_set_transform(box.get_center() + Vector2(0.0, slide_y), rot_t, Vector2.ONE * _button_press_scale("vault_theme_%d" % i))
+		# 60% of the star frame is open. Tuck the coin edge under its inner rim.
+		var coin := Rect2(Vector2(-56, -56), Vector2(112, 112))
+		var tint: Color = [Color(0.82, 0.95, 1.26, drawer_a), Color(1.18, 0.67, 0.70, drawer_a), Color(1.24, 1.11, 0.81, drawer_a)][i]
+		UI.art(self, "res://assets/relics/%s.png" % ["compass", "keys", "chalice"][i], coin, tint)
+		UI.art(self, "ui_relic_medallion_frame", coin.grow(17), Color(1.0, 1.0, 1.0, drawer_a))
+		draw_set_transform(Vector2(0.0, slide_y), 0.0, Vector2.ONE)
 	var balance := "%d 星屑" % stardust
-	UI.label(self, BTN_HUB_VAULT_GIFT.get_center(), balance if hub_daily_claimed else balance + "  ·  领取 +30", 300, 26, UI.GOLD)
-	UI.primary(self, BTN_HUB_VAULT_CLOSE, "收起密藏", 33)
-	UI.label(self, BTN_HUB_VAULT_PACT.get_center(), "初始契约  ›", 188, 21, UI.GOLD)
+	var gift_sc := _button_press_scale("vault_gift")
+	draw_set_transform(BTN_HUB_VAULT_GIFT.get_center() + Vector2(0.0, slide_y), 0.0, Vector2(gift_sc, gift_sc))
+	UI.label(self, Vector2.ZERO, (balance + "  ·  已领取") if hub_daily_claimed else (balance + "  ·  领取 +30"), 312, 26, Color(UI.GOLD, drawer_a))
+	draw_set_transform(Vector2(0.0, slide_y), 0.0, Vector2.ONE)
+	# 馈赠成功后 3 粒星屑沿左边缘飞向余额
+	for gs: Dictionary in _vault_gift_sparks:
+		var gt := float(gs["t"])
+		if gt < 0.0:
+			continue
+		var gu := clampf(gt / maxf(0.01, float(gs["dur"])), 0.0, 1.0)
+		var gp: Vector2 = Vector2(gs["from"]).lerp(Vector2(gs["to"]), CardDealMotion.ease_cubic_out(gu)) + Vector2(0.0, -sin(gu * PI) * 26.0)
+		TarotRenderer.draw_icon_star(self, gp, 6.0, Color(CardData.COL_GOLD_BRIGHT, 1.0 - gu * 0.4))
+	var close_sc := _button_press_scale("vault_close")
+	draw_set_transform(BTN_HUB_VAULT_CLOSE.get_center() + Vector2(0.0, slide_y), 0.0, Vector2(close_sc, close_sc))
+	UI.primary(self, Rect2(-BTN_HUB_VAULT_CLOSE.size * 0.5, BTN_HUB_VAULT_CLOSE.size), "收起密藏", 33)
+	draw_set_transform(Vector2(0.0, slide_y), 0.0, Vector2.ONE)
+	var pact_sc := _button_press_scale("vault_pact")
+	draw_set_transform(BTN_HUB_VAULT_PACT.get_center() + Vector2(0.0, slide_y), 0.0, Vector2(pact_sc, pact_sc))
+	UI.label(self, Vector2.ZERO, "初始契约  ›", 188, 21, Color(UI.GOLD, drawer_a))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	# 密藏内拒绝提示胶囊（如未解锁灾厄行/已领取）
+	if _reject_fx_elapsed < REJECT_FX_DUR and _reject_fx_text != "":
+		var rfade := 1.0 - smoothstep(REJECT_FX_DUR - 0.22, REJECT_FX_DUR, _reject_fx_elapsed)
+		TarotRenderer.draw_reject_bars(self, _reject_fx_anchor, _reject_fx_half_w, _reject_fx_elapsed, TarotRenderer.DS_WAX_BRIGHT, rfade)
+		var rpw := clampf(font.get_string_size(_reject_fx_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 34.0, 146.0, 260.0)
+		var rpr := Rect2(clampf(_reject_fx_anchor.x - rpw * 0.5, 24.0, VIEW_W - rpw - 24.0), clampf(_reject_fx_anchor.y - 46.0, 160.0, VIEW_H - 160.0), rpw, 30.0)
+		TarotRenderer.draw_sleek_pill(self, rpr, Color(0.14, 0.04, 0.04, 0.94), TarotRenderer.DS_WAX_BRIGHT, rfade)
+		TarotRenderer.draw_text_fit(self, font, rpr.get_center(), _reject_fx_text, rpw - 18.0, 14, Color(0.99, 0.91, 0.84, rfade), 11, 0.8)
 	TarotRenderer.draw_gothic_corner_flourish(self, Vector2(690, 1234), -1, -1, 0.76)
 
 func _draw_hub_intro_modal() -> void:
@@ -6781,22 +7652,39 @@ func _draw_chronicle_fg() -> void:
 func _draw_menu_overlay() -> void:
 	UI.chamber(self, 0.38)
 	UI.corners(self)
-	UI.label(self, Vector2(360, 90), "PAUSE · 战局暂停" if phase != Phase.WORLD_HUB else "SILENT VAULT · 密室", 440, 26, UI.GOLD)
-	UI.rule(self, Vector2(360, 121), 368)
+	# 20 系统菜单：_process 在 BATTLE 中仍推进 _update_battle，严禁虚标「战局暂停」，保留风险提示
+	var in_battle := (phase == Phase.BATTLE)
+	UI.label(self, Vector2(360, 90), "SYSTEM MENU · 系统菜单" if phase != Phase.WORLD_HUB else "SILENT VAULT · 密室", 480, 26, UI.GOLD)
+	if in_battle:
+		UI.label(self, Vector2(360, 112), "战斗仍在推进 · 请谨慎操作", 320, 14, CardData.COL_WAX_LIGHT)
+	UI.rule(self, Vector2(360, 126 if in_battle else 121), 368)
 	UI.art(self, UI.MODAL, MENU_RECT)
 	UI.seal(self, Vector2(360, 178), 101)
 	UI.art(self, UI.PAPER, Rect2(122, 240, 476, 135))
 	UI.label(self, Vector2(360, 295), "缄默典籍 · 系统菜单", 409, 42, UI.INK, 900)
-	UI.label(self, Vector2(360, 337), "SILENCE CODEX · SYSTEM MENU", 350, 16, UI.INK)
+	UI.label(self, Vector2(360, 333), "SILENCE CODEX · SYSTEM MENU", 350, 16, UI.INK)
 	var mute := sfx != null and sfx.is_muted()
 	var haptic := sfx == null or sfx.is_haptics_enabled()
-	UI.brass(self, BTN_MENU_MUTE, "音效 · " + ("关" if mute else "开"), 22)
-	UI.brass(self, BTN_MENU_HAPTIC, "触觉 · " + ("开" if haptic else "关"), 22)
-	UI.brass(self, BTN_MENU_SPEED, "倍速 · " + ("2×" if battle_speed > 1.5 else "1×"), 22)
+	# 三枚开关原槽 100 ms 翻转动画
+	var toggle_specs := [
+		["mute", BTN_MENU_MUTE, "音效 · " + ("关" if mute else "开"), "menu_mute"],
+		["haptic", BTN_MENU_HAPTIC, "触觉 · " + ("开" if haptic else "关"), "menu_haptic"],
+		["speed", BTN_MENU_SPEED, "倍速 · " + ("2×" if battle_speed > 1.5 else "1×"), "menu_speed"],
+	]
+	for ts: Array in toggle_specs:
+		var t_key := str(ts[0])
+		var t_r: Rect2 = ts[1]
+		var flip_sx := 1.0
+		if _menu_toggle_fx.has(t_key):
+			flip_sx = maxf(0.18, absf(cos(float(_menu_toggle_fx[t_key]) * PI)))
+		var bsc := _button_press_scale(str(ts[3]))
+		draw_set_transform(t_r.get_center(), 0.0, Vector2(bsc * flip_sx, bsc))
+		UI.brass(self, Rect2(-t_r.size * 0.5, t_r.size), str(ts[2]), 22)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	UI.rule(self, Vector2(360, 482), 455)
 	UI.label(self, Vector2(360, 515), "原典融合配方", 300, 29, UI.GOLD)
-	UI.label(self, Vector2(360, 544), "单次伤害倍率 · 相对两张素材之和", 381, 15, UI.GOLD)
-	# Ratio compares the fused hit with the two source hits combined.
+	UI.label(self, Vector2(360, 544), "点击配方查阅守卫档案 · 不消耗卡牌", 390, 15, UI.GOLD)
+	# 配方行以 CardData.FUSIONS 为准，接入 0–560 ms 查阅墨线 / 汇聚光点 / 返回金角
 	for i in range(CardData.FUSIONS.size()):
 		var pair := CardData.FUSIONS[i]
 		var a: Dictionary = CardData.CARDS[pair.a]
@@ -6805,13 +7693,38 @@ func _draw_menu_overlay() -> void:
 		var y := 594 + i * 73
 		var row := Rect2(119, y - 35, 482, 70)
 		UI.wager(self, row)
+		var is_rec_act := _recipe_inspect_active and _recipe_inspect_from_menu and _recipe_inspect_row == i
+		var is_rec_ret := _recipe_return_row == i and _recipe_return_t > 0.0
+		if is_rec_act:
+			var ru := clampf(_recipe_inspect_t / 0.20, 0.0, 1.0)
+			draw_line(Vector2(142.0, y + 14.0), Vector2(256.0, y + 14.0), Color(CardData.COL_GOLD_BRIGHT, 0.90), 2.0, true)
+			if ru >= 0.45:
+				var gl_x := lerpf(260.0, 386.0, clampf((ru - 0.45) / 0.55, 0.0, 1.0))
+				draw_circle(Vector2(gl_x, y), 6.0, CardData.COL_GOLD_BRIGHT)
+		elif is_rec_ret:
+			var ra := clampf(_recipe_return_t / 0.22, 0.0, 1.0)
+			draw_rect(row.grow(-2.0), Color(CardData.COL_GOLD_BRIGHT, ra * 0.72), false, 2.0)
 		UI.label(self, Vector2(199, y), "%s × %s" % [a.name, b.name], 112, 21)
 		UI.label(self, Vector2(386, y), result.name, 188, 24, UI.IVORY)
 		UI.art(self, UI.MEDAL, Rect2(500, y - 35, 70, 70))
 		UI.label(self, Vector2(535, y), "×%.1f" % (float(result.dmg) / maxf(1, float(a.dmg + b.dmg))), 48, 19, UI.GOLD)
-	UI.brass(self, BTN_MENU_SAVE_HOME, "返回钟楼" if phase == Phase.WORLD_HUB else "保存并返回钟楼", 24)
-	UI.brass(self, BTN_MENU_RESTART, "确认放弃当前牌局？" if confirm_new_game else "重新开局", 24, Color(0.78, 0.88, 1.0))
-	UI.primary(self, BTN_MENU_CLOSE, "返回大厅" if phase == Phase.WORLD_HUB else "继续对局", 42)
+	var save_sc := _button_press_scale("menu_save_home")
+	draw_set_transform(BTN_MENU_SAVE_HOME.get_center(), 0.0, Vector2(save_sc, save_sc))
+	UI.brass(self, Rect2(-BTN_MENU_SAVE_HOME.size * 0.5, BTN_MENU_SAVE_HOME.size), "返回钟楼" if phase == Phase.WORLD_HUB else "保存并返回钟楼", 22, Color.WHITE, 0.65)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	var rst_sc := _button_press_scale("menu_restart")
+	draw_set_transform(BTN_MENU_RESTART.get_center(), 0.0, Vector2(rst_sc, rst_sc))
+	var rst_local := Rect2(-BTN_MENU_RESTART.size * 0.5, BTN_MENU_RESTART.size)
+	UI.brass(self, rst_local, "确认放弃当前牌局？" if confirm_new_game else "重新开局", 22, Color(1.0, 0.62, 0.58) if confirm_new_game else Color(0.78, 0.88, 1.0), 0.65)
+	if confirm_new_game:
+		draw_rect(rst_local.grow(-2.0), Color(TarotRenderer.DS_WAX_BRIGHT, 0.92 if _menu_restart_flash_t > 0.0 else 0.72), false, 2.4)
+		# 左上暗红角标
+		draw_colored_polygon(PackedVector2Array([rst_local.position, rst_local.position + Vector2(18.0, 0.0), rst_local.position + Vector2(0.0, 18.0)]), TarotRenderer.DS_WAX_BRIGHT)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	var cls_sc := _button_press_scale("menu_close")
+	draw_set_transform(BTN_MENU_CLOSE.get_center(), 0.0, Vector2(cls_sc, cls_sc))
+	UI.primary(self, Rect2(-BTN_MENU_CLOSE.size * 0.5, BTN_MENU_CLOSE.size), "返回大厅" if phase == Phase.WORLD_HUB else "继续对局", 42)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	UI.rule(self, Vector2(360, 1214), 296)
 
 func _draw_battle_header() -> void:
@@ -8397,8 +9310,36 @@ func _setup_title_art() -> void:
 func _soft_pool(center: Vector2, size: Vector2, tint: Color) -> void:
 	draw_texture_rect(_falloff, Rect2(center - size * 0.5, size), false, tint)
 
+func _title_top_anchor_y() -> float:
+	# 顶部标题区贴顶锚定（9:16 居中对齐设计稿，全面屏真机紧贴刘海/灵动岛安全区下方）
+	var extra_top := maxf(0.0, -_screen_rect.position.y)
+	var top_margin := lerpf(88.0, 26.0, clampf(extra_top / 140.0, 0.0, 1.0))
+	return maxf(_screen_safe_rect.position.y + top_margin, _screen_rect.position.y + 44.0)
+
+func _title_bottom_anchor_y() -> float:
+	# 底部安全基线（紧贴屏幕底部 / Home Indicator 上方，绝不留黑边）
+	return _screen_safe_rect.end.y
+
+func _title_mute_rect() -> Rect2:
+	var top_y := maxf(_screen_safe_rect.position.y + 10.0, _screen_rect.position.y + 18.0)
+	return Rect2(VIEW_W - 68.0, top_y, 50.0, 46.0)
+
+func _title_start_rect() -> Rect2:
+	var bot_y := _title_bottom_anchor_y()
+	var w := 476.0
+	var h := 108.0
+	return Rect2((VIEW_W - w) * 0.5, bot_y - 268.0, w, h)
+
+func _title_continue_rect() -> Rect2:
+	var bot_y := _title_bottom_anchor_y()
+	return Rect2(44.0, bot_y - 114.0, 184.0, 56.0)
+
+func _title_settings_rect() -> Rect2:
+	var bot_y := _title_bottom_anchor_y()
+	return Rect2(VIEW_W - 44.0 - 184.0, bot_y - 114.0, 184.0, 56.0)
+
 func _draw_title_overlay() -> void:
-	# 1:1 商业级「启动标题页」（对齐 07_title_splash_zine.png · 0-240ms 亮牌 / 240-540ms 拱窗 / 540-820ms 贴题与晚 85ms 副题 / 820-1200ms 邀请待机）
+	# 1:1 商业级「启动标题页」（对齐设计稿 · 全面屏无黑边贴顶贴底 · 0-240ms 亮牌 / 240-540ms 拱窗 / 540-820ms 贴题 / 820-1200ms 邀请待机）
 	var t_ms := clampf(title_intro_t * 1000.0, 0.0, TITLE_INTRO_SECONDS * 1000.0)
 	var card_fan_a := smoothstep(0.0, 240.0, t_ms)
 	var window_a := smoothstep(240.0, 540.0, t_ms)
@@ -8414,116 +9355,190 @@ func _draw_title_overlay() -> void:
 		bg = TarotRenderer.get_tex("res://assets/ui/title_bg_cinematic.png")
 	var px := 0.0
 	var py := 0.0
-	if not reduced_motion and hover_pos.x >= 0.0 and hover_pos.x <= VIEW_W and hover_pos.y >= 0.0 and hover_pos.y <= VIEW_H:
+	if not reduced_motion and hover_pos.x >= _screen_rect.position.x and hover_pos.x <= _screen_rect.end.x and hover_pos.y >= _screen_rect.position.y and hover_pos.y <= _screen_rect.end.y:
 		px = clampf((hover_pos.x / VIEW_W - 0.5) * -6.0, -4.0, 4.0)
 		py = clampf((hover_pos.y / VIEW_H - 0.5) * -4.0, -3.0, 3.0)
-	var breath := 1.0 if reduced_motion else (1.008 + 0.004 * sin(global_time * 0.28))
-	var bw := VIEW_W * breath
-	var bh := VIEW_H * breath
-	var bg_rect := Rect2((VIEW_W - bw) * 0.5 + px, (VIEW_H - bh) * 0.5 + py, bw, bh)
+	var breath := 1.0 if reduced_motion else (1.012 + 0.004 * sin(global_time * 0.28))
+	var cover_r := _screen_rect.grow(10.0)
+	var bw := cover_r.size.x * breath
+	var bh := cover_r.size.y * breath
+	var bg_rect := Rect2(cover_r.get_center().x - bw * 0.5 + px, cover_r.get_center().y - bh * 0.5 + py, bw, bh)
+	# 核心主画面尺寸：全面屏长屏下避免横向过裁（完整保留左侧五支蜡烛与完整牌桌），上下超出部分由原图穹顶与紫黑桌布无缝延展
+	var main_w := maxf(cover_r.size.x, VIEW_W) * breath
+	var main_h := main_w * (VIEW_H / VIEW_W)
+	var main_bg_r := Rect2(cover_r.get_center().x - main_w * 0.5 + px, cover_r.get_center().y - main_h * 0.5 + py, main_w, main_h)
 	if bg != null:
-		draw_texture_rect(bg, bg_rect, false)
+		var tw := float(bg.get_width())
+		var th := float(bg.get_height())
+		if cover_r.size.y > main_h:
+			# 顶部教堂拱顶垂直镜像无缝延展至最顶边（接缝处像素 100% 连续，零亮暗断层）
+			var top_ext_h := maxf(0.0, main_bg_r.position.y - bg_rect.position.y) + 4.0
+			if top_ext_h > 1.0:
+				var top_src_h := clampf(th * (top_ext_h / maxf(1.0, main_h)), th * 0.06, th * 0.24)
+				draw_texture_rect_region(bg, Rect2(main_bg_r.position.x, bg_rect.position.y, main_bg_r.size.x, top_ext_h), Rect2(0.0, top_src_h, tw, -top_src_h), Color.WHITE, false)
+			# 底部紫黑桌布暗雾垂直镜像无缝延展至最底边
+			var bot_ext_h := maxf(0.0, bg_rect.end.y - main_bg_r.end.y) + 4.0
+			if bot_ext_h > 1.0:
+				var bot_src_h := clampf(th * (bot_ext_h / maxf(1.0, main_h)), th * 0.06, th * 0.20)
+				draw_texture_rect_region(bg, Rect2(main_bg_r.position.x, main_bg_r.end.y - 2.0, main_bg_r.size.x, bot_ext_h), Rect2(0.0, th, tw, -bot_src_h), Color.WHITE, false)
+			draw_texture_rect(bg, main_bg_r, false)
+		else:
+			TarotRenderer.draw_tex_aspect_fill(self, bg, bg_rect, Color.WHITE, 0.50, 1.0)
 	else:
-		draw_rect(Rect2(0, 0, VIEW_W, VIEW_H), Color(0.05, 0.04, 0.06, 1.0), true)
+		draw_rect(_screen_rect.grow(16.0), Color(0.05, 0.04, 0.06, 1.0), true)
+
+	# 顶部与底部边缘柔和深雾暗角（保证全面屏边缘自然融于暗影，强化标题与底栏对比度）
+	var top_grad_h := minf(220.0, _screen_rect.size.y * 0.18)
+	draw_polygon(
+		PackedVector2Array([
+			_screen_rect.position,
+			Vector2(_screen_rect.end.x, _screen_rect.position.y),
+			Vector2(_screen_rect.end.x, _screen_rect.position.y + top_grad_h),
+			Vector2(_screen_rect.position.x, _screen_rect.position.y + top_grad_h),
+		]),
+		PackedColorArray([
+			Color(0.03, 0.025, 0.04, 0.52),
+			Color(0.03, 0.025, 0.04, 0.52),
+			Color(0.03, 0.025, 0.04, 0.0),
+			Color(0.03, 0.025, 0.04, 0.0),
+		])
+	)
+	var bot_grad_h := minf(340.0, _screen_rect.size.y * 0.26)
+	draw_polygon(
+		PackedVector2Array([
+			Vector2(_screen_rect.position.x, _screen_rect.end.y - bot_grad_h),
+			Vector2(_screen_rect.end.x, _screen_rect.end.y - bot_grad_h),
+			_screen_rect.end,
+			Vector2(_screen_rect.position.x, _screen_rect.end.y),
+		]),
+		PackedColorArray([
+			Color(0.035, 0.028, 0.045, 0.0),
+			Color(0.035, 0.028, 0.045, 0.0),
+			Color(0.025, 0.02, 0.035, 0.84),
+			Color(0.025, 0.02, 0.035, 0.84),
+		])
+	)
 
 	var intro_veil := 0.88 * (1.0 - smoothstep(0.0, 540.0, t_ms))
 	if intro_veil > 0.005:
-		draw_rect(Rect2(0, 0, VIEW_W, VIEW_H), Color(0.03, 0.025, 0.035, intro_veil), true)
+		draw_rect(_screen_rect.grow(16.0), Color(0.03, 0.025, 0.035, intro_veil), true)
 
 	# 0–240 ms 亮牌：中央牌扇五道窄金边与烛芯亮起；240–540 ms 玫瑰拱窗透光
-	var candle_pos := bg_rect.position + Vector2(114.0 * breath, 710.0 * breath)
+	var bg_scale := main_w / VIEW_W
+	var bg_c := main_bg_r.get_center()
+	var candle_pos := bg_c + Vector2(-246.0, 70.0) * bg_scale
+	var fan_pos := bg_c + Vector2(0.0, 128.0) * bg_scale
 	var flicker := 1.0 if reduced_motion else (0.90 + 0.06 * sin(global_time * 6.8) + 0.04 * sin(global_time * 14.3 + 1.1))
 	_soft_pool(candle_pos, Vector2(240.0, 220.0) * flicker, Color(0.98, 0.74, 0.36, 0.16 * card_fan_a))
-	_soft_pool(bg_rect.position + Vector2(360.0 * breath, 768.0 * breath), Vector2(260.0, 180.0) * flicker, Color(1.0, 0.82, 0.44, 0.14 * card_fan_a))
+	_soft_pool(fan_pos, Vector2(270.0, 190.0) * flicker, Color(1.0, 0.82, 0.44, 0.15 * card_fan_a))
 	if not reduced_motion and t_ms < 540.0:
 		var fan_spark_a := sin(PI * clampf(t_ms / 420.0, 0.0, 1.0))
 		for fi in range(5):
-			var fx := 296.0 + float(fi) * 32.0
-			var fy := 760.0 + absf(float(fi - 2)) * 8.0
+			var fx := fan_pos.x - 64.0 + float(fi) * 32.0
+			var fy := fan_pos.y - 8.0 + absf(float(fi - 2)) * 8.0
 			draw_line(Vector2(fx, fy - 24.0), Vector2(fx, fy + 24.0), Color(CardData.COL_GOLD_BRIGHT.r, CardData.COL_GOLD_BRIGHT.g, CardData.COL_GOLD_BRIGHT.b, 0.55 * fan_spark_a), 1.6, true)
 	if not reduced_motion and t_ms >= 240.0 and t_ms <= 660.0:
 		var win_pulse := sin(PI * clampf((t_ms - 240.0) / 420.0, 0.0, 1.0))
-		_soft_pool(Vector2(360.0, 460.0), Vector2(440.0, 340.0), Color(0.88, 0.74, 0.46, 0.18 * win_pulse))
+		_soft_pool(bg_c + Vector2(0.0, -180.0) * bg_scale, Vector2(440.0, 340.0), Color(0.88, 0.74, 0.46, 0.18 * win_pulse))
 
 	# 细微浮尘粒子（避开斗篷兜帽黑脸区域）
-	var face_void := Rect2(290.0, 520.0, 140.0, 180.0)
+	var face_void := Rect2(bg_c.x - 70.0, bg_c.y - 120.0, 140.0, 180.0)
 	if not reduced_motion:
 		for i in range(12):
 			var fi := float(i)
 			var phase_t := fmod(global_time * (0.045 + fmod(fi * 0.017, 0.035)) + fi * 0.23, 1.0)
 			var mx := lerpf(90.0 + fmod(fi * 43.0, 540.0), 110.0 + fmod(fi * 61.0, 500.0), phase_t) + sin(global_time * 0.8 + fi) * 8.0
-			var my := lerpf(160.0 + fmod(fi * 37.0, 140.0), 820.0 + fmod(fi * 53.0, 160.0), phase_t)
+			var my := lerpf(_screen_rect.position.y + 140.0 + fmod(fi * 37.0, 140.0), _screen_rect.end.y - 260.0 + fmod(fi * 53.0, 140.0), phase_t)
 			if face_void.has_point(Vector2(mx, my)):
 				continue
 			var ma := sin(phase_t * PI) * (0.20 + 0.10 * sin(global_time * 1.9 + fi * 2.1)) * window_a
 			draw_circle(Vector2(mx, my), 1.1 + fmod(fi, 2.0) * 0.5, Color(0.92, 0.86, 0.72, ma))
 
-	var mute_r := _top_safe_rect(BTN_TITLE_MUTE)
+	# 右上角克制微透静音按钮（贴合右上安全区，不干扰设计稿视觉主体）
+	var mute_r := _title_mute_rect()
 	var mute_sc := _button_press_scale("title_mute")
 	draw_set_transform(mute_r.get_center(), 0.0, Vector2(mute_sc, mute_sc))
-	TarotRenderer.draw_tool_icon(self, Rect2(-mute_r.size * 0.5, mute_r.size), "muted" if sfx != null and sfx.is_muted() else "sound", false, 0.56 * ui_a)
+	TarotRenderer.draw_tool_icon(self, Rect2(-mute_r.size * 0.5, mute_r.size), "muted" if sfx != null and sfx.is_muted() else "sound", false, 0.42 * ui_a)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
-	# 540–820 ms 贴题：标题主纸由左向右压平，末角弹回 2 px，副题晚 85 ms 贴下
+	# 540–820 ms 贴题：主标题「灰雾之上」放大饱满、紧贴顶部安全区，1:1 还原设计稿撕纸拼贴质感
 	var title_black_f := TarotRenderer.font_display_black()
 	var title_bold_f := TarotRenderer.font_display_bold()
 	var title_latin_f := TarotRenderer.font_latin_caps()
 	var drift_y := (1.0 - title_a) * 10.0
+	var top_anchor := _title_top_anchor_y()
+	var base_ty := top_anchor + 86.0 + drift_y
 	var top_chars := ["灰", "雾", "之", "上"]
-	var tile_tilts := [-0.035, 0.028, -0.024, 0.032]
-	var tile_centers := [Vector2(164.0, 196.0), Vector2(294.0, 206.0), Vector2(426.0, 190.0), Vector2(556.0, 202.0)]
-	var base_ty := 198.0 + drift_y
-	draw_set_transform(Vector2(360.0, base_ty + 4.0), -0.016, Vector2.ONE)
-	TarotRenderer.draw_torn_paper_rect(self, Rect2(-273.0, -71.0, 546.0, 142.0), Color(0.46, 0.11, 0.11, 0.88), Color(0.28, 0.06, 0.06, 0.65), 71, 6.2, Vector2(3.0, 6.0), title_a, false)
+	var tile_tilts := [-0.036, 0.025, -0.020, 0.030]
+	var tile_centers := [
+		Vector2(146.0, base_ty - 2.0),
+		Vector2(286.0, base_ty + 8.0),
+		Vector2(432.0, base_ty - 6.0),
+		Vector2(574.0, base_ty + 4.0),
+	]
+	# 底层错落暗红撕纸衬底（两层叠加露出丰富暗红撕边，对齐图 1）
+	draw_set_transform(Vector2(360.0, base_ty + 3.0), -0.022, Vector2.ONE)
+	TarotRenderer.draw_torn_paper_rect(self, Rect2(-302.0, -78.0, 604.0, 158.0), Color(0.45, 0.11, 0.11, 0.94), Color(0.24, 0.05, 0.05, 0.72), 71, 6.8, Vector2(3.5, 7.0), title_a, false)
+	draw_set_transform(Vector2(356.0, base_ty - 10.0), 0.015, Vector2.ONE)
+	TarotRenderer.draw_torn_paper_rect(self, Rect2(-262.0, -76.0, 524.0, 134.0), Color(0.50, 0.13, 0.12, 0.86), Color(0.26, 0.06, 0.06, 0.62), 89, 5.8, Vector2(2.0, 4.0), title_a, false)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	for ci in range(4):
 		var c_a := smoothstep(540.0 + float(ci) * 32.0, 720.0 + float(ci) * 28.0, t_ms)
 		var corner_bounce := 0.0 if reduced_motion else (-2.0 * sin(PI * clampf((t_ms - 740.0) / 90.0, 0.0, 1.0)) if (ci == 3 and t_ms >= 740.0 and t_ms <= 830.0) else 0.0)
-		var tc: Vector2 = tile_centers[ci] + Vector2(0.0, drift_y + corner_bounce)
+		var tc: Vector2 = tile_centers[ci] + Vector2(0.0, corner_bounce)
 		draw_set_transform(tc, tile_tilts[ci], Vector2.ONE)
-		var tr := Rect2(-67.0, -73.0, 134.0, 146.0)
-		var paper_c := Color(0.92, 0.86, 0.74, 0.98) if (ci % 2 == 0) else Color(0.87, 0.80, 0.66, 0.98)
-		TarotRenderer.draw_torn_paper_rect(self, tr, paper_c, Color(0.56, 0.44, 0.24, 0.72), 103 + ci * 29, 4.6, Vector2(3.0, 5.5), c_a, ci >= 2)
-		TarotRenderer.draw_text_heavy(self, title_black_f, Vector2(0.0, 2.0), top_chars[ci], 92, Color(TarotRenderer.DS_INK_DARK.r, TarotRenderer.DS_INK_DARK.g, TarotRenderer.DS_INK_DARK.b, c_a), 0.0)
+		var tr := Rect2(-74.0, -84.0, 148.0, 168.0)
+		var paper_c := Color(0.93, 0.87, 0.75, 0.99) if (ci % 2 == 0) else Color(0.89, 0.82, 0.69, 0.99)
+		TarotRenderer.draw_torn_paper_rect(self, tr, paper_c, Color(0.46, 0.35, 0.19, 0.78), 103 + ci * 29, 5.0, Vector2(3.5, 6.0), c_a, ci == 3)
+		var ink_c := Color(0.09, 0.08, 0.07, c_a)
+		TarotRenderer.draw_text_heavy(self, title_black_f, Vector2(0.0, 3.0), top_chars[ci], 114, ink_c, 0.95)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	TarotRenderer.draw_masking_tape(self, Vector2(102.0, 128.0 + drift_y), Vector2(82.0, 23.0), -0.64, 0.72 * title_a)
-	TarotRenderer.draw_masking_tape(self, Vector2(622.0, 250.0 + drift_y), Vector2(82.0, 23.0), -0.64, 0.72 * title_a)
+	# 左上与右下真实半透明美纹胶带（压在首尾纸角与红底之上）
+	TarotRenderer.draw_masking_tape(self, Vector2(88.0, base_ty - 76.0), Vector2(118.0, 32.0), -0.66, 0.78 * title_a, Color(0.90, 0.85, 0.72, 0.88))
+	TarotRenderer.draw_masking_tape(self, Vector2(634.0, base_ty + 66.0), Vector2(118.0, 32.0), -0.64, 0.78 * title_a, Color(0.90, 0.85, 0.72, 0.88))
 
-	# 副题（晚 85 ms 贴下）
-	var sub_r := Rect2(194.0, 286.0 + (1.0 - sub_a) * 8.0, 332.0, 82.0)
-	TarotRenderer.draw_torn_paper_rect(self, sub_r, Color(0.93, 0.88, 0.78, 0.98), Color(0.64, 0.50, 0.26, 0.80), 217, 4.2, Vector2(2.0, 5.0), sub_a, true)
-	TarotRenderer.draw_text_heavy(self, title_black_f, sub_r.get_center() + Vector2(0.0, 1.0), "第零牌局", 56, Color(TarotRenderer.DS_INK_DARK.r, TarotRenderer.DS_INK_DARK.g, TarotRenderer.DS_INK_DARK.b, sub_a), 0.0)
+	# 副题「第零牌局」（晚 85 ms 贴下，紧贴并微压主标题下缘 + 做旧金箔撕边）
+	var sub_r := Rect2(170.0, base_ty + 74.0 + (1.0 - sub_a) * 8.0, 380.0, 96.0)
+	TarotRenderer.draw_torn_paper_rect(self, sub_r, Color(0.94, 0.89, 0.79, 0.99), Color(0.56, 0.43, 0.21, 0.84), 217, 4.8, Vector2(2.5, 6.0), sub_a, true)
+	TarotRenderer.draw_text_heavy(self, title_black_f, sub_r.get_center() + Vector2(0.0, 2.0), "第零牌局", 68, Color(0.09, 0.08, 0.07, sub_a), 0.75)
 	for tf: Dictionary in _title_fibers:
 		var fu := clampf(float(tf["t"]) / maxf(0.01, float(tf["max_t"])), 0.0, 1.0)
 		var fpos: Vector2 = tf["pos"]
 		var fdir := Vector2.from_angle(float(tf["rot"])) * (float(tf["len"]) * 0.5)
 		draw_line(fpos - fdir, fpos + fdir, Color(0.86, 0.78, 0.64, 0.82 * fu), 1.2, true)
 
-	var rib_r := Rect2(174.0, 386.0 + (1.0 - sub_a) * 6.0, 372.0, 38.0)
-	TarotRenderer.draw_gothic_scroll_plaque(self, rib_r, title_bold_f, "ARCANA ZERO · 塔罗×肉鸽塔防", 15, sub_a)
+	# 副标古铜卷草雕花铭牌（放大字号与宽度，真机清晰锐利）
+	var rib_r := Rect2(142.0, sub_r.end.y + 20.0 + (1.0 - sub_a) * 6.0, 436.0, 46.0)
+	TarotRenderer.draw_gothic_scroll_plaque(self, rib_r, title_bold_f, "ARCANA ZERO · 塔罗×肉鸽塔防", 20, sub_a)
 
-	# 820–1200 ms 邀请待机：底部按钮套用统一 0.96 按压缩放（仅在按钮完全可用后给焦点光）
+	# 820–1200 ms 邀请待机：底部操作区紧贴屏幕底安全区，放大尺寸与字号，原位缩放绝不漂移
 	var ready_glow := (0.55 + 0.35 * sin(global_time * 2.8)) if (title_intro_t >= TITLE_INTRO_SECONDS and not reduced_motion) else 0.0
 	var main_lbl := "继续牌局 · 第 %d 波" % resume_wave if resume_available else "轻触入座 · 开启牌局"
+	var start_r := _title_start_rect()
 	var start_sc := _button_press_scale("title_start")
-	draw_set_transform(BTN_TITLE_START.get_center(), 0.0, Vector2(start_sc, start_sc))
-	TarotRenderer.draw_torn_strip_button(self, Rect2(-BTN_TITLE_START.size * 0.5, BTN_TITLE_START.size), title_black_f, main_lbl, 32, "crimson", true, ready_glow, cta_a, "bottom_center")
+	draw_set_transform(start_r.get_center() * (1.0 - start_sc), 0.0, Vector2(start_sc, start_sc))
+	TarotRenderer.draw_torn_strip_button(self, start_r, title_black_f, main_lbl, 40, "crimson", true, ready_glow, cta_a, "bottom_center")
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 	var left_lbl := "开启新牌局" if resume_available else "继续牌局"
+	var cont_r := _title_continue_rect()
 	var cont_sc := _button_press_scale("title_continue")
-	draw_set_transform(BTN_TITLE_CONTINUE.get_center(), 0.0, Vector2(cont_sc, cont_sc))
-	TarotRenderer.draw_gothic_corner_button(self, Rect2(-BTN_TITLE_CONTINUE.size * 0.5, BTN_TITLE_CONTINUE.size), title_bold_f, left_lbl, 16, cta_a, true)
+	draw_set_transform(cont_r.get_center() * (1.0 - cont_sc), 0.0, Vector2(cont_sc, cont_sc))
+	TarotRenderer.draw_gothic_corner_button(self, cont_r, title_bold_f, left_lbl, 23, cta_a, true)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
+	var set_r := _title_settings_rect()
 	var set_sc := _button_press_scale("title_settings")
-	draw_set_transform(BTN_TITLE_SETTINGS.get_center(), 0.0, Vector2(set_sc, set_sc))
-	TarotRenderer.draw_gothic_corner_button(self, Rect2(-BTN_TITLE_SETTINGS.size * 0.5, BTN_TITLE_SETTINGS.size), title_bold_f, "设 置", 16, cta_a, true)
+	draw_set_transform(set_r.get_center() * (1.0 - set_sc), 0.0, Vector2(set_sc, set_sc))
+	TarotRenderer.draw_gothic_corner_button(self, set_r, title_bold_f, "设 置", 23, cta_a, true)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
-	TarotRenderer.draw_gothic_corner_flourish(self, Vector2(20.0, 1260.0), 1.0, -1.0, 0.56 * cta_a)
-	TarotRenderer.draw_gothic_corner_flourish(self, Vector2(700.0, 1260.0), -1.0, -1.0, 0.56 * cta_a)
-	TarotRenderer.draw_text_outlined(self, title_latin_f, Vector2(360.0, 1250.0), "v0.9.1 · ARCANA ZERO STUDIO", 11, Color(TarotRenderer.DS_MUTED.r, TarotRenderer.DS_MUTED.g, TarotRenderer.DS_MUTED.b, 0.88 * cta_a), Color(0.02, 0.015, 0.012, 0.86), 0.9)
+	var bot_safe := _title_bottom_anchor_y()
+	# 底角卷草角花贴近屏幕最底角（全面屏下微微落入底栏视觉边缘，不碰上方按钮且呈现完美贴底）
+	var flourish_y := minf(_screen_rect.end.y - 14.0, bot_safe + 22.0)
+	TarotRenderer.draw_gothic_corner_flourish(self, Vector2(_screen_rect.position.x + 14.0, flourish_y), 1.0, -1.0, 0.72 * cta_a)
+	TarotRenderer.draw_gothic_corner_flourish(self, Vector2(_screen_rect.end.x - 14.0, flourish_y), -1.0, -1.0, 0.72 * cta_a)
+	TarotRenderer.draw_text_outlined(self, title_latin_f, Vector2(360.0, bot_safe - 18.0), "v0.9.1 · ARCANA ZERO STUDIO", 15, Color(0.76, 0.72, 0.64, 0.90 * cta_a), Color(0.02, 0.015, 0.012, 0.88), 1.0)
 
 func _draw_engraved_divider(x0: float, x1: float, y: float, alpha: float = 0.48, with_wax: bool = false) -> void:
 	var mx := (x0 + x1) * 0.5
@@ -8572,8 +9587,16 @@ func _draw_codex_overlay() -> void:
 		var row_e := row_u * row_u * (3.0 - 2.0 * row_u)
 		var row_alpha := 0.18 + 0.82 * row_e
 		var cy := row_start_y + float(idx) * row_step + lerpf(12.0, 0.0, row_e)
-		if idx == hover_codex_idx:
+		if idx == hover_codex_idx or (_recipe_inspect_active and not _recipe_inspect_from_menu and _recipe_inspect_row == idx):
 			_soft_pool(Vector2(360, cy), Vector2(inner_r - inner_l, 80), Color(CardData.COL_BRASS, 0.28))
+		if _recipe_inspect_active and not _recipe_inspect_from_menu and _recipe_inspect_row == idx:
+			var ru_c := clampf(_recipe_inspect_t / 0.20, 0.0, 1.0)
+			draw_line(Vector2(160.0, cy + 16.0), Vector2(328.0, cy + 16.0), Color(CardData.COL_GOLD_BRIGHT, 0.90), 2.0, true)
+			if ru_c >= 0.45:
+				draw_circle(Vector2(lerpf(360.0, 476.0, clampf((ru_c - 0.45) / 0.55, 0.0, 1.0)), cy), 5.5, CardData.COL_GOLD_BRIGHT)
+		elif _recipe_return_row == idx and _recipe_return_t > 0.0:
+			var ra_c := clampf(_recipe_return_t / 0.22, 0.0, 1.0)
+			draw_rect(Rect2(inner_l - 2.0, cy - 28.0, inner_r - inner_l + 4.0, 56.0), Color(CardData.COL_GOLD_BRIGHT, ra_c * 0.72), false, 2.0)
 		var sources := "%s × %s" % [CardData.CARDS[rec.a].name, CardData.CARDS[rec.b].name]
 		_txt_fit(Vector2(245, cy), sources, 184, 20, Color(CardData.COL_UI_TEXT, row_alpha), 16)
 		TarotRenderer.draw_diamond(self, Vector2(360, cy), 4, Color(CardData.COL_BRASS_LIGHT, row_alpha))
@@ -8912,43 +9935,94 @@ func _draw_relic_pick_overlay() -> void:
 	var count := relic_choices.size()
 	for i in range(count):
 		if count != 3 or i != 1:
-			_draw_blessing(i, false)
+			_draw_blessing(i, _is_relic_synergy(relic_choices[i]))
 	if count == 3:
-		_draw_blessing(1, true)
-	UI.art(self, UI.STRIP, BTN_RELIC_SKIP)
-	UI.label(self, BTN_RELIC_SKIP.get_center(), "跳过并 +30 星屑", 298, 36, UI.INK, 900)
+		_draw_blessing(1, _is_relic_synergy(relic_choices[1]))
+	# 16 脱框飞行徽记（120–480 ms 顺转 18° -> 弧线缩向实际空槽；无可见槽位时收为角标）
+	if _relic_committing and _relic_commit_id != "":
+		var r_ms := _relic_commit_t * 1000.0
+		var lift_u := clampf(r_ms / 120.0, 0.0, 1.0)
+		var fly_u := clampf((r_ms - 120.0) / 360.0, 0.0, 1.0)
+		var fly_e := CardDealMotion.ease_cubic_out(fly_u)
+		var ctrl_p := _relic_commit_from.lerp(_relic_commit_to, 0.5) + Vector2(0.0, -110.0)
+		var pos_f := _relic_commit_from.lerp(ctrl_p, fly_e).lerp(ctrl_p.lerp(_relic_commit_to, fly_e), fly_e)
+		var sz_f := lerpf(154.0, 34.0, fly_e)
+		var rot_f := lerpf(deg_to_rad(18.0) * lift_u, 0.0, fly_e)
+		draw_set_transform(pos_f, rot_f, Vector2.ONE)
+		UI.art(self, "res://assets/relics/%s.png" % _relic_commit_id, Rect2(-sz_f * 0.5, -sz_f * 0.5, sz_f, sz_f), Color(1.25, 1.18, 1.04))
+		draw_set_transform(Vector2.ZERO)
+		if r_ms >= 440.0 and not reduced_motion:
+			var ring_u := clampf((r_ms - 440.0) / 180.0, 0.0, 1.0)
+			draw_arc(_relic_commit_to, lerpf(32.0, 18.0, ring_u), 0.0, TAU, 24, Color(CardData.COL_GOLD_BRIGHT, 1.0 - ring_u * 0.5), 2.4, true)
+	var skip_sc := _button_press_scale("relic_skip")
+	draw_set_transform(BTN_RELIC_SKIP.get_center(), 0.0, Vector2(skip_sc, skip_sc))
+	var loc_skip := Rect2(-BTN_RELIC_SKIP.size * 0.5, BTN_RELIC_SKIP.size)
+	UI.art(self, UI.STRIP, loc_skip)
+	UI.label(self, Vector2.ZERO, "跳过并 +30 星屑", 298, 36, UI.INK, 900)
+	draw_set_transform(Vector2.ZERO)
 	var available := not relic_rerolled and not _relic_reserve().is_empty()
-	UI.art(self, "ui_gothic_tag_plaque", BTN_RELIC_REROLL)
-	UI.label(self, BTN_RELIC_REROLL.get_center() - Vector2(0, 9), "剩余重掷：%d" % int(available), 119, 18)
-	UI.label(self, BTN_RELIC_REROLL.get_center() + Vector2(0, 9), "RE-ROLL", 100, 13, UI.GOLD)
+	var rr_sc := _button_press_scale("relic_reroll")
+	draw_set_transform(BTN_RELIC_REROLL.get_center(), 0.0, Vector2(rr_sc, rr_sc))
+	var loc_rr := Rect2(-BTN_RELIC_REROLL.size * 0.5, BTN_RELIC_REROLL.size)
+	UI.art(self, "ui_gothic_tag_plaque", loc_rr, Color.WHITE if available else Color(0.62, 0.58, 0.55, 0.90))
+	UI.label(self, Vector2(0, -9), "剩余重掷：%d" % int(available), 119, 18)
+	UI.label(self, Vector2(0, 9), "RE-ROLL", 100, 13, UI.GOLD)
+	draw_set_transform(Vector2.ZERO)
+	if _reject_fx_elapsed < REJECT_FX_DUR and _reject_fx_text != "":
+		var rfade := 1.0 - smoothstep(REJECT_FX_DUR - 0.22, REJECT_FX_DUR, _reject_fx_elapsed)
+		var rpw := clampf(font.get_string_size(_reject_fx_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 34.0, 146.0, 260.0)
+		var rpr := Rect2(clampf(_reject_fx_anchor.x - rpw * 0.5, 24.0, VIEW_W - rpw - 24.0), clampf(_reject_fx_anchor.y - 54.0, 160.0, VIEW_H - 160.0), rpw, 30.0)
+		TarotRenderer.draw_sleek_pill(self, rpr, Color(0.14, 0.04, 0.04, 0.94), TarotRenderer.DS_WAX_BRIGHT, rfade)
+		TarotRenderer.draw_text_fit(self, font, rpr.get_center(), _reject_fx_text, rpw - 18.0, 14, Color(0.99, 0.91, 0.84, rfade), 11, 0.8)
 
 func _draw_blessing(i: int, core: bool) -> void:
 	var id := relic_choices[i]
 	var relic: Dictionary = CardData.RELICS[id]
 	var rect := _relic_card_rect(i, relic_choices.size())
 	var center := rect.get_center()
-	var hovered := hover_pick_idx == i
-	if hovered:
+	var hovered := hover_pick_idx == i and not _relic_committing
+	var held_other := (_relic_hold_idx >= 0 and _relic_hold_idx != i)
+	var is_held := (_relic_hold_idx == i)
+	if hovered or is_held:
 		center.y -= 10
-	if core or hovered:
-		UI.glow(self, center, Vector2(388, 670), Color(1, 0.67, 0.21, 0.88))
+	# 进场：先显牌框，框内法器各转 12° 间隔 60 ms 正对玩家（区别于 09 牌背翻转）
+	var icon_rot := 0.0
+	if not reduced_motion:
+		var rel_u := clampf((_relic_enter_t - float(i) * 0.060) / 0.24, 0.0, 1.0)
+		icon_rot = lerpf(deg_to_rad(12.0), 0.0, CardDealMotion.ease_cubic_out(rel_u))
+	var dim_mul := 0.72 if held_other else 1.0
+	if (core or hovered or is_held) and not held_other:
+		UI.glow(self, center, Vector2(388, 670), Color(1, 0.67, 0.21, 0.94 if is_held else 0.72))
 	var rotation := signf(center.x - 360) * 0.097
-	draw_set_transform(center, rotation, Vector2.ONE)
+	var p_sc := _button_press_scale("relic_card_%d" % i)
+	draw_set_transform(center, rotation, Vector2(p_sc, p_sc))
 	var local := Rect2(-rect.size * 0.5, rect.size)
-	var tint := Color(1.1, 0.58, 0.53) if core else Color(0.53, 0.72, 1.03)
+	var tint := (Color(1.1, 0.58, 0.53) if core else Color(0.53, 0.72, 1.03)) * Color(dim_mul, dim_mul, dim_mul, 1.0)
 	UI.art(self, "ui_report_card_stained_glass_bg", local.grow(-6), tint)
-	UI.art(self, "ui_relic_card_frame", local, Color(1.42, 1.28, 1.07) if core else Color.WHITE)
-	var diameter := rect.size.x * 0.78
-	UI.art(self, "res://assets/relics/%s.png" % id, Rect2(-diameter / 2, -diameter / 2 + 6, diameter, diameter), Color(1.17, 1.13, 1.07))
+	UI.art(self, "ui_relic_card_frame", local, Color(1.42 * dim_mul, 1.28 * dim_mul, 1.07 * dim_mul) if core else Color(dim_mul, dim_mul, dim_mul))
+	var hide_icon := (_relic_committing and _relic_commit_idx == i)
+	if not hide_icon:
+		var diameter := rect.size.x * 0.78
+		draw_set_transform(center, rotation + icon_rot, Vector2(p_sc, p_sc))
+		UI.art(self, "res://assets/relics/%s.png" % id, Rect2(-diameter / 2, -diameter / 2 + 6, diameter, diameter), Color(1.17 * dim_mul, 1.13 * dim_mul, 1.07 * dim_mul))
+		draw_set_transform(center, rotation, Vector2(p_sc, p_sc))
 	UI.label(self, Vector2(0, rect.size.y * 0.379), relic.name, rect.size.x * 0.68, 24, UI.INK, 900)
 	if core:
 		draw_set_transform(center + Vector2(-51, -198), -0.17, Vector2.ONE)
 		UI.art(self, "ui_zine_red_ribbon_banner", Rect2(-103, -34, 206, 68))
 		UI.label(self, Vector2.ZERO, "核心赐福", 160, 30, UI.IVORY, 900)
 	draw_set_transform(Vector2.ZERO)
-	UI.art(self, "ui_gothic_title_plaque" if core else "ui_gothic_tag_plaque", Rect2(center.x - 114, 896, 228, 106))
-	UI.label(self, Vector2(center.x, 932), "【核心】" if core else "【遗物】", 140, 19, UI.GOLD)
-	UI.label(self, Vector2(center.x, 959), relic.short, 168, 18)
+	if core:
+		# Keep the spire and lower ornament intact while opening up the two-line inset.
+		var plaque := TarotRenderer.get_tex("res://assets/ui/ui_gothic_title_plaque.png")
+		var left := center.x - 114
+		draw_texture_rect_region(plaque, Rect2(left, 885, 228, 39), Rect2(0, 0, 1461, 245))
+		draw_texture_rect_region(plaque, Rect2(left, 924, 228, 55), Rect2(0, 245, 1461, 170))
+		draw_texture_rect_region(plaque, Rect2(left, 979, 228, 27), Rect2(0, 415, 1461, 170))
+	else:
+		UI.art(self, "ui_gothic_tag_plaque", Rect2(center.x - 114, 898, 228, 106))
+	UI.label(self, Vector2(center.x, 938), "【协同】" if core else "【遗物】", 140, 17, UI.GOLD)
+	UI.label(self, Vector2(center.x, 965), relic.short, 168, 17)
 
 func _compute_mvp_guard() -> String:
 	var best_id := ""
@@ -9715,39 +10789,108 @@ func _draw_boss_wager_overlay() -> void:
 	TarotRenderer.draw_diamond(self, Vector2(360.0, 1244.0), 4.5, TarotRenderer.DS_GILDED_TEXT)
 	TarotRenderer.draw_fade_rule(self, Vector2(360.0, 1244.0), 260.0, Color(TarotRenderer.DS_GILDED, 0.45))
 
+func _draw_defeat_stat_icon(center: Vector2, index: int) -> void:
+	var gold := Color("d5b16b")
+	draw_set_transform(center, -PI * 0.25 if index == 1 else 0.0, Vector2.ONE)
+	match index:
+		0: # Crenellated tower and arched door
+			draw_polyline(PackedVector2Array([
+				Vector2(-11, 11), Vector2(-8, -3), Vector2(-11, -5), Vector2(-11, -11),
+				Vector2(-6, -11), Vector2(-6, -7), Vector2(-2, -7), Vector2(-2, -11),
+				Vector2(2, -11), Vector2(2, -7), Vector2(6, -7), Vector2(6, -11),
+				Vector2(11, -11), Vector2(11, -5), Vector2(8, -3), Vector2(11, 11),
+				Vector2(-11, 11)
+			]), gold, 2.2, true)
+			draw_arc(Vector2(0, 6), 3, PI, TAU, 10, gold, 2.0, true)
+			for x in [-3, 3]:
+				draw_line(Vector2(x, 6), Vector2(x, 11), gold, 2.0, true)
+		1: # Two open links joined along the diagonal
+			for side in [-1, 1]:
+				var link := Vector2(side * 9, 0)
+				var angle := PI if side < 0 else 0.0
+				draw_arc(link, 5, angle - 2.45, angle + 2.45, 24, gold, 2.4, true)
+			draw_line(Vector2(-8, 0), Vector2(8, 0), gold, 2.4, true)
+		2: # Hourglass
+			for y in [-11, 11]:
+				draw_line(Vector2(-10, y), Vector2(10, y), gold, 2.4, true)
+				draw_polyline(PackedVector2Array([
+					Vector2(-7, y), Vector2(-6, y * 0.55), Vector2.ZERO,
+					Vector2(6, y * 0.55), Vector2(7, y)
+				]), gold, 2.0, true)
+			draw_line(Vector2(-4, 8), Vector2(4, 8), gold, 2.0, true)
+	draw_set_transform(Vector2.ZERO)
+
 func _draw_defeat_report() -> void:
 	if _end_fg_layer != null:
 		_end_fg_layer.visible = false
 	if _end_mvp_portrait_sprite != null:
 		_end_mvp_portrait_sprite.visible = false
+	# 18 败局战报：0–800 ms 裂塔余烬（0–140 止声安静 / 140–360 框内裂光坠石升灰 / 360–560 卷轴展开 / 560–800 铜章暗金反光）
+	var d_ms := (_defeat_t * 1000.0) if not reduced_motion else 800.0
 	UI.art(self, "prologue_table_bg", UI.SCREEN, Color(0.68, 0.66, 0.86))
-	UI.glow(self, Vector2(25, 95), Vector2(652, 664), Color(1, 0.82, 0.46, 0.24))
+	var edge_glow_a := 0.24 if reduced_motion else lerpf(0.28, 0.14, clampf(d_ms / 140.0, 0.0, 1.0))
+	UI.glow(self, Vector2(25, 95), Vector2(652, 664), Color(1, 0.82, 0.46, edge_glow_a))
 	UI.rule(self, Vector2(360, 54), 334)
 	UI.label(self, Vector2(360, 92), "DEFEAT · 牌局倾覆", 428, 26, UI.GOLD)
 	UI.label(self, Vector2(360, 125), "TAROT ROGUELIKE", 320, 16, UI.GOLD)
 	var frame := Rect2(65, 154, 590, 936)
-	UI.art(self, "defeat_tower_art", Rect2(159, 287, 402, 667))
+	var art_box := Rect2(159, 287, 402, 667)
+	UI.art(self, "defeat_tower_art", art_box)
+	# 140–360 ms 塔身短裂光 + 框内石屑与边缘残灰（严格裁在 art_box 内）
+	if not reduced_motion and d_ms >= 140.0:
+		if d_ms <= 380.0:
+			var crack_u := clampf((d_ms - 140.0) / 220.0, 0.0, 1.0)
+			var ca := sin(crack_u * PI)
+			draw_polyline(PackedVector2Array([
+				Vector2(342.0, 396.0), Vector2(364.0, 444.0), Vector2(354.0, 488.0), Vector2(378.0, 532.0),
+			]), Color(CardData.COL_GOLD_BRIGHT, ca * 0.90), 2.4, true)
+		for db: Dictionary in _defeat_debris:
+			var dp: Vector2 = db["pos"]
+			if art_box.has_point(dp):
+				draw_circle(dp, float(db["r"]), Color(0.28, 0.25, 0.24, 0.86))
+		for ash: Dictionary in _defeat_ash:
+			var ap: Vector2 = ash["pos"]
+			if art_box.has_point(ap):
+				draw_circle(ap, float(ash["r"]), Color(0.76, 0.72, 0.70, 0.42))
 	draw_texture_rect(TarotRenderer.get_report_card_frame_cutout(), frame, false)
 	UI.label(self, Vector2(360, 270), "XVI · 坍塌高塔", 301, 34, UI.GOLD, 900)
-	UI.art(self, "ui_rank_patch_crimson", Rect2(459, 286, 235, 226))
-	draw_set_transform(Vector2(577, 399), -0.21, Vector2.ONE)
-	UI.label(self, Vector2(0, -27), "A" if wave >= 7 else ("B" if wave >= 4 else "C"), 132, 99, UI.GOLD, 900)
-	UI.label(self, Vector2(0, 47), "残局未竟", 148, 32, UI.GOLD)
-	draw_set_transform(Vector2(360, 813), -0.063, Vector2.ONE)
-	UI.art(self, UI.STRIP, Rect2(-234, -52, 468, 104))
-	UI.label(self, Vector2.ZERO, "第 %d 波 · 道心失守" % wave, 368, 36, UI.INK, 900)
+	# 360–560 ms 评级贴纸轻贴到位（无庆功爆点）
+	var patch_a := 1.0 if reduced_motion else smoothstep(360.0, 500.0, d_ms)
+	if patch_a > 0.01:
+		UI.art(self, "ui_rank_patch_crimson", Rect2(459, 286, 235, 226), Color(1.0, 1.0, 1.0, patch_a))
+		draw_set_transform(Vector2(577, 399), -0.21, Vector2.ONE)
+		UI.label(self, Vector2(0, -27), "A" if wave >= 7 else ("B" if wave >= 4 else "C"), 132, 99, Color(UI.GOLD, patch_a), 900)
+		UI.label(self, Vector2(0, 47), "残局未竟", 148, 32, Color(UI.GOLD, patch_a))
+	# 360–560 ms 卷轴自中心向两端展开真实波次
+	var scroll_u := 1.0 if reduced_motion else smoothstep(360.0, 560.0, d_ms)
+	if scroll_u > 0.01:
+		draw_set_transform(Vector2(360, 803), -0.063, Vector2(maxf(0.08, scroll_u), 1.0))
+		UI.art(self, UI.STRIP, Rect2(-234, -52, 468, 104))
+		UI.label(self, Vector2.ZERO, "第 %d 波 · 道心失守" % wave, 368, 36, UI.INK, 900)
 	draw_set_transform(Vector2.ZERO)
+	# 真实口径：移除 max_chain * 120 推算数，run_max_chain_dmg > 0 显示连锁伤害，否则显示最高连锁 ×N
 	var elapsed := int(run_elapsed_sec)
-	var chain := maxi(run_max_chain_dmg, max_chain * 120)
-	var chain_text := "%d,%03d" % [chain / 1000, chain % 1000] if chain >= 1000 else str(chain)
+	var chain_lbl := "连锁伤害" if run_max_chain_dmg > 0 else "最高连锁"
+	var chain_text := ("%d,%03d" % [run_max_chain_dmg / 1000, run_max_chain_dmg % 1000] if run_max_chain_dmg >= 1000 else str(run_max_chain_dmg)) if run_max_chain_dmg > 0 else ("×%d" % max_chain)
 	var stats := ["%d/%d" % [wave, MAX_WAVES], chain_text, "%02d:%02d" % [elapsed / 60, elapsed % 60]]
+	var labels := ["坚持波次", chain_lbl, "耗时"]
+	var medal_sheen := clampf((d_ms - 560.0) / 240.0, 0.0, 1.0)
 	for i in range(3):
 		var center := Vector2(183 + 177 * i, 954)
 		UI.art(self, UI.MEDAL, Rect2(center - Vector2(78, 78), Vector2(156, 156)), Color(0.83, 0.76, 0.73))
-		UI.label(self, center - Vector2(0, 21), ["坚持波次", "最高连锁", "耗时"][i], 104, 21)
-		UI.label(self, center + Vector2(0, 18), stats[i], 111, 32, UI.GOLD, 900)
-	UI.brass(self, BTN_END_HUB_LOSE, "返回密室", 32)
-	UI.primary(self, BTN_DEFEAT_RETRY, "重开牌局", 33)
+		if not reduced_motion and d_ms >= 560.0 and d_ms < 800.0:
+			draw_arc(center, 66.0, 0.0, TAU, 24, Color(CardData.COL_GOLD_BRIGHT, sin(medal_sheen * PI) * 0.42), 2.0, true)
+		_draw_defeat_stat_icon(center - Vector2(0, 36), i)
+		UI.label(self, center - Vector2(0, 5), labels[i], 104, 20)
+		UI.label(self, center + Vector2(0, 26), stats[i], 106, 30, UI.GOLD, 900)
+	var hub_sc := _button_press_scale("defeat_hub")
+	draw_set_transform(BTN_END_HUB_LOSE.get_center(), 0.0, Vector2(hub_sc, hub_sc))
+	UI.brass(self, Rect2(-BTN_END_HUB_LOSE.size * 0.5, BTN_END_HUB_LOSE.size), "返回密室", 32)
+	draw_set_transform(Vector2.ZERO)
+	var rty_sc := _button_press_scale("defeat_retry")
+	draw_set_transform(BTN_DEFEAT_RETRY.get_center(), 0.0, Vector2(rty_sc, rty_sc))
+	UI.primary(self, Rect2(-BTN_DEFEAT_RETRY.size * 0.5, BTN_DEFEAT_RETRY.size), "重开牌局", 33)
+	draw_set_transform(Vector2.ZERO)
 
 func _draw_end_overlay() -> void:
 	if phase == Phase.DEFEAT:
@@ -10188,6 +11331,11 @@ func _close_card_inspector() -> void:
 		_btn_press_t = 0.0
 	if sfx != null:
 		sfx.cancel_bronze_seal_audio()
+	# 若是从 20 融合典籍/系统菜单查阅配方打开的档案，返回时保留原行金角淡去
+	if _recipe_inspect_row >= 0:
+		_recipe_return_row = _recipe_inspect_row
+		_recipe_return_t = 0.22
+		_recipe_inspect_row = -1
 	if _inspector_portrait_sprite != null:
 		_inspector_portrait_sprite.visible = false
 	if sfx != null:
@@ -11893,9 +13041,11 @@ func _open_chapter_or_prep(fallback_toast: String = "") -> void:
 			chapter_quote = str(CardData.BOSS_INTRO_STORY[wave]["quote"])
 		chapter_char_t = float(chapter_quote.length())
 		chapter_cutin_t = 0.0
+		_chapter_exiting = false
+		_chapter_tear_sound_done = reduced_motion
+		_chapter_boss_bell_done = reduced_motion
+		_chapter_fibers.clear()
 		phase = Phase.CHAPTER_CARD
-		if sfx != null:
-			sfx.play_ui_click()
 		_save_run_checkpoint()
 		return
 	if CardData.BOSS_INTRO_STORY.has(wave):
@@ -11907,9 +13057,11 @@ func _open_chapter_or_prep(fallback_toast: String = "") -> void:
 		chapter_is_boss = true
 		chapter_char_t = float(chapter_quote.length())
 		chapter_cutin_t = 0.0
+		_chapter_exiting = false
+		_chapter_tear_sound_done = reduced_motion
+		_chapter_boss_bell_done = reduced_motion
+		_chapter_fibers.clear()
 		phase = Phase.CHAPTER_CARD
-		if sfx != null:
-			sfx.play_ui_click()
 		_save_run_checkpoint()
 		return
 	phase = Phase.PREP
@@ -12350,8 +13502,16 @@ func _workshop_card_rect(idx: int) -> Rect2:
 	return Rect2(492.0, 312.0, 184.0, 274.0)
 
 func _draw_chapter_card_overlay() -> void:
-	var slide := 800.0 * pow(1.0 - clampf(chapter_cutin_t / 0.34, 0, 1), 3)
-	UI.chamber(self, 0.22)
+	# 17 章节揭幕：0–120 窗心亮起 / 120–340 斜切拉开带 4 纸纤维 / 340–560 火漆压角金线只亮一次 / 560–2040 静止阅读 / 2040–2350 交还牌桌
+	var c_ms := (chapter_cutin_t * 1000.0) if not reduced_motion else 600.0
+	var win_a := smoothstep(0.0, 120.0, c_ms)
+	var open_u := 1.0 if reduced_motion else CardDealMotion.ease_cubic_out(clampf((c_ms - 120.0) / 220.0, 0.0, 1.0))
+	var leave_u := 0.0 if reduced_motion else smoothstep(2040.0, 2350.0, c_ms)
+	var slide := 780.0 * (1.0 - open_u) - leave_u * 90.0
+	var alpha := (smoothstep(0.0, 140.0, chapter_cutin_t * 1000.0) if reduced_motion else (1.0 - leave_u))
+	UI.chamber(self, 0.22 + 0.14 * win_a)
+	if not reduced_motion:
+		_soft_pool(Vector2(360.0, 260.0), Vector2(360.0, 260.0), Color(CardData.COL_GOLD_BRIGHT, 0.18 * win_a * (1.0 - leave_u)))
 	UI.corners(self)
 	var act := chapter_act.replace(" ", "")
 	var english := "BOSS · WAVE %d" % wave
@@ -12359,19 +13519,37 @@ func _draw_chapter_card_overlay() -> void:
 		var index := CardData.CHAPTERS.keys().find(wave)
 		act += " · ACT " + str(["I", "II", "III"][index])
 		english = ["HALL OF ASHES", "ASTRAL RUINS", "TEMPLE OF ECLIPSE"][index]
-	var center := Vector2(360 + slide, 679)
-	UI.art(self, "ui_chapter_sash_banner", Rect2(center - Vector2(477, 245), Vector2(954, 490)))
-	UI.headline(self, chapter_title.replace(" ", ""), center - Vector2(0, 27), 493, -0.135)
+	var center := Vector2(360.0 + slide, 679.0)
+	UI.art(self, "ui_chapter_sash_banner", Rect2(center - Vector2(477, 245), Vector2(954, 490)), Color(1.0, 1.0, 1.0, alpha))
+	UI.headline(self, chapter_title.replace(" ", ""), center - Vector2(0, 27), 493, -0.135, true)
 	draw_set_transform(center, -0.135, Vector2.ONE)
-	UI.label(self, Vector2(0, 65), english, 446, 24, UI.GOLD)
-	UI.art(self, UI.STRIP, Rect2(-183, -204, 366, 96))
-	UI.label(self, Vector2(0, -156), act, 274, 34, UI.INK, 900)
-	UI.seal(self, Vector2(151, -191), 67)
+	UI.label(self, Vector2(0, 65), english, 446, 24, Color(UI.GOLD, alpha))
+	# 340–560 ms 标题金线只亮一次
+	if not reduced_motion and c_ms >= 340.0 and c_ms <= 560.0:
+		var gl_u := (c_ms - 340.0) / 220.0
+		var gx := lerpf(-220.0, 220.0, gl_u)
+		draw_line(Vector2(gx - 42.0, 20.0), Vector2(gx + 42.0, 20.0), Color(CardData.COL_GOLD_BRIGHT, sin(gl_u * PI) * 0.90), 2.4, true)
+	UI.art(self, UI.STRIP, Rect2(-183, -204, 366, 96), Color(1.0, 1.0, 1.0, alpha))
+	UI.label(self, Vector2(0, -156), act, 274, 34, Color(UI.INK, alpha), 900)
+	var seal_sc := 1.0 if reduced_motion else lerpf(1.22, 1.0, smoothstep(340.0, 480.0, c_ms))
+	# 守关变体仅将封口换成暗红，不叠第二条整屏警告
+	draw_set_transform(center + Vector2(151, -191).rotated(-0.135), -0.135, Vector2(seal_sc, seal_sc))
+	UI.seal(self, Vector2.ZERO, 67)
+	if chapter_is_boss:
+		draw_arc(Vector2.ZERO, 33.0, 0.0, TAU, 20, Color(TarotRenderer.DS_WAX_BRIGHT, 0.95 * alpha), 2.6, true)
 	draw_set_transform(Vector2.ZERO)
-	UI.glow(self, Vector2(360, 967), Vector2(972, 380), Color(0.018, 0.009, 0.029, 0.84))
+	# 4 条纸纤维随斜切前缘带出
+	for cf: Dictionary in _chapter_fibers:
+		var fa := clampf(float(cf["t"]) / maxf(0.01, float(cf["max_t"])), 0.0, 1.0)
+		var fp := center + Vector2(cf["off"])
+		var fd := Vector2.from_angle(float(cf["rot"])) * float(cf["len"]) * 0.5
+		draw_line(fp - fd, fp + fd, Color(0.92, 0.85, 0.70, fa * 0.88), 1.8, true)
+	var quote_a := 1.0 if reduced_motion else (smoothstep(340.0, 560.0, c_ms) * (1.0 - leave_u))
+	UI.glow(self, Vector2(360, 967), Vector2(972, 380), Color(0.018, 0.009, 0.029, 0.84 * quote_a))
 	UI.quote(self, chapter_quote, 965, 30)
+	var hint_pulse := 0.80 if reduced_motion else (0.72 + 0.28 * sin(global_time * 3.2))
 	UI.rule(self, Vector2(360, 1135), 311)
-	UI.label(self, Vector2(360, 1177), "轻触步入第 %d 波  ›" % wave, 424, 27, UI.GOLD)
+	UI.label(self, Vector2(360, 1177), "轻触步入第 %d 波  ›" % wave, 424, 27, Color(UI.GOLD, hint_pulse * alpha))
 	UI.rule(self, Vector2(360, 1219), 240)
 
 func _draw_event_node_overlay() -> void:
@@ -12850,13 +14028,50 @@ func _draw_workshop_overlay() -> void:
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 func _draw_true_ending_overlay() -> void:
-	UI.art(self, "true_ending_eclipse_bg", UI.SCREEN)
+	# 19 日蚀终局四段演出：0 指针走一格（面具不透光） / 1 面具裂开一角 0–980 ms / 2 牌面退亮 / 3 微光交继续入口
+	var bg_dim := 1.0 if ending_step < 2 else 0.78
+	UI.art(self, "true_ending_eclipse_bg", UI.SCREEN, Color(bg_dim, bg_dim, bg_dim, 1.0))
+	if ending_step == 0:
+		# 第 1 段：钟楼指针走一格（~15°），面具绝不提前透光
+		var hand_ang := -PI * 0.5 + deg_to_rad(15.0) * CardDealMotion.ease_cubic_out(clampf(_ending_step_t / 0.36, 0.0, 1.0))
+		var clock_c := Vector2(360.0, 316.0)
+		draw_line(clock_c, clock_c + Vector2.from_angle(hand_ang) * 44.0, Color(CardData.COL_GOLD_BRIGHT, 0.78), 2.4, true)
+		draw_circle(clock_c, 4.0, CardData.COL_GOLD_BRIGHT)
+	elif ending_step >= 1:
+		var e_ms := 980.0 if _ending_mask_cracked else (_ending_crack_t * 1000.0)
+		var mask_c := Vector2(360.0, 446.0)
+		if ending_step == 1 and e_ms < 400.0 and not reduced_motion:
+			# 0–180 ms 牌心聚拢细线 -> 180–400 ms 金线从双手间升至眼眶
+			var rise_u := clampf((e_ms - 180.0) / 220.0, 0.0, 1.0)
+			if e_ms >= 180.0:
+				var tip_y := lerpf(640.0, mask_c.y + 12.0, rise_u)
+				draw_line(Vector2(360.0, 640.0), Vector2(360.0, tip_y), Color(CardData.COL_GOLD_BRIGHT, 0.88), 2.2, true)
+		# 400–620 ms 主裂纹在前、支线晚 45 ms；此后静候保留暗金裂口不重复裂开
+		if e_ms >= 400.0 or _ending_mask_cracked or reduced_motion:
+			var crack_a := (smoothstep(0.0, 120.0, e_ms) if reduced_motion else (0.94 if e_ms < 620.0 else 0.56))
+			var main_u := 1.0 if (_ending_mask_cracked or reduced_motion) else clampf((e_ms - 400.0) / 140.0, 0.0, 1.0)
+			var br_u := 1.0 if (_ending_mask_cracked or reduced_motion) else clampf((e_ms - 445.0) / 140.0, 0.0, 1.0)
+			var m_end := mask_c + Vector2(56.0, -34.0) * main_u
+			draw_line(mask_c, m_end, Color(CardData.COL_GOLD_BRIGHT, crack_a), 2.6, true)
+			if br_u > 0.02:
+				draw_line(mask_c + Vector2(18.0, -10.0), mask_c + Vector2(18.0 + 36.0 * br_u, -10.0 + 28.0 * br_u), Color(CardData.COL_GOLD_BRIGHT, crack_a * 0.82), 1.8, true)
+		# 3 片金属碎角向侧下方离开
+		for es: Dictionary in _ending_shards:
+			var sa := clampf(float(es["t"]) / maxf(0.01, float(es["max_t"])), 0.0, 1.0)
+			var sp: Vector2 = es["pos"]
+			var sr := float(es["sz"])
+			var srot := float(es["rot"])
+			draw_set_transform(sp, srot, Vector2.ONE)
+			draw_colored_polygon(PackedVector2Array([Vector2(-sr, -sr * 0.5), Vector2(sr, 0.0), Vector2(-sr * 0.3, sr)]), Color(0.92, 0.80, 0.52, sa * 0.90))
+			draw_set_transform(Vector2.ZERO)
 	UI.art(self, UI.PAPER, Rect2(49, 91, 622, 141))
 	UI.label(self, Vector2(360, 163), "终局 · 碎裂的日蚀面具", 526, 49, UI.INK, 900)
 	UI.rule(self, Vector2(360, 252), 412)
 	UI.corners(self)
 	UI.glow(self, Vector2(360, 1045), Vector2(1410, 718), Color(0.017, 0.011, 0.043, 0.98))
-	var final_page := ending_step == CardData.TRUE_ENDING_LINES.size() - 1
-	UI.quote(self, CardData.TRUE_ENDING_LINES[ending_step], 948, 38)
+	var final_page := ending_step >= CardData.TRUE_ENDING_LINES.size() - 1
+	var line_txt := str(CardData.TRUE_ENDING_LINES[clampi(ending_step, 0, CardData.TRUE_ENDING_LINES.size() - 1)])
+	UI.quote(self, line_txt, 948, 38)
+	var cta_glow := 1.0 if (final_page and not reduced_motion) else 0.88
 	UI.primary(self, Rect2(76, 1030, 556, 128), "TRUE ENDING · 第零真相", 34)
-	UI.label(self, Vector2(360, 1201), "轻触步入尾声" if final_page else "轻触继续  ·  %d / %d" % [ending_step + 1, CardData.TRUE_ENDING_LINES.size()], 330, 24, UI.GOLD)
+	UI.label(self, Vector2(360, 1201), "轻触步入尾声" if final_page else "轻触继续  ·  %d / %d" % [ending_step + 1, CardData.TRUE_ENDING_LINES.size()], 330, 24, Color(UI.GOLD, cta_glow))

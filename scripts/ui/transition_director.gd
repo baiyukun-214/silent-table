@@ -202,11 +202,15 @@ func _draw() -> void:
 			return
 	if alpha <= 0.001:
 		return
-	draw_rect(Rect2(-VIEW_W * 0.5 - 16.0, -VIEW_H * 0.5 - 16.0, VIEW_W + 32.0, VIEW_H + 32.0), Color(INK, 0.96 * alpha), true)
+	var vp_size := get_viewport_rect().size
+	var cover_w := maxf(VIEW_W, vp_size.x) + 64.0
+	var cover_h := maxf(VIEW_H, vp_size.y) + 64.0
+	draw_rect(Rect2(-cover_w * 0.5, -cover_h * 0.5, cover_w, cover_h), Color(INK, 0.96 * alpha), true)
 	# 上下鎏金细线与中心缓慢旋转黄铜星盘环
 	var seam_alpha := 0.34 * alpha
-	draw_line(Vector2(-VIEW_W * 0.5 + 48.0, -VIEW_H * 0.5 + 28.0), Vector2(VIEW_W * 0.5 - 48.0, -VIEW_H * 0.5 + 28.0), Color(GOLD, seam_alpha), 1.6)
-	draw_line(Vector2(-VIEW_W * 0.5 + 48.0, VIEW_H * 0.5 - 28.0), Vector2(VIEW_W * 0.5 - 48.0, VIEW_H * 0.5 - 28.0), Color(GOLD, seam_alpha), 1.6)
+	var half_h := maxf(VIEW_H, vp_size.y) * 0.5
+	draw_line(Vector2(-VIEW_W * 0.5 + 48.0, -half_h + 28.0), Vector2(VIEW_W * 0.5 - 48.0, -half_h + 28.0), Color(GOLD, seam_alpha), 1.6)
+	draw_line(Vector2(-VIEW_W * 0.5 + 48.0, half_h - 28.0), Vector2(VIEW_W * 0.5 - 48.0, half_h - 28.0), Color(GOLD, seam_alpha), 1.6)
 	var ring_a := 0.24 * alpha
 	draw_arc(Vector2.ZERO, 96.0, _rot_t * 0.8, _rot_t * 0.8 + PI * 1.45, 40, Color(GOLD, ring_a), 1.5, true)
 	draw_arc(Vector2.ZERO, 114.0, -_rot_t * 0.5, -_rot_t * 0.5 + PI * 1.25, 40, Color(GOLD_BRIGHT, ring_a * 0.72), 1.0, true)

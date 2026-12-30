@@ -9,7 +9,6 @@ const PAPER := "ui_torn_parchment_cta"
 const STRIP := "ui_zine_skip_paper_btn"
 const MEDAL := "ui_bronze_wax_medallion"
 const MODAL := "ui_obsidian_filigree_modal"
-const RIBBON := "res://assets/race/ui_combo_ribbon.png"
 const SERIF := preload("res://assets/fonts/NotoSerifSC-VF.ttf")
 static var _fonts := {}
 static var _glow: GradientTexture2D
@@ -62,9 +61,9 @@ static func primary(ci: CanvasItem, box: Rect2, content: String, size: int, enab
 	var text_box := box.grow_individual(-diameter, 0, -box.size.x * 0.065, 0)
 	label(ci, text_box.get_center(), content, text_box.size.x, size, INK, 900)
 
-static func brass(ci: CanvasItem, box: Rect2, content: String, size: int, tint := Color.WHITE) -> void:
+static func brass(ci: CanvasItem, box: Rect2, content: String, size: int, tint := Color.WHITE, text_fraction := 0.76) -> void:
 	art(ci, "ui_btn_brass", box, tint)
-	label(ci, box.get_center(), content, box.size.x * 0.76, size, GOLD)
+	label(ci, box.get_center(), content, box.size.x * text_fraction, size, GOLD)
 
 static func rule(ci: CanvasItem, center: Vector2, width: float) -> void:
 	TarotRenderer.draw_fade_rule(ci, center, width, Color(GOLD, 0.7))
@@ -112,13 +111,25 @@ static func quote(ci: CanvasItem, content: String, y: float, size: int) -> void:
 	label(ci, Vector2(360, y + fs * 0.67), right, 632, fs)
 
 # Alternate dark and parchment letters on the cut-in and the draft heading.
-static func headline(ci: CanvasItem, content: String, center: Vector2, width: float, angle: float, light_first := true) -> void:
+static func headline(ci: CanvasItem, content: String, center: Vector2, width: float, angle: float, chapter := false) -> void:
 	var stride := minf(134.0, width / maxi(1, content.length()))
 	for i in range(content.length()):
 		var offset := Vector2((i - (content.length() - 1) * 0.5) * stride, 0).rotated(angle)
-		var paper := (i % 2 == 0) == light_first
-		ci.draw_set_transform(center + offset, angle + (-0.038 if paper else 0.035), Vector2.ONE)
+		var paper := i % 2 == 0
+		# Follow the sash with the baseline, keeping each cut-out nearly upright.
+		var tilt := deg_to_rad(-2.4 if paper else 1.8)
+		ci.draw_set_transform(center + offset, tilt if chapter else angle + tilt, Vector2.ONE)
 		var r := Rect2(Vector2(-0.64, -0.62) * stride, Vector2(1.28, 1.24) * stride)
-		art(ci, STRIP, r, Color.WHITE if paper else Color(0.09, 0.085, 0.11))
-		label(ci, Vector2.ZERO, content[i], stride * 0.99, int(stride * 0.88), INK if paper else IVORY, 900)
+		if chapter and not paper:
+			var tile := Rect2(Vector2(-0.54, -0.565) * stride, Vector2(1.08, 1.13) * stride)
+			# Sample a near-square piece of paper to preserve the scale of its torn edge.
+			var stock := TarotRenderer.get_tex("res://assets/ui/ui_paper_strip_rough.png")
+			var cut := Rect2(885, 0, 445, 420)
+			ci.draw_texture_rect_region(stock, tile.grow(1.1), cut, Color("a98a54"))
+			# Compensate for the warm printed stock to keep the charcoal neutral.
+			ci.draw_texture_rect_region(stock, tile, cut, Color("141118") * Color(1.08, 1.14, 1.29))
+		else:
+			art(ci, STRIP, r, Color.WHITE if paper else Color(0.09, 0.085, 0.11))
+		var font_size := int(stride * (0.81 if chapter else 0.88))
+		label(ci, Vector2.ZERO, content[i], stride * 0.99, font_size, INK if paper else IVORY, 900)
 	ci.draw_set_transform(Vector2.ZERO)

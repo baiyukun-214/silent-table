@@ -2503,29 +2503,125 @@ static func draw_weapon_emblem(ci: CanvasItem, center: Vector2, weapon_id: Strin
 
 static func _torn_paper_poly(rect: Rect2, seed_val: int = 17, jagged: float = 4.2) -> PackedVector2Array:
 	var pts := PackedVector2Array()
-	var steps_x := clampi(int(rect.size.x / 26.0), 6, 18)
-	var steps_y := clampi(int(rect.size.y / 18.0), 3, 8)
+	var steps_x := clampi(int(rect.size.x / 14.0), 10, 32)
+	var steps_y := clampi(int(rect.size.y / 12.0), 6, 18)
 	# Top edge (left -> right)
 	for i in range(steps_x + 1):
 		var u := float(i) / float(steps_x)
-		var jitter := sin(float(i * 7 + seed_val) * 1.93) * jagged * (0.35 if (i == 0 or i == steps_x) else 1.0)
-		pts.append(Vector2(lerpf(rect.position.x, rect.end.x, u), rect.position.y + jitter))
+		var edge_w := 0.35 if (i == 0 or i == steps_x) else 1.0
+		var j1 := sin(float(i * 7 + seed_val) * 1.93) * 0.65
+		var j2 := cos(float(i * 19 + seed_val * 3) * 3.17) * 0.35
+		pts.append(Vector2(lerpf(rect.position.x, rect.end.x, u), rect.position.y + (j1 + j2) * jagged * edge_w))
 	# Right edge (top -> bottom)
 	for j in range(1, steps_y):
 		var v := float(j) / float(steps_y)
-		var jitter := cos(float(j * 11 + seed_val * 3) * 2.17) * (jagged * 1.25)
-		pts.append(Vector2(rect.end.x + jitter, lerpf(rect.position.y, rect.end.y, v)))
+		var j1 := cos(float(j * 11 + seed_val * 3) * 2.17) * 0.68
+		var j2 := sin(float(j * 23 + seed_val * 5) * 3.41) * 0.32
+		pts.append(Vector2(rect.end.x + (j1 + j2) * (jagged * 1.15), lerpf(rect.position.y, rect.end.y, v)))
 	# Bottom edge (right -> left)
 	for i in range(steps_x, -1, -1):
 		var u := float(i) / float(steps_x)
-		var jitter := sin(float(i * 13 + seed_val * 5) * 2.31) * jagged * (0.35 if (i == 0 or i == steps_x) else 1.0)
-		pts.append(Vector2(lerpf(rect.position.x, rect.end.x, u), rect.end.y + jitter))
+		var edge_w := 0.35 if (i == 0 or i == steps_x) else 1.0
+		var j1 := sin(float(i * 13 + seed_val * 5) * 2.31) * 0.65
+		var j2 := cos(float(i * 29 + seed_val * 7) * 3.53) * 0.35
+		pts.append(Vector2(lerpf(rect.position.x, rect.end.x, u), rect.end.y + (j1 + j2) * jagged * edge_w))
 	# Left edge (bottom -> top)
 	for j in range(steps_y - 1, 0, -1):
 		var v := float(j) / float(steps_y)
-		var jitter := cos(float(j * 17 + seed_val * 7) * 1.87) * (jagged * 1.25)
-		pts.append(Vector2(rect.position.x + jitter, lerpf(rect.position.y, rect.end.y, v)))
+		var j1 := cos(float(j * 17 + seed_val * 7) * 1.87) * 0.68
+		var j2 := sin(float(j * 31 + seed_val * 11) * 3.29) * 0.32
+		pts.append(Vector2(rect.position.x + (j1 + j2) * (jagged * 1.15), lerpf(rect.position.y, rect.end.y, v)))
 	return pts
+
+
+static func _draw_filigree_inner_frame(ci: CanvasItem, rect: Rect2, col: Color, alpha: float) -> void:
+	if alpha <= 0.01 or rect.size.x < 32.0 or rect.size.y < 24.0:
+		return
+	var main_c := Color(col.r, col.g, col.b, col.a * alpha)
+	var sub_c := Color(col.r, col.g, col.b, col.a * 0.52 * alpha)
+	var cut := 8.0
+	var outer := PackedVector2Array([
+		Vector2(rect.position.x + cut, rect.position.y),
+		Vector2(rect.end.x - cut, rect.position.y),
+		Vector2(rect.end.x, rect.position.y + cut),
+		Vector2(rect.end.x, rect.end.y - cut),
+		Vector2(rect.end.x - cut, rect.end.y),
+		Vector2(rect.position.x + cut, rect.end.y),
+		Vector2(rect.position.x, rect.end.y - cut),
+		Vector2(rect.position.x, rect.position.y + cut),
+		Vector2(rect.position.x + cut, rect.position.y),
+	])
+	ci.draw_polyline(outer, main_c, 1.35, true)
+	var ir := rect.grow(-3.5)
+	var icut := 6.0
+	var inner := PackedVector2Array([
+		Vector2(ir.position.x + icut, ir.position.y),
+		Vector2(ir.end.x - icut, ir.position.y),
+		Vector2(ir.end.x, ir.position.y + icut),
+		Vector2(ir.end.x, ir.end.y - icut),
+		Vector2(ir.end.x - icut, ir.end.y),
+		Vector2(ir.position.x + icut, ir.end.y),
+		Vector2(ir.position.x, ir.end.y - icut),
+		Vector2(ir.position.x, ir.position.y + icut),
+		Vector2(ir.position.x + icut, ir.position.y),
+	])
+	ci.draw_polyline(inner, sub_c, 0.9, true)
+	# 四角小卷草点缀
+	for cinfo: Array in [
+		[rect.position, 1.0, 1.0],
+		[Vector2(rect.end.x, rect.position.y), -1.0, 1.0],
+		[rect.end, -1.0, -1.0],
+		[Vector2(rect.position.x, rect.end.y), 1.0, -1.0],
+	]:
+		var cp: Vector2 = cinfo[0]
+		var fx: float = float(cinfo[1])
+		var fy: float = float(cinfo[2])
+		var sc_c := cp + Vector2(fx * 11.5, fy * 11.5)
+		ci.draw_arc(sc_c, 5.2, 0.0, TAU, 14, sub_c, 1.0, true)
+		ci.draw_circle(cp + Vector2(fx * 6.5, fy * 6.5), 1.8, main_c)
+		ci.draw_circle(cp + Vector2(fx * 19.0, fy * 6.0), 1.3, sub_c)
+		ci.draw_circle(cp + Vector2(fx * 6.0, fy * 19.0), 1.3, sub_c)
+
+
+static func _draw_gold_foil_tape(ci: CanvasItem, center: Vector2, size: Vector2, rot_rad: float, alpha: float = 0.86) -> void:
+	if alpha <= 0.01:
+		return
+	var hw := size.x * 0.5
+	var hh := size.y * 0.5
+	var local_pts := PackedVector2Array([
+		Vector2(-hw - 1.0, -hh + 0.5),
+		Vector2(hw + 1.0, -hh),
+		Vector2(hw - 2.5, -hh * 0.28),
+		Vector2(hw + 1.2, hh * 0.28),
+		Vector2(hw - 1.2, hh),
+		Vector2(-hw + 1.2, hh - 0.4),
+		Vector2(-hw - 1.6, hh * 0.30),
+		Vector2(-hw + 1.8, -hh * 0.28),
+	])
+	var pts := PackedVector2Array()
+	var sh := PackedVector2Array()
+	for p: Vector2 in local_pts:
+		var wp := p.rotated(rot_rad) + center
+		pts.append(wp)
+		sh.append(wp + Vector2(1.0, 2.2))
+	ci.draw_colored_polygon(sh, Color(0.0, 0.0, 0.0, 0.22 * alpha))
+	var cols := PackedColorArray([
+		Color(0.84, 0.72, 0.42, 0.78 * alpha),
+		Color(0.74, 0.58, 0.28, 0.76 * alpha),
+		Color(0.94, 0.85, 0.56, 0.84 * alpha),
+		Color(0.80, 0.64, 0.34, 0.78 * alpha),
+		Color(0.68, 0.52, 0.24, 0.74 * alpha),
+		Color(0.76, 0.62, 0.34, 0.76 * alpha),
+		Color(0.93, 0.84, 0.54, 0.84 * alpha),
+		Color(0.86, 0.74, 0.44, 0.78 * alpha),
+	])
+	ci.draw_polygon(pts, cols)
+	var hi_a := Vector2(-hw + 4.0, -hh * 0.18).rotated(rot_rad) + center
+	var hi_b := Vector2(hw - 4.0, -hh * 0.18).rotated(rot_rad) + center
+	ci.draw_line(hi_a, hi_b, Color(1.0, 0.96, 0.80, 0.46 * alpha), 1.6, true)
+	var lo_a := Vector2(-hw + 4.0, hh * 0.62).rotated(rot_rad) + center
+	var lo_b := Vector2(hw - 4.0, hh * 0.62).rotated(rot_rad) + center
+	ci.draw_line(lo_a, lo_b, Color(0.46, 0.32, 0.12, 0.32 * alpha), 0.9, true)
 
 
 static func draw_torn_strip_button(ci: CanvasItem, rect: Rect2, font: Font, label: String, font_size: int = 22, style: String = "crimson", enabled: bool = true, glow: float = 0.0, alpha: float = 1.0, seal_pos: String = "left", sub_label: String = "") -> void:
@@ -2535,10 +2631,10 @@ static func draw_torn_strip_button(ci: CanvasItem, rect: Rect2, font: Font, labe
 		draw_r = rect.grow(2.5)
 	var cta_tex := get_tex("res://assets/ui/ui_torn_parchment_cta.png")
 	if cta_tex != null and style == "crimson" and enabled:
-		var tex_r := draw_r.grow_individual(24.0, 20.0, 24.0, 20.0)
+		var tex_r := draw_r.grow_individual(30.0, 24.0, 30.0, 24.0) if seal_pos == "bottom_center" else draw_r.grow_individual(24.0, 20.0, 24.0, 20.0)
 		if glow > 0.02:
-			ci.draw_rect(draw_r.grow(4.0), Color(DS_WAX.r, DS_WAX.g, DS_WAX.b, 0.14 * glow * alpha), true)
-		var tint := Color(1.06, 1.03, 0.98, alpha) if hov else Color(0.98, 0.96, 0.92, alpha)
+			ci.draw_rect(draw_r.grow(5.0), Color(DS_GILDED.r, DS_GILDED.g, DS_GILDED.b, 0.10 * glow * alpha), true)
+		var tint := Color(1.06, 1.03, 0.98, alpha) if hov else Color(0.99, 0.96, 0.90, alpha)
 		ci.draw_texture_rect(cta_tex, tex_r, false, tint)
 		if seal_pos == "top_center":
 			var crimson_backing := draw_r.grow_individual(12.0, 4.0, 12.0, 6.0)
@@ -2549,16 +2645,15 @@ static func draw_torn_strip_button(ci: CanvasItem, rect: Rect2, font: Font, labe
 			draw_masking_tape(ci, Vector2(draw_r.end.x - 14.0, draw_r.end.y - 6.0), Vector2(54.0, 13.0), -0.42, 0.80 * alpha, Color(0.12, 0.11, 0.10, 0.90))
 			draw_wax_seal(ci, Vector2(draw_r.get_center().x, draw_r.position.y - 6.0), clampf(draw_r.size.y * 0.44, 30.0, 40.0))
 		elif seal_pos == "bottom_center":
-			draw_masking_tape(ci, Vector2(draw_r.position.x + 14.0, draw_r.position.y + 18.0), Vector2(54.0, 14.0), -0.58, 0.72 * alpha, Color(0.84, 0.68, 0.36, 0.78))
-			draw_masking_tape(ci, Vector2(draw_r.end.x - 16.0, draw_r.end.y - 16.0), Vector2(58.0, 14.0), -0.58, 0.72 * alpha, Color(0.84, 0.68, 0.36, 0.78))
-			var inner_r := draw_r.grow_individual(-14.0, -10.0, -14.0, -10.0)
-			ci.draw_rect(inner_r, Color(0.56, 0.42, 0.22, 0.56 * alpha), false, 1.2)
-			ci.draw_rect(inner_r.grow(-3.0), Color(0.56, 0.42, 0.22, 0.30 * alpha), false, 0.9)
+			var inner_r := draw_r.grow_individual(-20.0, -11.0, -20.0, -14.0)
+			_draw_filigree_inner_frame(ci, inner_r, Color(0.48, 0.35, 0.18, 0.50), alpha)
+			_draw_gold_foil_tape(ci, Vector2(draw_r.position.x + 28.0, draw_r.position.y + 18.0), Vector2(72.0, 14.0), -0.68, 0.84 * alpha)
+			_draw_gold_foil_tape(ci, Vector2(draw_r.end.x - 28.0, draw_r.end.y - 16.0), Vector2(72.0, 14.0), -0.68, 0.84 * alpha)
 		if seal_pos == "left":
 			draw_wax_seal(ci, Vector2(draw_r.position.x + 18.0, draw_r.position.y + 18.0), clampf(draw_r.size.y * 0.44, 24.0, 42.0))
 		elif seal_pos == "bottom_center":
-			draw_wax_seal(ci, Vector2(draw_r.get_center().x, draw_r.end.y + 1.0), clampf(draw_r.size.y * 0.40, 30.0, 40.0))
-		var ink_col := Color(DS_INK_DARK.r, DS_INK_DARK.g, DS_INK_DARK.b, alpha)
+			draw_wax_seal(ci, Vector2(draw_r.get_center().x, draw_r.end.y + 6.0), clampf(draw_r.size.y * 0.42, 36.0, 46.0))
+		var ink_col := Color(0.18, 0.11, 0.06, alpha) if seal_pos == "bottom_center" else Color(DS_INK_DARK.r, DS_INK_DARK.g, DS_INK_DARK.b, alpha)
 		var sub_map := {
 			"开启第零牌局": "START THE ZERO HAND",
 			"碾碎火漆 · 入局": "BREAK THE SEAL · ENTER",
@@ -2568,14 +2663,17 @@ static func draw_torn_strip_button(ci: CanvasItem, rect: Rect2, font: Font, labe
 		var sub_en := sub_label if sub_label != "" else str(sub_map.get(label, ""))
 		var has_sub := sub_en.strip_edges() != ""
 		var x_shift := 14.0 if seal_pos == "left" else 0.0
-		var y_shift := -7.0 if has_sub else (-5.0 if seal_pos == "bottom_center" else 0.0)
-		var max_tw := draw_r.size.x - (74.0 if seal_pos == "left" else 42.0)
+		var y_shift := -7.0 if has_sub else (-8.0 if seal_pos == "bottom_center" else 0.0)
+		var max_tw := draw_r.size.x - (74.0 if seal_pos == "left" else 48.0)
 		var title_font := font_display_black()
 		var sub_font := font_latin_caps()
 		if title_font == null:
 			title_font = font
 		if sub_font == null:
 			sub_font = font
+		if seal_pos == "bottom_center":
+			# 轻微暖光底衬，提升羊皮纸上深褐字体的雕刻立体感
+			draw_text_heavy_fit(ci, title_font, draw_r.get_center() + Vector2(x_shift, y_shift + 1.2), label, max_tw, font_size, Color(0.98, 0.93, 0.80, 0.36 * alpha), 14, 0.0)
 		draw_text_heavy_fit(ci, title_font, draw_r.get_center() + Vector2(x_shift, y_shift), label, max_tw, font_size, ink_col, 13, 0.0)
 		if has_sub:
 			draw_text_fit(ci, sub_font, draw_r.get_center() + Vector2(x_shift, 20.0), sub_en, max_tw - 10.0, 11, Color(0.30, 0.20, 0.12, 0.90 * alpha), 9, 0.0)
@@ -2647,7 +2745,7 @@ static func draw_text_heavy_fit(ci: CanvasItem, font: Font, center: Vector2, tex
 	draw_text_heavy(ci, font, center, text, sz_i, col, weight)
 
 
-# 不规则毛边撕裂羊皮纸块（用于标题拼贴、副标题铭牌与卷轴）
+# 不规则毛边撕裂羊皮纸块（融合真实旧羊皮纸纹路、做旧焦边与金箔残边）
 static func draw_torn_paper_rect(ci: CanvasItem, rect: Rect2, fill_col: Color, rim_col: Color, seed_val: int = 17, jagged: float = 4.2, shadow_offset: Vector2 = Vector2(3.0, 5.5), alpha: float = 1.0, gold_edge_accent: bool = false) -> void:
 	if alpha <= 0.01 or rect.size.x <= 4.0 or rect.size.y <= 4.0:
 		return
@@ -2656,47 +2754,94 @@ static func draw_torn_paper_rect(ci: CanvasItem, rect: Rect2, fill_col: Color, r
 		var sh := PackedVector2Array()
 		for p in poly:
 			sh.append(p + shadow_offset)
-		ci.draw_colored_polygon(sh, Color(0.0, 0.0, 0.0, 0.50 * alpha))
-	ci.draw_colored_polygon(poly, Color(fill_col.r, fill_col.g, fill_col.b, fill_col.a * alpha))
-	# 纸张纤维暗斑与微折痕
+		ci.draw_colored_polygon(sh, Color(0.0, 0.0, 0.0, 0.54 * alpha))
+	var paper_tex := get_tex("res://assets/ui/ui_paper_strip_rough.png") if fill_col.get_luminance() > 0.35 else null
+	if paper_tex != null and not Geometry2D.triangulate_polygon(poly).is_empty():
+		var rng_uv := RandomNumberGenerator.new()
+		rng_uv.seed = seed_val * 97 + 13
+		var u0 := rng_uv.randf_range(0.08, 0.52)
+		var u_span := rng_uv.randf_range(0.28, 0.38)
+		var v0 := rng_uv.randf_range(0.20, 0.30)
+		var v_span := rng_uv.randf_range(0.46, 0.56)
+		var uvs := PackedVector2Array()
+		var cols := PackedColorArray()
+		var c_base := Color(
+			clampf(fill_col.r * 1.05, 0.0, 1.0),
+			clampf(fill_col.g * 1.04, 0.0, 1.0),
+			clampf(fill_col.b * 1.02, 0.0, 1.0),
+			fill_col.a * alpha
+		)
+		var center := rect.get_center()
+		var rx := maxf(1.0, rect.size.x * 0.5)
+		var ry := maxf(1.0, rect.size.y * 0.5)
+		for p in poly:
+			var nx := clampf((p.x - rect.position.x) / maxf(1.0, rect.size.x), 0.0, 1.0)
+			var ny := clampf((p.y - rect.position.y) / maxf(1.0, rect.size.y), 0.0, 1.0)
+			uvs.append(Vector2(u0 + nx * u_span, v0 + ny * v_span))
+			# 四周微暗焦旧感，中央透亮
+			var edge_d := clampf(Vector2((p.x - center.x) / rx, (p.y - center.y) / ry).length(), 0.0, 1.4)
+			var vig := lerpf(1.03, 0.86, clampf((edge_d - 0.55) / 0.75, 0.0, 1.0))
+			cols.append(Color(c_base.r * vig, c_base.g * vig, c_base.b * (vig * 0.96), c_base.a))
+		ci.draw_polygon(poly, cols, uvs, paper_tex)
+	else:
+		ci.draw_colored_polygon(poly, Color(fill_col.r, fill_col.g, fill_col.b, fill_col.a * alpha))
+	# 纸张做旧折痕与微弱纤维暗痕（不再画突兀的大圆点）
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_val * 31 + 7
-	for k in range(5):
-		var fx := rng.randf_range(rect.position.x + 8.0, rect.end.x - 8.0)
-		var fy := rng.randf_range(rect.position.y + 8.0, rect.end.y - 8.0)
-		var fr := rng.randf_range(4.0, minf(rect.size.x, rect.size.y) * 0.24)
-		ci.draw_circle(Vector2(fx, fy), fr, Color(0.38, 0.28, 0.16, rng.randf_range(0.03, 0.075) * alpha))
-	# 仅在浅色羊皮纸张上叠加极微弱纸折高光（深色撕纸板保持均匀做旧质感，避免产生硬直横条）
 	if fill_col.get_luminance() > 0.35:
-		var hi_poly := PackedVector2Array([
-			rect.position + Vector2(8.0, 5.0),
-			Vector2(rect.end.x - 8.0, rect.position.y + 5.0),
-			Vector2(rect.end.x - 10.0, rect.position.y + rect.size.y * 0.28),
-			Vector2(rect.position.x + 10.0, rect.position.y + rect.size.y * 0.24),
-		])
-		ci.draw_colored_polygon(hi_poly, Color(1.0, 0.98, 0.92, 0.08 * alpha))
+		for k in range(4):
+			var lx0 := rng.randf_range(rect.position.x + 10.0, rect.end.x - 10.0)
+			var ly0 := rng.randf_range(rect.position.y + 8.0, rect.end.y - 8.0)
+			var ang := rng.randf_range(-0.9, 0.9)
+			var llen := rng.randf_range(16.0, minf(rect.size.x, rect.size.y) * 0.52)
+			var d := Vector2.from_angle(ang) * (llen * 0.5)
+			ci.draw_line(Vector2(lx0, ly0) - d, Vector2(lx0, ly0) + d, Color(0.42, 0.30, 0.16, rng.randf_range(0.05, 0.11) * alpha), 1.2, true)
 	var closed := PackedVector2Array(poly)
 	closed.append(poly[0])
-	ci.draw_polyline(closed, Color(rim_col.r, rim_col.g, rim_col.b, rim_col.a * alpha), 1.4, true)
-	if gold_edge_accent and poly.size() > 6:
-		# 局部做旧金箔撕边（右缘与底缘）
+	# 撕纸纤维浅毛边 + 外暗边
+	if fill_col.get_luminance() > 0.35:
+		ci.draw_polyline(closed, Color(0.96, 0.92, 0.84, 0.55 * alpha), 2.2, true)
+	ci.draw_polyline(closed, Color(rim_col.r, rim_col.g, rim_col.b, rim_col.a * alpha), 1.35, true)
+	if gold_edge_accent and poly.size() > 8:
+		# 做旧金箔撕边（右缘、底缘与局部左缘，双层古铜金+亮金箔层次）
 		var n := poly.size()
-		var seg_start := int(n * 0.28)
-		var seg_end := int(n * 0.72)
+		var seg_start := int(n * 0.22)
+		var seg_end := int(n * 0.84)
 		var accent_pts := PackedVector2Array()
 		for i in range(seg_start, mini(seg_end, n)):
 			accent_pts.append(poly[i])
 		if accent_pts.size() >= 2:
-			ci.draw_polyline(accent_pts, Color(DS_GILDED.r, DS_GILDED.g, DS_GILDED.b, 0.88 * alpha), 2.8, true)
+			ci.draw_polyline(accent_pts, Color(0.68, 0.48, 0.16, 0.72 * alpha), 4.2, true)
+			ci.draw_polyline(accent_pts, Color(0.94, 0.79, 0.40, 0.88 * alpha), 2.0, true)
 
 
-# 半透明旧羊皮纸美纹胶带（带锯齿撕口与柔和贴合投影）
-static func draw_masking_tape(ci: CanvasItem, center: Vector2, size: Vector2, rot_rad: float = -0.58, alpha: float = 0.62, tint: Color = Color(0.84, 0.80, 0.68, 1.0)) -> void:
+# 半透明旧羊皮纸美纹胶带（纯顶点变换，永不重置外部 draw_set_transform！）
+static func draw_masking_tape(ci: CanvasItem, center: Vector2, size: Vector2, rot_rad: float = -0.58, alpha: float = 0.62, tint: Color = Color(0.88, 0.84, 0.72, 1.0)) -> void:
 	if alpha <= 0.01:
 		return
 	var hw := size.x * 0.5
 	var hh := size.y * 0.5
-	var pts := PackedVector2Array([
+	var tape_tex := get_tex("res://assets/ui/ui_masking_tape_strip.png")
+	if tape_tex != null:
+		var quad_local := PackedVector2Array([
+			Vector2(-hw, -hh),
+			Vector2(hw, -hh),
+			Vector2(hw, hh),
+			Vector2(-hw, hh),
+		])
+		var quad := PackedVector2Array()
+		var sh_q := PackedVector2Array()
+		for p: Vector2 in quad_local:
+			var wp := p.rotated(rot_rad) + center
+			quad.append(wp)
+			sh_q.append(wp + Vector2(1.5, 3.0))
+		var uvs := PackedVector2Array([Vector2(0.0, 0.0), Vector2(1.0, 0.0), Vector2(1.0, 1.0), Vector2(0.0, 1.0)])
+		var sh_c := Color(0.0, 0.0, 0.0, 0.24 * alpha)
+		ci.draw_polygon(sh_q, PackedColorArray([sh_c, sh_c, sh_c, sh_c]), uvs, tape_tex)
+		var tc := Color(tint.r, tint.g, tint.b, tint.a * alpha)
+		ci.draw_polygon(quad, PackedColorArray([tc, tc, tc, tc]), uvs, tape_tex)
+		return
+	var local_pts := PackedVector2Array([
 		Vector2(-hw, -hh),
 		Vector2(hw, -hh),
 		Vector2(hw - 3.0, -hh * 0.3),
@@ -2706,71 +2851,185 @@ static func draw_masking_tape(ci: CanvasItem, center: Vector2, size: Vector2, ro
 		Vector2(-hw - 1.5, hh * 0.35),
 		Vector2(-hw + 2.5, -hh * 0.25),
 	])
-	ci.draw_set_transform(center, rot_rad, Vector2.ONE)
+	var pts := PackedVector2Array()
 	var sh := PackedVector2Array()
-	for p in pts:
-		sh.append(p + Vector2(1.0, 2.5))
+	for p: Vector2 in local_pts:
+		var wp := p.rotated(rot_rad) + center
+		pts.append(wp)
+		sh.append(wp + Vector2(1.0, 2.5))
 	ci.draw_colored_polygon(sh, Color(0.0, 0.0, 0.0, 0.22 * alpha))
 	ci.draw_colored_polygon(pts, Color(tint.r, tint.g, tint.b, tint.a * alpha))
-	ci.draw_line(Vector2(-hw + 2.0, -hh + 1.0), Vector2(hw - 2.0, -hh + 1.0), Color(1.0, 0.98, 0.90, 0.35 * alpha), 1.0)
-	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	var hi_a := Vector2(-hw + 2.0, -hh + 1.0).rotated(rot_rad) + center
+	var hi_b := Vector2(hw - 2.0, -hh + 1.0).rotated(rot_rad) + center
+	ci.draw_line(hi_a, hi_b, Color(1.0, 0.98, 0.90, 0.35 * alpha), 1.0)
 
 
-# 低调哥特暗金双层方框次级按钮（用于标题页「继续牌局 / 设置」与序章「跳过」）
+# 古典哥特雕花暗金次级按钮（对齐图 1「继续牌局 / 设置」：内凹切角双层金框 + 四角小卷耳 + 左右尖菱饰）
 static func draw_gothic_corner_button(ci: CanvasItem, rect: Rect2, font: Font, label: String, font_size: int = 16, alpha: float = 1.0, enabled: bool = true) -> void:
 	if alpha <= 0.01:
 		return
 	var hov := enabled and _button_hover(ci, rect)
-	var bg := Color(DS_OBSIDIAN.r, DS_OBSIDIAN.g, DS_OBSIDIAN.b, (0.92 if hov else 0.84) * alpha)
-	var rim := Color(DS_GILDED.r, DS_GILDED.g, DS_GILDED.b, (0.96 if hov else 0.72) * alpha)
-	var inner_rim := Color(DS_GILDED.r, DS_GILDED.g, DS_GILDED.b, (0.55 if hov else 0.36) * alpha)
-	var txt_c := Color(DS_INK_LIGHT.r, DS_INK_LIGHT.g, DS_INK_LIGHT.b, (1.0 if enabled else 0.45) * alpha)
+	var bg := Color(0.07, 0.065, 0.075, (0.90 if hov else 0.78) * alpha)
+	var rim := Color(0.76, 0.63, 0.38, (0.98 if hov else 0.84) * alpha)
+	var inner_rim := Color(0.76, 0.63, 0.38, (0.58 if hov else 0.42) * alpha)
+	var txt_c := Color(0.95, 0.90, 0.80, (1.0 if enabled else 0.45) * alpha)
 	if hov:
 		txt_c = Color(DS_GILDED_TEXT.r, DS_GILDED_TEXT.g, DS_GILDED_TEXT.b, alpha)
-	ci.draw_rect(Rect2(rect.position + Vector2(0.0, 3.0), rect.size), Color(0.0, 0.0, 0.0, 0.48 * alpha), true)
-	ci.draw_rect(rect, bg, true)
-	ci.draw_rect(rect, rim, false, 1.5)
-	ci.draw_rect(rect.grow(-4.0), inner_rim, false, 0.9)
-	# 四角小方耳饰
-	var ear := 6.0
-	for corner: Vector2 in [rect.position, Vector2(rect.end.x, rect.position.y), rect.end, Vector2(rect.position.x, rect.end.y)]:
-		ci.draw_rect(Rect2(corner - Vector2(ear * 0.5, ear * 0.5), Vector2(ear, ear)), bg, true)
-		ci.draw_rect(Rect2(corner - Vector2(ear * 0.5, ear * 0.5), Vector2(ear, ear)), rim, false, 1.1)
-	draw_text_fit(ci, font, rect.get_center(), label, rect.size.x - 18.0, font_size, txt_c, 11, 0.8)
+	var cut := 8.0
+	var outer := PackedVector2Array([
+		Vector2(rect.position.x + cut, rect.position.y),
+		Vector2(rect.end.x - cut, rect.position.y),
+		Vector2(rect.end.x, rect.position.y + cut),
+		Vector2(rect.end.x, rect.end.y - cut),
+		Vector2(rect.end.x - cut, rect.end.y),
+		Vector2(rect.position.x + cut, rect.end.y),
+		Vector2(rect.position.x, rect.end.y - cut),
+		Vector2(rect.position.x, rect.position.y + cut),
+	])
+	var sh := PackedVector2Array()
+	for p: Vector2 in outer:
+		sh.append(p + Vector2(0.0, 3.5))
+	ci.draw_colored_polygon(sh, Color(0.0, 0.0, 0.0, 0.52 * alpha))
+	ci.draw_colored_polygon(outer, bg)
+	var closed_outer := PackedVector2Array(outer)
+	closed_outer.append(outer[0])
+	ci.draw_polyline(closed_outer, rim, 1.65, true)
+	# 内层细金框
+	var ir := rect.grow(-4.5)
+	var icut := 5.5
+	var inner := PackedVector2Array([
+		Vector2(ir.position.x + icut, ir.position.y),
+		Vector2(ir.end.x - icut, ir.position.y),
+		Vector2(ir.end.x, ir.position.y + icut),
+		Vector2(ir.end.x, ir.end.y - icut),
+		Vector2(ir.end.x - icut, ir.end.y),
+		Vector2(ir.position.x + icut, ir.end.y),
+		Vector2(ir.position.x, ir.end.y - icut),
+		Vector2(ir.position.x, ir.position.y + icut),
+		Vector2(ir.position.x + icut, ir.position.y),
+	])
+	ci.draw_polyline(inner, inner_rim, 1.0, true)
+	# 四角古典雕花耳点
+	for cinfo: Array in [
+		[rect.position, 1.0, 1.0],
+		[Vector2(rect.end.x, rect.position.y), -1.0, 1.0],
+		[rect.end, -1.0, -1.0],
+		[Vector2(rect.position.x, rect.end.y), 1.0, -1.0],
+	]:
+		var cp: Vector2 = cinfo[0]
+		var fx: float = float(cinfo[1])
+		var fy: float = float(cinfo[2])
+		ci.draw_line(cp + Vector2(fx * 2.0, fy * 2.0), cp + Vector2(fx * 9.0, fy * 2.0), rim, 1.25, true)
+		ci.draw_line(cp + Vector2(fx * 2.0, fy * 2.0), cp + Vector2(fx * 2.0, fy * 9.0), rim, 1.25, true)
+		ci.draw_circle(cp + Vector2(fx * 4.5, fy * 4.5), 2.0, rim)
+	# 左右中点对称尖菱饰与上/下中点微金珠
+	var cy := rect.get_center().y
+	var cx := rect.get_center().x
+	for side: float in [-1.0, 1.0]:
+		var ex := rect.position.x if side < 0.0 else rect.end.x
+		var tip := Vector2(ex + side * 6.5, cy)
+		var dp := PackedVector2Array([
+			tip,
+			Vector2(ex, cy - 5.0),
+			Vector2(ex - side * 4.0, cy),
+			Vector2(ex, cy + 5.0),
+		])
+		ci.draw_colored_polygon(dp, bg)
+		ci.draw_polyline(PackedVector2Array([dp[0], dp[1], dp[2], dp[3], dp[0]]), rim, 1.25, true)
+		ci.draw_circle(Vector2(ex + side * 1.0, cy), 1.4, rim)
+	ci.draw_circle(Vector2(cx, rect.position.y), 1.8, rim)
+	ci.draw_circle(Vector2(cx, rect.end.y), 1.8, rim)
+	draw_text_fit(ci, font, rect.get_center() + Vector2(0.0, 0.5), label, rect.size.x - 24.0, font_size, txt_c, 12, 0.9)
 
 
-# 古铜羊皮卷轴铭牌（用于标题页副标 ARCANA ZERO · 塔罗×肉鸽塔防）
+# 古铜羊皮卷草雕花铭牌（对齐图 1 标题页副标 ARCANA ZERO · 塔罗×肉鸽塔防）
 static func draw_gothic_scroll_plaque(ci: CanvasItem, rect: Rect2, font: Font, label: String, font_size: int = 16, alpha: float = 1.0) -> void:
 	if alpha <= 0.01:
 		return
 	var cy := rect.get_center().y
-	var wing := 16.0
-	# 左右卷草尖翼
+	var gold_rim := Color(0.82, 0.69, 0.42, 0.92 * alpha)
+	var gold_dim := Color(0.54, 0.42, 0.22, 0.80 * alpha)
+	var dark_rim := Color(0.18, 0.13, 0.08, 0.94 * alpha)
+	# 左右精致古典卷草雕花尖翼
+	var wing := 30.0
 	for side: float in [-1.0, 1.0]:
 		var ex := rect.position.x if side < 0.0 else rect.end.x
+		# 主翼底板
 		var wp := PackedVector2Array([
 			Vector2(ex + side * wing, cy),
-			Vector2(ex - side * 2.0, rect.position.y + 6.0),
-			Vector2(ex - side * 2.0, rect.end.y - 6.0),
+			Vector2(ex + side * (wing * 0.48), cy - 9.5),
+			Vector2(ex - side * 2.0, rect.position.y + 5.0),
+			Vector2(ex - side * 2.0, rect.end.y - 5.0),
+			Vector2(ex + side * (wing * 0.48), cy + 9.5),
 		])
-		ci.draw_colored_polygon(wp, Color(DS_BRONZE_BOT.r, DS_BRONZE_BOT.g, DS_BRONZE_BOT.b, 0.95 * alpha))
-		ci.draw_polyline(PackedVector2Array([wp[0], wp[1], wp[2], wp[0]]), Color(DS_GILDED.r, DS_GILDED.g, DS_GILDED.b, 0.72 * alpha), 1.3, true)
-		ci.draw_circle(Vector2(ex + side * (wing * 0.35), cy), 3.2, Color(0.28, 0.22, 0.14, 0.92 * alpha))
-		ci.draw_arc(Vector2(ex + side * (wing * 0.35), cy), 3.2, 0.0, TAU, 10, Color(DS_GILDED.r, DS_GILDED.g, DS_GILDED.b, 0.8 * alpha), 1.0)
-	# 投影与古铜羊皮渐变主体
-	ci.draw_rect(Rect2(rect.position + Vector2(0.0, 4.0), rect.size), Color(0.0, 0.0, 0.0, 0.50 * alpha), true)
-	var top_c := Color(DS_BRONZE_TOP.r, DS_BRONZE_TOP.g, DS_BRONZE_TOP.b, 0.97 * alpha)
-	var bot_c := Color(DS_BRONZE_BOT.r, DS_BRONZE_BOT.g, DS_BRONZE_BOT.b, 0.97 * alpha)
+		var wp_sh := PackedVector2Array()
+		for p: Vector2 in wp:
+			wp_sh.append(p + Vector2(0.0, 3.5))
+		ci.draw_colored_polygon(wp_sh, Color(0.0, 0.0, 0.0, 0.46 * alpha))
+		ci.draw_colored_polygon(wp, Color(0.46, 0.37, 0.22, 0.96 * alpha))
+		var wp_closed := PackedVector2Array(wp)
+		wp_closed.append(wp[0])
+		ci.draw_polyline(wp_closed, gold_rim, 1.45, true)
+		# 上下对称小卷须耳饰
+		for vy: float in [-1.0, 1.0]:
+			var ear_c := Vector2(ex + side * 10.0, cy + vy * 12.5)
+			ci.draw_arc(ear_c, 6.2, 0.0, TAU, 14, gold_rim, 1.5, true)
+			ci.draw_circle(ear_c, 2.2, Color(0.16, 0.12, 0.08, 0.90 * alpha))
+			ci.draw_arc(Vector2(ex + side * 19.0, cy + vy * 7.5), 4.0, 0.0, TAU, 10, gold_dim, 1.2, true)
+		# 中央镂空菱形眼与尖端金珠
+		draw_diamond(ci, Vector2(ex + side * 11.0, cy), 4.4, Color(0.14, 0.10, 0.06, 0.92 * alpha))
+		ci.draw_circle(Vector2(ex + side * 11.0, cy), 2.0, gold_rim)
+		ci.draw_circle(Vector2(ex + side * (wing + 2.0), cy), 2.4, gold_rim)
+	# 牌匾主体圆角切角轮廓与暖古铜金属渐变
+	var rcut := 9.0
+	var body := PackedVector2Array([
+		Vector2(rect.position.x + rcut, rect.position.y),
+		Vector2(rect.end.x - rcut, rect.position.y),
+		Vector2(rect.end.x, rect.position.y + rcut),
+		Vector2(rect.end.x, rect.end.y - rcut),
+		Vector2(rect.end.x - rcut, rect.end.y),
+		Vector2(rect.position.x + rcut, rect.end.y),
+		Vector2(rect.position.x, rect.end.y - rcut),
+		Vector2(rect.position.x, rect.position.y + rcut),
+	])
+	var body_sh := PackedVector2Array()
+	for p: Vector2 in body:
+		body_sh.append(p + Vector2(0.0, 4.5))
+	ci.draw_colored_polygon(body_sh, Color(0.0, 0.0, 0.0, 0.56 * alpha))
+	var top_c := Color(0.75, 0.65, 0.45, 0.98 * alpha)
+	var mid_c := Color(0.68, 0.57, 0.38, 0.98 * alpha)
+	var bot_c := Color(0.49, 0.40, 0.24, 0.98 * alpha)
 	ci.draw_polygon(
-		PackedVector2Array([rect.position, Vector2(rect.end.x, rect.position.y), rect.end, Vector2(rect.position.x, rect.end.y)]),
-		PackedColorArray([top_c, top_c, bot_c, bot_c])
+		body,
+		PackedColorArray([top_c, top_c, mid_c, bot_c, bot_c, bot_c, mid_c, top_c])
 	)
-	ci.draw_rect(rect, Color(0.22, 0.16, 0.10, 0.92 * alpha), false, 1.8)
-	ci.draw_rect(rect.grow(-3.0), Color(DS_GILDED_TEXT.r, DS_GILDED_TEXT.g, DS_GILDED_TEXT.b, 0.55 * alpha), false, 1.0)
+	# 顶部高光柔带
+	ci.draw_line(Vector2(rect.position.x + rcut + 2.0, rect.position.y + 2.2), Vector2(rect.end.x - rcut - 2.0, rect.position.y + 2.2), Color(0.98, 0.90, 0.68, 0.46 * alpha), 1.6, true)
+	var body_closed := PackedVector2Array(body)
+	body_closed.append(body[0])
+	ci.draw_polyline(body_closed, dark_rim, 2.2, true)
+	# 内层鎏金细框
+	var ir := rect.grow(-3.5)
+	var ircut := 6.0
+	var inner_b := PackedVector2Array([
+		Vector2(ir.position.x + ircut, ir.position.y),
+		Vector2(ir.end.x - ircut, ir.position.y),
+		Vector2(ir.end.x, ir.position.y + ircut),
+		Vector2(ir.end.x, ir.end.y - ircut),
+		Vector2(ir.end.x - ircut, ir.end.y),
+		Vector2(ir.position.x + ircut, ir.end.y),
+		Vector2(ir.position.x, ir.end.y - ircut),
+		Vector2(ir.position.x, ir.position.y + ircut),
+		Vector2(ir.position.x + ircut, ir.position.y),
+	])
+	ci.draw_polyline(inner_b, Color(0.94, 0.84, 0.56, 0.68 * alpha), 1.1, true)
+	# 牌匾左右内侧暗金铆钉
+	ci.draw_circle(Vector2(rect.position.x + 11.0, cy), 2.1, dark_rim)
+	ci.draw_circle(Vector2(rect.end.x - 11.0, cy), 2.1, dark_rim)
 	var plaque_font := font_display_bold()
 	if plaque_font == null:
 		plaque_font = font
-	draw_text_heavy_fit(ci, plaque_font, rect.get_center(), label, rect.size.x - 18.0, font_size, Color(0.11, 0.08, 0.05, alpha), 11, 0.0)
+	draw_text_heavy_fit(ci, plaque_font, rect.get_center() + Vector2(0.0, 0.5), label, rect.size.x - 32.0, font_size, Color(0.10, 0.07, 0.04, alpha), 12, 0.0)
 
 
 # 完整闭合圆角半透明描边胶囊（无拼接色差，用于主据点顶部资源栏）
@@ -2900,23 +3159,59 @@ static func draw_safety_pin(ci: CanvasItem, center: Vector2, rot_rad: float = -0
 	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
-# 屏幕底角细鎏金哥特卷草角饰
-static func draw_gothic_corner_flourish(ci: CanvasItem, corner: Vector2, flip_x: float = 1.0, flip_y: float = -1.0, alpha: float = 0.65) -> void:
+static func _cubic_bezier_pts(p0: Vector2, p1: Vector2, p2: Vector2, p3: Vector2, steps: int = 16) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	for i in range(steps + 1):
+		var t := float(i) / float(steps)
+		var it := 1.0 - t
+		var p := p0 * (it * it * it) + p1 * (3.0 * it * it * t) + p2 * (3.0 * it * t * t) + p3 * (t * t * t)
+		pts.append(p)
+	return pts
+
+
+# 屏幕底角古典欧式鎏金卷草蔓藤角饰（对齐图 1 底角精致卷草花纹）
+static func draw_gothic_corner_flourish(ci: CanvasItem, corner: Vector2, flip_x: float = 1.0, flip_y: float = -1.0, alpha: float = 0.72) -> void:
 	if alpha <= 0.01:
 		return
-	var col := Color(DS_GILDED.r, DS_GILDED.g, DS_GILDED.b, alpha)
-	var sub := Color(DS_GILDED.r, DS_GILDED.g, DS_GILDED.b, alpha * 0.52)
-	var p0 := corner
-	var hx := corner + Vector2(flip_x * 56.0, 0.0)
-	var vy := corner + Vector2(0.0, flip_y * 44.0)
-	ci.draw_line(p0, hx, col, 1.4, true)
-	ci.draw_line(p0, vy, col, 1.4, true)
-	ci.draw_line(corner + Vector2(flip_x * 4.5, flip_y * 4.5), corner + Vector2(flip_x * 38.0, flip_y * 4.5), sub, 1.0, true)
-	ci.draw_line(corner + Vector2(flip_x * 4.5, flip_y * 4.5), corner + Vector2(flip_x * 4.5, flip_y * 28.0), sub, 1.0, true)
-	draw_diamond(ci, corner + Vector2(flip_x * 13.0, flip_y * 13.0), 3.8, col)
-	ci.draw_arc(corner + Vector2(flip_x * 20.0, flip_y * 19.0), 7.0, 0.0, PI * 1.35, 12, sub, 1.0, true)
+	var col := Color(0.78, 0.65, 0.39, alpha)
+	var hi := Color(0.92, 0.80, 0.52, alpha * 0.85)
+	var sub := Color(0.72, 0.58, 0.34, alpha * 0.58)
+	var pt := func(x: float, y: float) -> Vector2:
+		return corner + Vector2(flip_x * x, flip_y * y)
+	# 外角L形主枝与内副细线（精致贴边，不遮挡上方次级按钮）
+	var hx: Vector2 = pt.call(84.0, 0.0)
+	var vy: Vector2 = pt.call(0.0, 62.0)
+	ci.draw_line(corner, hx, col, 1.45, true)
+	ci.draw_line(corner, vy, col, 1.45, true)
+	ci.draw_line(pt.call(4.5, 4.5), pt.call(58.0, 4.5), sub, 0.95, true)
+	ci.draw_line(pt.call(4.5, 4.5), pt.call(4.5, 44.0), sub, 0.95, true)
+	# 水平主卷草 S 弯蔓藤
+	var h_vine := _cubic_bezier_pts(pt.call(9.0, 9.0), pt.call(32.0, 5.0), pt.call(46.0, 20.0), pt.call(66.0, 9.0), 16)
+	ci.draw_polyline(h_vine, col, 1.4, true)
+	var h_curl := _cubic_bezier_pts(pt.call(66.0, 9.0), pt.call(74.0, 4.0), pt.call(72.0, 15.0), pt.call(62.0, 14.0), 12)
+	ci.draw_polyline(h_curl, hi, 1.2, true)
+	# 垂直主卷草 S 弯蔓藤
+	var v_vine := _cubic_bezier_pts(pt.call(9.0, 9.0), pt.call(5.0, 26.0), pt.call(19.0, 38.0), pt.call(9.0, 50.0), 16)
+	ci.draw_polyline(v_vine, col, 1.4, true)
+	var v_curl := _cubic_bezier_pts(pt.call(9.0, 50.0), pt.call(4.0, 57.0), pt.call(15.0, 55.0), pt.call(13.0, 47.0), 12)
+	ci.draw_polyline(v_curl, hi, 1.2, true)
+	# 角落斜向卷草螺旋主花
+	var diag_vine := _cubic_bezier_pts(pt.call(7.0, 7.0), pt.call(18.0, 12.0), pt.call(28.0, 21.0), pt.call(23.0, 29.0), 14)
+	ci.draw_polyline(diag_vine, hi, 1.35, true)
+	var diag_curl := _cubic_bezier_pts(pt.call(23.0, 29.0), pt.call(18.0, 34.0), pt.call(12.0, 27.0), pt.call(18.0, 21.0), 12)
+	ci.draw_polyline(diag_curl, col, 1.15, true)
+	# 辅助小卷须与花蕊点珠
+	var sub_h := _cubic_bezier_pts(pt.call(28.0, 10.0), pt.call(38.0, 18.0), pt.call(49.0, 21.0), pt.call(46.0, 13.0), 12)
+	ci.draw_polyline(sub_h, sub, 1.1, true)
+	var sub_v := _cubic_bezier_pts(pt.call(10.0, 25.0), pt.call(18.0, 31.0), pt.call(21.0, 40.0), pt.call(13.0, 37.0), 12)
+	ci.draw_polyline(sub_v, sub, 1.1, true)
+	draw_diamond(ci, pt.call(10.0, 10.0), 3.8, hi)
 	ci.draw_circle(hx, 2.0, col)
 	ci.draw_circle(vy, 2.0, col)
+	ci.draw_circle(pt.call(38.0, 11.0), 1.5, hi)
+	ci.draw_circle(pt.call(11.0, 32.0), 1.5, hi)
+	ci.draw_circle(pt.call(76.0, 4.5), 1.4, sub)
+	ci.draw_circle(pt.call(4.5, 56.0), 1.4, sub)
 
 
 static func draw_kinetic_stamp(ci: CanvasItem, font: Font, center: Vector2, text: String, font_size: int = 20, bg_col: Color = Color(0.78, 0.22, 0.20, 0.96), txt_col: Color = Color(0.98, 0.94, 0.86, 1.0), tilt_rad: float = -0.07, alpha: float = 1.0) -> void:
@@ -2957,7 +3252,24 @@ static func hub_nav_slot_rect(idx: int, view_w: float, bottom_y: float) -> Rect2
 	return Rect2(slot_w * float(idx), y, slot_w, bar_h)
 
 
-static func _draw_hub_nav_icon(ci: CanvasItem, idx: int, c: Vector2, col: Color) -> void:
+static func _draw_hub_nav_icon(ci: CanvasItem, idx: int, c: Vector2, col: Color, is_act: bool = false) -> void:
+	const ICON_PATHS: Array[String] = [
+		"res://assets/ui/ui_nav_icon_vault.png",
+		"res://assets/ui/ui_nav_icon_codex.png",
+		"res://assets/ui/ui_nav_icon_battle.png",
+		"res://assets/ui/ui_nav_icon_race.png",
+		"res://assets/ui/ui_nav_icon_chronicle.png",
+	]
+	if idx >= 0 and idx < ICON_PATHS.size():
+		var icon_tex := get_tex(ICON_PATHS[idx])
+		if icon_tex != null:
+			var sz := 44.0 if is_act else 38.0
+			var dst := Rect2(c.x - sz * 0.5, c.y - sz * 0.5, sz, sz)
+			var sh_dst := Rect2(dst.position + Vector2(0.0, 2.5), dst.size)
+			ci.draw_texture_rect(icon_tex, sh_dst, false, Color(0.0, 0.0, 0.0, 0.55))
+			var tint := Color(1.22, 1.14, 0.98, 1.0) if is_act else Color(0.84, 0.79, 0.72, 0.92)
+			ci.draw_texture_rect(icon_tex, dst, false, tint)
+			return
 	match idx:
 		0: # 密藏：暗金保险匣
 			var r := Rect2(c.x - 13.0, c.y - 12.0, 26.0, 24.0)
@@ -3039,11 +3351,11 @@ static func draw_hub_nav_bar(ci: CanvasItem, font: Font, active_idx: int, view_w
 			if tex_normal != null:
 				ci.draw_texture_rect(tex_normal, Rect2(x0 - 1.0, bar_y - 12.0, slot_w + 2.0, bar_h + 14.0), false, Color(0.96, 0.94, 0.90, 1.0))
 
-		var icon_y := bar_y + (35.0 if is_act else 42.0)
-		var text_y := bar_y + (75.0 if is_act else 79.0)
+		var icon_y := bar_y + (34.0 if is_act else 41.0)
+		var text_y := bar_y + (76.0 if is_act else 80.0)
 		var g_col := Color(1.0, 0.91, 0.62, 1.0) if is_act else Color(0.76, 0.63, 0.40, 0.88)
 		var t_col := Color(1.0, 0.90, 0.58, 1.0) if is_act else Color(0.76, 0.69, 0.56, 0.92)
-		_draw_hub_nav_icon(ci, i, Vector2(cx, icon_y), g_col)
+		_draw_hub_nav_icon(ci, i, Vector2(cx, icon_y), g_col, is_act)
 		var nav_font := font_display_bold() if is_act else font_body_serif()
 		if nav_font == null:
 			nav_font = font

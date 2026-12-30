@@ -235,6 +235,7 @@ func _pregenerate_all() -> void:
 	_cache["title_enter"] = _load_sfx_or_fallback("title_enter", _gen_wave_clear)
 	_cache["victory_fanfare"] = _load_sfx_or_fallback("victory_fanfare", _gen_wave_clear)
 	_cache["defeat_toll"] = _load_sfx_or_fallback("defeat_toll", _gen_bell_clutch)
+	_cache["metal_tension"] = _load_sfx_or_fallback("metal_tension", _gen_metal_tension)
 
 func is_muted() -> bool:
 	return muted
@@ -440,6 +441,14 @@ func play_victory() -> void:
 func play_defeat() -> void:
 	_play_key("defeat_toll", -1.5, 1.0)
 	haptic(45, 0.85)
+
+func play_metal_tension() -> void:
+	_play_key("metal_tension", -6.5, _rng.randf_range(0.98, 1.03))
+
+func cancel_delayed_ui_sfx() -> void:
+	# 切页/跳过/离场时撤销挂起的二次触感与短促 UI 余响（不影响正在播的 BGM）
+	_deny_haptic2_t = 0.0
+	cancel_bronze_seal_audio()
 
 func _play_key(key: String, vol_db: float, pitch: float) -> void:
 	_play_key_ret(key, vol_db, pitch)
@@ -1152,3 +1161,19 @@ func _gen_bronze_seal(idx: int) -> AudioStreamWAV:
 		var body := sin(TAU * lerpf(155.0, 74.0, clampf(t / 0.05, 0.0, 1.0)) * t) * exp(-t * 48.0) * (0.40 + 0.18 * float(idx))
 		buf[i] = (metal + thud_n + body) * wt
 	return _build_wav(buf, 1.5, 24.0)
+
+# 19 日蚀终局面具绷紧细声（160 ms 高频泛音轻拉）
+func _gen_metal_tension() -> AudioStreamWAV:
+	var dur := 0.16
+	var n := int(float(SAMPLE_RATE) * dur)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var ph := 0.0
+	for i in range(n):
+		var t := float(i) / float(SAMPLE_RATE)
+		var u := t / dur
+		var freq := lerpf(620.0, 1080.0, u * u)
+		ph += TAU * freq / float(SAMPLE_RATE)
+		var env := sin(PI * u) * (0.45 + 0.55 * u)
+		buf[i] = (sin(ph) * 0.55 + sin(ph * 1.98) * 0.25) * env * 0.42
+	return _build_wav(buf, 4.0, 20.0)
